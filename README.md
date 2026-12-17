@@ -43,6 +43,5 @@ Please join us to make this project more effective and valuable for the web. Joi
 
 ## Support Us
 
-Please support to keep this project live and upto date. Donate to fileMagician.
-
+<a href="https://www.buymeacoffee.com/RNkushwaha"> <img align="left" src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" height="50" width="210" alt="RNkushwaha" /></a>
 
