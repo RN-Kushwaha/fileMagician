@@ -1,0 +1,365 @@
+/* Folder controls share the workspace title bar. */
+#right_panel > #uploader {
+    display: flex;
+    flex-direction: column;
+    padding: 3px 10px 0;
+    font-size: 13px;
+}
+#folderToolbar, .folderControls {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+#folderToolbar {
+    flex: 1;
+    min-width: 0;
+    padding-inline: 4px;
+    .folderControls { flex: none; }
+}
+#folderNav { padding-inline: 3px; }
+#folderToolbar, #folderNav {
+    button:not(:where(.menu button)) {
+        width: 26px;
+        height: 29px;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 5px;
+        color: var(--muted);
+        background: transparent;
+        &:hover:enabled, &[aria-pressed=true] { color: var(--accent); background: var(--wash); }
+        &:disabled { opacity: .37; }
+        &.danger { color: var(--danger); }
+    }
+    svg { width: 16px; height: 16px; }
+}
+#folderMore {
+    width: min(190px, 100vw - 16px);
+    max-height: 70dvh;
+    overflow: auto;
+    .folderControls {
+        flex-wrap: wrap;
+        button { width: 28px; min-height: 28px; padding: 0; justify-content: center; }
+    }
+    .folderControls + * {
+        margin-top: 4px;
+        padding-top: 4px;
+        border-top: 1px solid var(--line);
+    }
+}
+#folderToolbar:not(:has(#folderMore .folderControls, #folderItemActions button:enabled)) #folderMoreButton {
+    display: none;
+}
+#folderItemActions button:disabled { display: none; }
+#folderName {
+    flex: 1;
+    min-width: 0;
+    margin-inline: 4px;
+    font-size: 14px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
+#folderSelection #selectAll { margin-inline: 4px; }
+#folderSearch { min-height: 30px; margin: 4px 0; }
+#folderBrowser { display: flex; min-height: 0; flex: 1; overflow-x: auto; }
+#folderAncestors { display: contents; }
+#fileLists, .ancestorColumn {
+    overflow: auto;
+    min-width: 0;
+    padding-block: 3px;
+    color: var(--muted);
+    button, a {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 26px;
+        padding: 0 5px;
+        border: none;
+        border-radius: 4px;
+        background: transparent;
+        color: inherit;
+        font-size: inherit;
+        &:hover { background: var(--hover); text-decoration: none; color: var(--accent); }
+    }
+    svg { width: 15px; height: 15px; }
+    span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    input[type=checkbox] { width: 15px; height: 15px; }
+}
+#fileLists {
+    flex: 1; container-type: inline-size;
+    --file-col-size: 75px; --file-col-modified: 220px; --file-col-type: 85px; --file-col-permissions: 80px;
+}
+.folderItem {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 3px 1px 8px;
+    min-height: 27px;
+    border-radius: 4px;
+    &:hover { background: var(--paper); }
+    &:has(input:checked) { background: var(--wash); }
+    small { white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; margin-inline: 5px; }
+    img { width: 20px; height: 20px; object-fit: contain; }
+    audio, video { max-width: 25%; max-height: 45px; }
+    .folderArrow { margin-inline: 5px; }
+    #fileLists & .itemName { flex: 1; min-width: 0; color: var(--ink); justify-content: start; }
+    #fileLists & .itemName svg:not(.fileIcon) { color: var(--accent); }
+    #fileLists & .itemDelete {
+        color: var(--danger);
+        opacity: 0;
+        pointer-events: none;
+
+        &:focus-visible { opacity: 1; pointer-events: auto; }
+    }
+}
+@media (hover: hover) {
+    #fileLists .folderItem:hover .itemDelete { opacity: 1; pointer-events: auto; }
+}
+#folderBrowser[data-view=grid] #fileLists {
+    display: grid;
+    grid-template-columns: repeat(auto-fill,minmax(min(130px,100%),1fr));
+    align-content: start;
+    gap: 6px;
+    padding-block: 8px;
+    .folderItem { position: relative; flex-direction: column; padding: 5px; border: 1px solid var(--line); border-radius: 7px; }
+    input { position: absolute; top: 6px; left: 6px; }
+    .itemName { width: 100%; flex-direction: column; padding: 8px 4px 2px; }
+    .itemName :is(svg,img) { width: 44px; height: 44px; }
+    .itemName span { max-width: 100%; }
+    .itemDelete, a, .folderArrow, .mediaPreviewTrigger { position: absolute; top: 0; right: 0; }
+    a, .folderArrow { top: 26px; }
+    .mediaPreviewTrigger { left: 0; top: 22px; width: 26px; }
+    audio, video { max-width: 100%; }
+}
+#folderBrowser[data-view=columns] {
+    .ancestorColumn {
+        flex: 0 0 min(210px, 54cqw);
+        padding-inline: 3px;
+        &[data-error=true] { border-inline-end: 1px solid var(--line); }
+        button { width: 100%; justify-content: start; color: var(--ink); }
+        button[aria-current=true] { background: var(--wash); color: var(--accent); }
+        svg:last-child { margin-left: auto; }
+    }
+    #fileLists { flex: 1 0 min(310px, 87cqw); }
+    small { display: none; }
+}
+#uploadDrop {
+    position: fixed;
+    z-index: 35;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+    box-sizing: border-box;
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    color: var(--accent);
+    border: 2px dashed currentColor;
+    overflow-wrap: anywhere;
+    text-align: center;
+    > * { pointer-events: none; }
+    svg { width: 32px; height: 32px; }
+}
+#progress { position: fixed; top: 44px; right: 0; width: auto; height: 5px; z-index: 36; }
+@container (width < 480px) {
+    #right_panel > #uploader { padding-inline: 4px; }
+    .folderItem small { display: none; }
+}
+@media (max-width: 620px) {
+    #folderToolbar { padding-inline: 2px; gap: 0; }
+    #folderToolbar .folderControls button, #folderMoreButton, #folderNav button { width: 24px; }
+    #folderName { font-size: 12px; margin-inline: 2px; }
+}
+
+/* Selection belongs to the item, while the checkbox remains an internal state mirror. */
+#fileLists .folderCheck { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+#fileLists .folderItem.selected { background: var(--wash); }
+#fileLists .folderItem.selected .itemName { color: var(--accent); }
+#fileLists .itemName:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#folderContext { min-width: 170px; max-height: min(80vh, 550px); overflow: auto; }
+#folderBrowser[data-view=columns] .columnGrip {
+    position: sticky;
+    float: right;
+    top: 0;
+    right: -3px;
+    z-index: 3;
+    width: 7px;
+    height: 100%;
+    margin-left: -7px;
+}
+
+.fileDropTarget { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--wash) !important; }
+
+
+/* Path segments and column headers are navigation and drop destinations. */
+#folderToolbar #folderName {
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+    &::-webkit-scrollbar { display: none; }
+    .folderCrumb {
+        width: auto;
+        min-width: 0;
+        flex: none;
+        padding: 0 3px;
+        color: var(--ink);
+        font: inherit;
+        max-width: 140px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .rootCrumb { gap: 4px; }
+}
+#folderBrowser[data-view=columns] .ancestorColumn .ancestorHeader {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    gap: 5px;
+    margin-bottom: 3px;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+#folderDragLayer { position: fixed; z-index: 30; background: transparent; }
+
+/* Compact details are aligned with their headings in list view. */
+.fileListHeader, .itemDetails { display: none; }
+.folderItemActions { display: flex; align-items: center; gap: 3px; flex: none; }
+#folderBrowser:is([data-view=list], [data-view=columns]) {
+    .fileListHeader {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-height: 27px;
+        padding: 0 3px 0 8px;
+        border-bottom: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 600;
+    }
+    .fileListHeader, .folderItem {
+        --file-details-width: calc(var(--file-col-size) + var(--file-col-modified) + var(--file-col-type) + var(--file-col-permissions) + 24px);
+        box-sizing: border-box;
+        min-width: calc(var(--file-col-name, 100px) + var(--file-details-width) + 80px);
+    }
+    .fileListNameHeading { flex: 1; min-width: 0; }
+    #fileLists.hasNameWidth :is(.fileListNameHeading, .folderItem .itemName) { flex: 0 0 var(--file-col-name); }
+    .fileListActionsHeading { flex: 0 0 55px; }
+    .itemDetails {
+        display: grid;
+        grid-template-columns: var(--file-col-size) var(--file-col-modified) var(--file-col-type) var(--file-col-permissions);
+        gap: 8px;
+        flex: 0 0 var(--file-details-width);
+        min-width: 0;
+        align-items: center;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+    }
+    .folderItem small { display: none; }
+    .folderItemActions { width: 55px; justify-content: flex-end; }
+}
+#folderBrowser[data-view=grid] .folderItemActions { display: contents; }
+.folderEmpty { margin: 8px; color: var(--muted); }
+@container (width < 800px) {
+    #folderBrowser:is([data-view=list], [data-view=columns]) :is(.fileListHeader, .folderItem) { --file-details-width: calc(var(--file-col-size) + var(--file-col-modified) + var(--file-col-type) + 16px); }
+    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetails { grid-template-columns: var(--file-col-size) var(--file-col-modified) var(--file-col-type); }
+    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetail-permissions { display: none; }
+}
+@container (width < 620px) {
+    #folderBrowser:is([data-view=list], [data-view=columns]) :is(.fileListHeader, .folderItem) { --file-details-width: calc(var(--file-col-size) + var(--file-col-modified) + 8px); }
+    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetails { grid-template-columns: var(--file-col-size) var(--file-col-modified); }
+    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetail-type { display: none; }
+}
+@container (width < 460px) {
+    #folderBrowser:is([data-view=list], [data-view=columns]) :is(.fileListHeader, .folderItem) { --file-details-width: var(--file-col-size); }
+    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetails { grid-template-columns: var(--file-col-size); }
+    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetail-modified { display: none; }
+}
+
+#folderToolbar #folderViewButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    gap: 1px;
+    svg:last-child { width: 11px; height: 11px; }
+}
+#folderViewMenu { width: 150px; }
+#folderSortFilter {
+    width: min(235px, calc(100vw - 16px));
+    box-sizing: border-box;
+    padding: 10px;
+    .sortFilterHeading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+    .sortFilterHeading strong { font-size: 12px; }
+    .sortFilterRows { display: grid; grid-template-columns: 42px minmax(0, 1fr); align-items: center; gap: 5px 7px; padding: 6px; }
+    label { color: var(--muted); font-size: 11px; font-weight: 600; }
+    select { width: 100%; min-height: 30px; padding-block: 3px; padding-inline: 7px var(--select-end-space, 7px); font-size: 12px; }
+    .hiddenFilesOption {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding-top: 9px;
+        margin-top: 9px;
+        border-top: 1px solid var(--line);
+        cursor: pointer;
+        font-size: 12px;
+    }
+    .sortFilterHelp { position: relative; }
+    #folderSortHelp { display: inline-flex; width: 24px; height: 24px; min-height: 24px; padding: 4px; color: var(--muted); }
+    #folderSortHelp svg { width: 15px; height: 15px; }
+    .sortFilterTooltip {
+        position: absolute;
+        top: calc(100% + 3px);
+        right: 0;
+        z-index: 3;
+        box-sizing: border-box;
+        width: min(210px, calc(100vw - 36px));
+        padding: 8px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        background: var(--surface);
+        box-shadow: 0 5px 18px #17234a26;
+        color: var(--ink);
+        font-size: 11px;
+        line-height: 1.4;
+        visibility: hidden;
+        opacity: 0;
+        pointer-events: none;
+    }
+    .sortFilterHelp:is(:hover, :focus-within) .sortFilterTooltip,
+    #folderSortHelp[aria-expanded=true] + .sortFilterTooltip { visibility: visible; opacity: 1; }
+}
+
+#fileLists .fileListHeader .sortHeader {
+    display: inline-flex;
+    justify-content: flex-start;
+    gap: 3px;
+    width: auto;
+    max-width: 100%;
+    min-height: 24px;
+    padding: 0 3px;
+    color: inherit;
+    font: inherit;
+    font-weight: inherit;
+    svg { width: 12px; height: 12px; }
+    &[aria-pressed=true] { color: var(--accent); }
+}
+
+#fileLists .fileListHeader :is(.fileListNameHeading, .itemDetail) { position: relative; overflow: visible; height: 27px; }
+#fileLists .fileListHeader .fileListNameHeading { display: flex; align-items: center; }
+#fileLists .fileListHeader .itemDetail { line-height: 27px; }
+#fileLists .listColumnGrip { position: absolute; z-index: 2; inset: 0 -4px 0 auto; width: 8px; cursor: col-resize; touch-action: none; overflow: visible; }
+#fileLists .listColumnGrip::after { content: ''; position: absolute; inset: 5px 3px; border-right: 1px solid transparent; }
+#fileLists .listColumnGrip:hover::after, #fileLists .listColumnGrip:focus-visible::after { border-color: var(--accent); }

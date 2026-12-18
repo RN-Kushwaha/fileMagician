@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>fileMagician Safari test</title>
+<p id="status">Running fileMagician checks on temporary files…</p>
+<iframe title="Test workspace" src="/?route=login" width="1024" height="580"></iframe>
+<script type="module">
+const app = document.querySelector('iframe');
+const find = selector => app.contentDocument?.querySelector(selector);
+async function wait(selector, ready = el => !!el) {
+    for (let i = 0; i < 120; i++) {
+        const el = find(selector);
+        if (el && ready(el)) return el;
+        await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw new Error('Timeout on ' + selector);
+}
+const report = {browser: navigator.userAgent, success: false};
+function checkExit(overlay) {
+    const reduced = app.contentWindow.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const closing = overlay.getAnimations().some(animation => animation.animationName === 'overlay-out');
+    if (closing === reduced) throw new Error('Unexpected closing motion for ' + overlay.id);
+}
+try {
+    (await wait('#inputEmail')).value = 'TEST_EMAIL';
+    find('#inputPassword').value = 'TEST_PASSWORD';
+    find('[name=signin]').click();
+    (await wait('[aria-label="Actions for workspace"]')).click();
+    (await wait('#actions [aria-label="New file"]')).click();
+    checkExit(find('#actions'));
+    (await wait('#entryName')).value = 'created.txt';
+    find('#nameDialog form').requestSubmit();
+    await wait('[data-path="created.txt"]');
+    find('[data-path="example.txt"]').click();
+    const pane = await wait('.editor.ace_editor');
+    const editor = app.contentWindow.ace.edit(pane);
+    if (editor.getValue() !== 'initial') throw new Error('Unexpected text');
+    editor.setValue('Safari save');
+    editor.execCommand('save');
+    await wait('#msg .toast:last-child .toastMessage', box => box.textContent === 'File saved.');
+    find('#settingsHandler').click();
+    await wait('#workspacePage', frame => frame.contentDocument?.querySelector('#settings[data-ready=true]'));
+    find('#sidebarExplorer').click();
+    find('[data-path="example.png"]').click();
+    await wait('#imageEditor img', image => image.naturalWidth === 230);
+    find('#consoleButton').click();
+    await wait('#transcript .xterm');
+    const terminal = await wait('#transcript .xterm-helper-textarea');
+    terminal.dispatchEvent(new InputEvent('input', {data:'ls -la', inputType:'insertText', bubbles:true}));
+    terminal.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', code:'Enter', keyCode:13, bubbles:true}));
+    await wait('#transcript', el => el.textContent.includes('example.png'));
+    app.src = find('#editImage').href;
+    await wait('#tools', el => el && !el.disabled);
+    find('#rotate').click();
+    await wait('#hint', el => el.textContent.includes('36 × 230'));
+    find('#caption').value = 'Safari';
+    find('#addText').click();
+    find('#saveProject').click();
+    await wait('#msg .toast:last-child .toastMessage', el => el.textContent.includes('example.fm.json'));
+    find('#saveImage').click();
+    await wait('#msg .toast:last-child .toastMessage', el => el.textContent === 'Image saved.');
+    app.src = './';
+    (await wait('#profileButton')).click();
+    (await wait('#profileMenu:popover-open #logoutForm button')).click();
+    await wait('#inputEmail');
+    report.success = true;
+} catch (error) {
+    report.error = error.message;
+}
+app.remove();
+document.querySelector('#status').textContent = report.success
+    ? 'fileMagician checks passed in Safari.'
+    : 'fileMagician check failed. ' + report.error;
+await fetch(location.href, {method: 'POST', body: JSON.stringify(report)});
+</script>

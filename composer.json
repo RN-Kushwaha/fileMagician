@@ -1,5 +1,35 @@
 {
+    "name": "rn-kushwaha/file-magician",
+    "description": "Browser-based file manager and editor",
+    "type": "project",
+    "license": "MIT",
     "require": {
-        "gitonomy/gitlib": "^1.0"
+        "php": "^8.4.1",
+        "ext-session": "*",
+        "ext-fileinfo": "*"
+    },
+    "require-dev": {
+        "ext-curl": "*",
+        "ext-phar": "*",
+        "ext-zip": "*",
+        "ext-zlib": "*",
+        "phpunit/phpunit": "^13.5",
+        "playwright-php/playwright": "^1.6"
+    },
+    "suggest": {
+        "ext-pdo_sqlite": "Enable activity logs, session management and indexed recovery history",
+        "ext-gd": "Generate image thumbnails",
+        "ext-zip": "Extract ZIP archives",
+        "ext-phar": "Extract TAR archives",
+        "ext-zlib": "Decompress gzip files"
+    },
+    "autoload": {
+        "psr-4": {
+            "FileMagician\\": "src/"
+        }
+    },
+    "config": {
+        "sort-packages": true,
+        "vendor-dir": "vendor/php"
     }
 }

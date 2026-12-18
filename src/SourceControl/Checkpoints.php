@@ -1,0 +1,354 @@
+<?php
+declare(strict_types=1);
+
+namespace FileMagician\SourceControl;
+
+use FileMagician\Files\Workspace;
+use FileMagician\Storage\Storage;
+use RuntimeException;
+
+final class Checkpoints
+{
+    private Git|Snapshots $store;
+    private string $backend;
+    private string $dir;
+    private array $base;
+    // The API holds both UTF-8 versions and their JSON response in memory.
+    private const PREVIEW = 1024 * 1024;
+
+    public function __construct(private Workspace $workspace)
+    {
+        $history = dirname($workspace->storage->journal());
+        $git = new Git("$history/checkpoints.git");
+        $useGit = !is_dir("$history/snapshots") && $git->available();
+        if (!$useGit && is_dir("$history/checkpoints.git")) throw new RuntimeException('Restore Git access to open this workspace’s existing checkpoints.', 503);
+        $this->backend = $useGit ? 'Git' : 'Snapshots';
+        $this->dir = $history . ($useGit ? '/checkpoints.git' : '/snapshots');
+        $this->store = $useGit ? $git : new Snapshots($this->dir);
+        $this->base = $this->store->baseline();
+    }
+
+    public static function conflict(): RuntimeException
+    {
+        return new RuntimeException('Files or checkpoints changed. Refresh and review your selection again.', 409);
+    }
+
+    private function open(string $id)
+    {
+        clearstatcache(true);
+        $file = $this->workspace->file($id);
+        $stream = fopen($file, 'rb');
+        if (!$stream) throw new RuntimeException('Could not read workspace file.');
+        $stat = fstat($stream);
+        clearstatcache(true);
+        try {
+            $current = lstat($this->workspace->file($id));
+            if (!$current || $stat['dev'] !== $current['dev'] || $stat['ino'] !== $current['ino'] || ($stat['mode'] & 0170000) !== 0100000) throw self::conflict();
+            return $stream;
+        } catch (\Throwable $error) {
+            fclose($stream);
+            throw $error;
+        }
+    }
+
+    private function digest(int $size): \HashContext
+    {
+        if ($this->backend === 'Snapshots') return hash_init('sha256');
+        $hash = hash_init('sha1');
+        hash_update($hash, "blob $size\0");
+        return $hash;
+    }
+
+    private function eligible(string $name): bool
+    {
+        $name = strtolower($name);
+        return $name !== '' && $name[0] !== '.' && !in_array($name, ['node_modules','vendor'], true)
+            && !preg_match('/\.(?:log|env|pem|key|p12|pfx)$/D', $name);
+    }
+
+    private function fingerprint(string $id): array
+    {
+        $file = $this->open($id);
+        try {
+            $size = fstat($file)['size'];
+            $hash = $this->digest($size);
+            if (hash_update_stream($hash, $file) !== $size) throw self::conflict();
+            return ['size'=>$size, 'hash'=>hash_final($hash)];
+        } finally {
+            fclose($file);
+        }
+    }
+
+    private function scan(): array
+    {
+        $files = [];
+        $pending = ['/'];
+        $count = 0;
+        while ($pending) {
+            foreach ($this->workspace->listing(array_pop($pending)) as $node) {
+                if (++$count > 10000) throw new RuntimeException('Source control supports up to 10,000 workspace entries.', 413);
+                if (!$this->eligible($node['text'])) continue;
+                $id = $node['id'];
+                if ($node['children']) {
+                    $pending[] = $id;
+                    continue;
+                }
+                $files[$id] = $this->fingerprint($id);
+            }
+        }
+        return $files;
+    }
+
+    public function status(): array
+    {
+        $changes = $this->changes($this->base['files'], $this->scan());
+        return ['backend'=>$this->backend, 'head'=>$this->base['id'], 'message'=>$this->base['message'], 'changes'=>$changes];
+    }
+
+    private function changes(array $previous, array $live): array
+    {
+        $changes = [];
+        $paths = array_keys($live + $previous);
+        sort($paths, SORT_STRING);
+        foreach ($paths as $path) {
+            $old = $previous[$path] ?? null;
+            $new = $live[$path] ?? null;
+            if (($new['hash'] ?? '') === ($old['hash'] ?? '')) continue;
+            $changes[] = ['path'=>(string)$path,'kind'=>!$new ? 'Deleted' : ($old ? 'Modified' : 'Added'), 'hash'=>$new['hash'] ?? ''];
+        }
+        return $changes;
+    }
+
+    public function history(string $cursor): array
+    {
+        return $this->store->history($cursor);
+    }
+
+    public function compare(string $from, string $to, ?string $path): array
+    {
+        $before = $this->store->checkpoint($from)['files'];
+        $after = $from === $to ? $before : $this->store->checkpoint($to)['files'];
+        if ($path === null) return ['changes'=>$this->changes($before, $after)];
+        return $this->savedFileDiff($before[$path] ?? null, $after[$path] ?? null);
+    }
+
+    private function savedFileDiff(?array $old, ?array $new): array
+    {
+        if (!$old && !$new) throw new RuntimeException('File absent from checkpoint.', 404);
+        $sizes = ['before'=>$old['size'] ?? null, 'after'=>$new['size'] ?? null];
+        return max($sizes) > self::PREVIEW ? $sizes + ['summary'=>'Text preview limit is 1 MiB per version.']
+            : $this->textDiff($sizes, $old ? $this->store->preview($old) : '', $new ? $this->store->preview($new) : '');
+    }
+
+    public function historical(string $id, ?string $path): array
+    {
+        $record = $this->store->checkpoint($id);
+        $parent = $record['parent'] === '' ? [] : $this->store->checkpoint($record['parent'])['files'];
+        if ($path === null) {
+            return ['id'=>$id, 'at'=>$record['at'], 'message'=>$record['message'],
+                'changes'=>$this->changes($parent, $record['files']),
+                'files'=>array_map('strval', array_keys($record['files']))];
+        }
+        $old = $parent[$path] ?? null;
+        $new = $record['files'][$path] ?? null;
+        $data = $this->savedFileDiff($old, $new);
+        $source = $new ? $id : $record['parent'];
+        try {
+            $current = $this->restoreTarget($path);
+        } catch (RuntimeException $error) {
+            if ($error->getCode() !== 409) throw $error;
+            return $data + ['restoreNotice'=>$error->getMessage()];
+        }
+        if (($new ?? $old)['hash'] === $current) return $data + ['restoreNotice'=>'Workspace already contains this version.'];
+        return $data + ['source'=>$source,'expected'=>$current];
+    }
+
+    /** Resolve each existing ancestor before treating any missing suffix as a new path. */
+    private function restoreTarget(string $path): string
+    {
+        $parent = '/';
+        $parts = explode('/', $path);
+        $missing = false;
+        foreach ($parts as $i=>$part) {
+            if (!$this->eligible($part)) throw new RuntimeException('Excluded file.', 404);
+            $parent = $this->workspace->child($parent,$part);
+            if ($missing) continue;
+            try {
+                $resolved = $this->workspace->path($parent);
+            } catch (RuntimeException $error) {
+                if ($error->getCode() === 404) {
+                    $missing = true;
+                    continue;
+                }
+                if ($error->getCode() === 400) throw new RuntimeException('A workspace path component blocks this restore.', 409);
+                throw $error;
+            }
+            if ($i === count($parts)-1 ? !is_file($resolved) : !is_dir($resolved)) {
+                throw new RuntimeException('A workspace path component blocks this restore.', 409);
+            }
+        }
+        return $missing ? '' : $this->fingerprint($path)['hash'];
+    }
+
+    public function restore(string $id, string $path, string $expected): array
+    {
+        $file = $this->store->checkpoint($id)['files'][$path] ?? null;
+        if (!$file) throw new RuntimeException('File absent from checkpoint.', 404);
+        if ($expected !== $this->restoreTarget($path)) throw self::conflict();
+        if ($file['hash'] === $expected) return ['path'=>$path];
+        $storage = $this->workspace->storage;
+        $storage->reserve($file['size']);
+        $stage = $storage->stage();
+        $directories = [];
+        try {
+            $stream = fopen($stage,'x+b');
+            if (!$stream) throw new RuntimeException('Cannot stage restored file.');
+            try {
+                $this->store->export($file,$stream);
+                rewind($stream);
+                $hash = $this->digest($file['size']);
+                if (hash_update_stream($hash,$stream) !== $file['size'] || hash_final($hash) !== $file['hash']) {
+                    throw new RuntimeException('Incomplete checkpoint data.');
+                }
+            } finally {
+                fclose($stream);
+            }
+            if ($expected !== $this->restoreTarget($path)) throw self::conflict();
+            if ($expected !== '') {
+                $target = $this->workspace->file($path);
+                if (!chmod($stage,fileperms($target) & 0777)) throw new RuntimeException('Cannot preserve file permissions.');
+                $storage->retain($path,$target,false);
+                if (!rename($stage,$target)) throw new RuntimeException('Cannot replace workspace file.');
+            } else {
+                $parts = explode('/',$path);
+                $name = array_pop($parts);
+                $parent = '/';
+                foreach ($parts as $part) {
+                    $child = $this->workspace->child($parent,$part);
+                    try {
+                        $this->workspace->path($child);
+                    } catch (RuntimeException $error) {
+                        if ($error->getCode() !== 404) throw $error;
+                        $this->workspace->create($parent,$part,true);
+                        $directories[] = $this->workspace->path($child);
+                    }
+                    $parent = $child;
+                }
+                $target = $this->workspace->destination($parent,$name);
+                if (!@link($stage,$target)) throw new RuntimeException('Cannot create restored file. Refresh and retry.', 409);
+            }
+        } catch (\Throwable $error) {
+            foreach (array_reverse($directories) as $dir) @rmdir($dir);
+            throw $error;
+        } finally {
+            Storage::discard($stage);
+        }
+        return ['path'=>$path];
+    }
+
+    /** Revert the selected workspace version, rejecting stale source-control rows. */
+    public function revert(string $path, string $head, string $hash): array
+    {
+        if ($head !== $this->base['id']) throw self::conflict();
+        foreach (explode('/', $path) as $part) {
+            Workspace::checkName($part);
+            if (!$this->eligible($part)) throw new RuntimeException('Excluded file.', 404);
+        }
+        if ($hash !== $this->restoreTarget($path)) throw self::conflict();
+        if (isset($this->base['files'][$path])) {
+            $this->restore($head, $path, $hash);
+            return ['path'=>$path, 'removed'=>false];
+        }
+        if ($hash === '') throw self::conflict();
+        $this->workspace->remove($path);
+        return ['path'=>$path, 'removed'=>true];
+    }
+
+    public function diff(string $path, string $head, string $hash): array
+    {
+        if ($head !== $this->base['id']) throw self::conflict();
+        // Only tracked or eligible workspace paths can be previewed.
+        $old = $this->base['files'][$path] ?? null;
+        foreach (explode('/', $path) as $part) {
+            Workspace::checkName($part);
+            if (!$this->eligible($part)) throw new RuntimeException('Excluded file.', 404);
+        }
+        try {
+            $live = $this->fingerprint($path);
+        } catch (RuntimeException $error) {
+            // A tracked file replaced by a directory or symlink appears as deleted.
+            if ($error->getCode() !== 404 && $error->getMessage() !== 'Symbolic links are not supported.') throw $error;
+            $live = null;
+        }
+        if (!$old && !$live) throw new RuntimeException('Unknown file.', 404);
+        if (($live['hash'] ?? '') !== $hash) throw self::conflict();
+        $sizes = ['before'=>$old['size'] ?? null, 'after'=>$live['size'] ?? null];
+        if (max($sizes) > self::PREVIEW) return $sizes + ['summary'=>'Text preview limit is 1 MiB per version.'];
+        $previous = $old ? $this->store->preview($old) : '';
+        $current = '';
+        if ($live) {
+            $stream = $this->open($path);
+            try {
+                $current = stream_get_contents($stream, self::PREVIEW + 1);
+            } finally {
+                fclose($stream);
+            }
+            if ($current === false) throw new RuntimeException('Could not read file.');
+            $digest = $this->digest(strlen($current));
+            hash_update($digest, $current);
+            if (hash_final($digest) !== $hash) throw self::conflict();
+        }
+        return $this->textDiff($sizes,$previous,$current);
+    }
+
+    private function textDiff(array $sizes, string $previous, string $current): array
+    {
+        foreach ([$previous, $current] as $bytes) {
+            if (str_contains($bytes,"\0") || !preg_match('//u',$bytes)) return $sizes + ['summary'=>'Binary or non-UTF-8 file.'];
+        }
+        return $sizes + compact('previous','current');
+    }
+
+    public function save(string $head, array $selection, string $message): array
+    {
+        $message = trim($message);
+        if ($message === '' || strlen($message) > 240 || preg_match('/[[:cntrl:]]/u',$message) !== 0) {
+            throw new RuntimeException('Enter a checkpoint message of up to 240 bytes on one line.', 400);
+        }
+        if (!$selection || count($selection) > 10000) throw new RuntimeException('Select files to checkpoint.', 400);
+        if ($head !== $this->base['id']) throw self::conflict();
+        $files = $this->base['files'];
+        $live = $this->scan();
+        $paths = [];
+        foreach ($selection as $item) {
+            $path = $item['path'] ?? null;
+            $hash = $item['hash'] ?? null;
+            if (!is_string($path) || !is_string($hash) || isset($paths[$path])) throw new RuntimeException('Invalid file selection.', 400);
+            $paths[$path] = true;
+            if (($live[$path]['hash'] ?? '') !== $hash || ($files[$path]['hash'] ?? '') === $hash) throw self::conflict();
+            if (isset($live[$path])) $files[$path] = $live[$path];
+            else unset($files[$path]);
+        }
+        foreach (array_keys($files) as $path) {
+            while (($path = dirname((string)$path)) !== '.') {
+                if (isset($files[$path])) throw new RuntimeException('Select both sides of the file and folder replacement.', 409);
+            }
+        }
+        $stage = $this->workspace->storage->stage();
+        if (!mkdir($stage,0700)) throw new RuntimeException('Cannot stage checkpoint.');
+        $initializing = !is_dir($this->dir);
+        try {
+            if ($initializing && !mkdir($this->dir,0700)) throw new RuntimeException('Cannot create checkpoint store.');
+            $id = $this->store->prepare($stage, $files, array_map('strval', array_keys($paths)), $this->open(...), $message);
+            // The stage is inside private history. Count its actual bytes before publishing HEAD.
+            $this->workspace->storage->reserve(256, 2);
+            $this->store->publish($stage, $id);
+        } catch (\Throwable $error) {
+            if ($initializing && is_dir($this->dir)) Storage::discard($this->dir);
+            throw $error;
+        } finally {
+            Storage::discard($stage);
+        }
+        return ['id'=>$id];
+    }
+}

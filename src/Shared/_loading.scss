@@ -1,0 +1,26 @@
+/* Match the height of list rows so loading causes less layout movement. */
+.skeletonShape {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 32px;
+    padding-inline: 4px;
+    pointer-events: none;
+
+    span { background: var(--hover); border-radius: 6px; }
+    span:first-child { flex: none; width: 16px; height: 16px; }
+    span:last-child { width: min(56%, 20rem); height: 10px; }
+}
+.skeletonRow:nth-child(even) .skeletonShape span:last-child { width: min(38%, 16rem); }
+#fileTree .skeletonShape { min-height: 27px; }
+#fileLists .skeletonShape { min-height: 29px; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .skeletonShape { animation: skeleton-in 180ms 80ms ease-out both, skeleton-breathe 1.5s 260ms ease-in-out 3; }
+}
+@keyframes skeleton-in { from { opacity: 0; } }
+@keyframes skeleton-breathe {
+    50% { opacity: .55; }
+}

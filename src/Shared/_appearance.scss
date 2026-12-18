@@ -1,0 +1,66 @@
+@use 'sass:list';
+@use 'sass:map';
+
+// Each skin pairs a solid action fill with a lighter accent for dark surfaces.
+$skins: (
+    'purple': (#5841c6, #baa8ff),
+    'blue': (#215fc4, #8dbbff),
+    'green': (#117344, #76dda8),
+    'orange': (#ae490b, #ffac68),
+    'red': (#bd263d, #ff92a4),
+    'teal': (#007271, #62d7d5),
+    'pink': (#ae2875, #ff99ca)
+);
+
+@each $name, $pair in $skins {
+    [data-skin="#{$name}"] {
+        --solid: #{list.nth($pair, 1)};
+        --tint: #{list.nth($pair, 2)};
+    }
+}
+:root {
+    --skins: #{map.keys($skins)};
+    &:not([data-skin]) { @extend [data-skin="purple"]; }
+    color-scheme: light;
+    --ink: #202737;
+    --surface: #ffffff;
+    --line: #dfe4ed;
+    --muted: #596579;
+    --paper: #f6f8fc;
+    --hover: #e9edf5;
+    --danger: #b5223b;
+    --accent: var(--solid);
+    --wash: color-mix(in srgb, var(--accent) 11%, var(--surface));
+    accent-color: var(--accent);
+    color: var(--ink);
+    background: var(--surface);
+}
+:root[data-mode="dark"] {
+    color-scheme: dark;
+    --ink: #e6ebf6;
+    --surface: #141821;
+    --paper: #1c222f;
+    --line: #343d51;
+    --muted: #a7b2c9;
+    --hover: #2a3245;
+    --danger: #ff94a8;
+    --accent: var(--tint);
+}
+.appearance { display: inline-flex; align-items: center; gap: 2px; }
+.login .appearance { position: absolute; right: 14px; top: 4px; }
+.appearance #skinSwitch { color: var(--accent); }
+#skinMenu { margin: 0; inset: auto; padding: 14px; font-size: 13px; }
+:is(#swatches, #appearanceSwatches) { margin-top: 10px; display: flex; gap: 5px; }
+:is(#swatches, #appearanceSwatches) button[data-skin] {
+    margin: 0; padding: 0; width: 29px; height: 29px; min-height: 0; border: none;
+    border-radius: 50%; background: var(--solid); color: white; display: grid; place-items: center;
+}
+:is(#swatches, #appearanceSwatches) button:hover { box-shadow: 0 0 0 2px var(--surface),0 0 0 4px var(--solid); }
+:is(#swatches, #appearanceSwatches) button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+#consoleButton[aria-expanded=true] { background: var(--wash); color: var(--accent); }
+@media (max-width: 520px) {
+    .topbar .brand { font-size: 0; gap: 0; }
+    .topbar .brand svg { width: 18px; height: 18px; }
+    .topbar .appearance { gap: 0; }
+    .topbar { justify-content: space-between; }
+}

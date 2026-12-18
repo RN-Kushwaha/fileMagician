@@ -1,0 +1,32 @@
+/* The local error page shares fileMagician's colors and control styles. */
+.notFound {
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    min-height: 100dvh;
+    padding: 24px;
+    background: radial-gradient(ellipse at 20% 15%, var(--wash), transparent 60%), var(--paper);
+
+    main {
+        max-width: 390px;
+        width: 100%;
+        box-sizing: border-box;
+        padding: clamp(20px, 5vw, 36px);
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        background: var(--surface);
+        box-shadow: 0 12px 35px #14204414;
+    }
+    h1 { font-size: clamp(23px, 5vw, 29px); }
+    p { color: var(--muted); }
+    .notFoundActions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .notFoundCode {
+        display: inline-block;
+        margin-block: 0 8px;
+        padding: 3px 8px;
+        border-radius: 6px;
+        color: var(--accent);
+        background: var(--wash);
+        font: 600 13px ui-monospace, monospace;
+    }
+}

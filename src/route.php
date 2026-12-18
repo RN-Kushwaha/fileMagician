@@ -1,0 +1,97 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Map clean and query routes to a fixed set of handlers.
+ * Static includes let the release builder inline exactly the same branches.
+ * Login handles its own setup token. All signed-in writes share a CSRF check.
+ */
+if (!defined('FM_PUBLIC')) {
+    header_remove('X-Powered-By');
+    http_response_code(404);
+    exit;
+}
+
+require __DIR__ . '/autoload.php';
+require __DIR__ . '/Shared/requests.php';
+require __DIR__ . '/Auth/session.php';
+
+$routes = [
+    'settings' => [['GET'], static function () { require __DIR__ . '/Settings/page.php'; }],
+    'server' => [['GET','POST'], static function () { require __DIR__ . '/Shared/server.php'; }],
+    'source' => [['GET','POST'], static function () { require __DIR__ . '/SourceControl/handle.php'; }],
+    'activity' => [['GET','POST'], static function () { require __DIR__ . '/Storage/handle.php'; }],
+    'manager'  => [['GET'], static function () { require __DIR__ . '/Files/manager.php'; }],
+    'login'    => [['GET', 'POST'], static function () { require __DIR__ . '/Auth/login.php'; }],
+    'logout'   => [['POST'], static function () { require __DIR__ . '/Auth/logout.php'; }],
+    'files'    => [['GET', 'POST'], static function () { require __DIR__ . '/Files/operations.php'; }],
+    'download' => [['GET'], static function () { require __DIR__ . '/Files/download.php'; }],
+    'uploads'  => [['GET', 'POST'], static function () { require __DIR__ . '/Uploads/handle.php'; }],
+    'image'    => [['GET'], static function () { require __DIR__ . '/Images/editor.php'; }],
+];
+$requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+$base = appBase();
+if (!is_string($requestPath) || !str_starts_with($requestPath, '/')) {
+    http_response_code(404); exit;
+}
+// Compare installation segments after decoding, while retaining the original
+// encoded route so file names are decoded exactly once later.
+$path = substr($requestPath, 1);
+$basePath = trim($base, '/');
+foreach ($basePath === '' ? [] : explode('/', $basePath) as $segment) {
+    $slash = strpos($path, '/');
+    if ($slash === false || rawurldecode(substr($path, 0, $slash)) !== rawurldecode($segment)) {
+        http_response_code(404); exit;
+    }
+    $path = substr($path, $slash + 1);
+}
+if ($path !== '') {
+    $config = routeConfig();
+    $paths = array_flip($config['paths']);
+    $filesPath = preg_quote($config['paths']['files'], '~');
+    $readPaths = implode('|', array_map(static fn($value) => preg_quote($value, '~'), array_values($config['fileReads'])));
+    $workspacePrefix = $config['workspaceItems'] . '/';
+    $reviewPrefix = $config['reviewItems'] . '/';
+    if (str_starts_with($path, $reviewPrefix)) {
+        $item = decodeReviewItem(substr($path, strlen($reviewPrefix)));
+        $route = $item === null ? null : 'manager';
+        if ($item !== null) $_GET['review'] = $item;
+    } elseif (str_starts_with($path, $workspacePrefix)) {
+        $item = decodeWorkspaceItem(substr($path, strlen($workspacePrefix)));
+        $route = $item === null ? null : 'manager';
+        if ($item !== null) $_GET['open'] = $item;
+    } elseif (($section = pageSectionPath($path)) !== null) {
+        [$route, $key, $value] = $section;
+        $_GET[$key] = $value;
+    } elseif (preg_match('~^' . $filesPath . '/(' . $readPaths . ')(?:/(.*))?$~D', $path, $matches)) {
+        $route = 'files';
+        $_GET['operation'] = array_flip($config['fileReads'])[$matches[1]];
+        $_GET['id'] = isset($matches[2]) && $matches[2] !== '' ? rawurldecode($matches[2]) : '#';
+        unset($_GET['action']);
+    } elseif (preg_match('~^' . $filesPath . '/([a-z_]+)$~D', $path, $matches)) {
+        $route = 'files';
+        $_GET['operation'] = $matches[1];
+        unset($_GET['action']);
+    } else {
+        $route = $paths[$path] ?? null;
+    }
+    if ($route === 'recover') { $route = 'login'; $_GET['recover'] = '1'; }
+    $_GET['route'] = $route;
+} else {
+    $route = $_GET['route'] ?? 'manager';
+}
+if (!is_string($route) || !isset($routes[$route])) {
+    if (defined('FM_PRETTY_AUTH_ROUTES') && !defined('FM_PACKAGED')) {
+        require __DIR__ . '/Shared/notFound.php';
+    }
+    http_response_code(404);
+    exit;
+}
+
+[$methods, $handle] = $routes[$route];
+if ($route !== 'login') requireSignIn();
+requireMethod(...$methods);
+if ($route !== 'login' && $_SERVER['REQUEST_METHOD'] === 'POST') requireCsrf();
+if ($route === 'manager' && isset($_GET['review'])) header('X-FileMagician-Review: 1');
+if ($route === 'manager' || $route === 'image') FileMagician\Storage\Database::log($route);
+$handle();

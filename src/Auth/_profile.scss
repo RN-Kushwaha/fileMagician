@@ -1,0 +1,121 @@
+/* Keep the account popover compact and use the active skin for its appearance controls. */
+.topbar #profileButton {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 30px;
+    padding: 0;
+    margin-inline-start: 3px;
+    border-radius: 50%;
+    color: var(--accent);
+    background: var(--wash);
+    &:hover, &[aria-expanded=true] { box-shadow: inset 0 0 0 1px var(--accent); }
+}
+
+#profileMenu {
+    box-sizing: border-box;
+    width: min(288px, calc(100vw - 16px));
+    max-height: calc(100dvh - 60px);
+    overflow: auto;
+    padding: 8px;
+    border-radius: 16px;
+}
+
+.profileIdentity {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px;
+    border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--line));
+    border-radius: 11px;
+    background: linear-gradient(125deg, var(--wash), var(--menu-surface));
+}
+.profileAvatar {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    flex: none;
+    border-radius: 10px;
+    color: var(--accent);
+    background: var(--menu-surface);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, var(--line));
+    svg { width: 19px; height: 19px; }
+}
+.profileAccount {
+    min-width: 0;
+    strong {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        letter-spacing: -.015em;
+    }
+}
+.profileSession {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 11px;
+    &::before {
+        content: '';
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--accent);
+    }
+}
+
+.profileAppearance {
+    margin-block: 8px 5px;
+    padding: 2px 5px 8px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+}
+#profileMenu #modeSwitch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 34px;
+    padding: 4px 5px;
+    border-radius: 7px;
+}
+.profileMode {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 20px;
+    background: var(--wash);
+    color: var(--accent);
+    font-size: 11px;
+    svg { width: 13px; height: 13px; }
+}
+.profileSkins {
+    margin: 2px 5px 0;
+    border-top: 1px solid var(--line);
+    padding-top: 6px;
+    color: var(--muted);
+    font-size: 11px;
+}
+#profileMenu #swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 6px 0 1px;
+}
+#profileMenu #swatches button[data-skin] {
+    width: 23px;
+    height: 23px;
+    svg { width: 13px; height: 13px; }
+    &[aria-pressed=true] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--accent); }
+}
+
+#profileMenu form {
+    margin-top: 3px;
+    padding-top: 3px;
+    border-top: 1px solid var(--line);
+}

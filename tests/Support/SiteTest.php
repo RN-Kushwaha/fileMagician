@@ -1,0 +1,114 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Give each test a temporary workspace, credentials and local server. Release tests can
+ * switch the document root to an extracted ZIP before startup.
+ */
+namespace Tests;
+
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use ZipArchive;
+
+abstract class SiteTest extends TestCase
+{
+    public const EMAIL = 'dev@example.test';
+    protected const PROJECT = __DIR__ . '/../..';
+    protected const ZIP = self::PROJECT . '/dist/fileMagician.zip';
+    protected string $home;
+    protected string $root;
+    protected string $workspace;
+    protected string $password;
+    protected array $env;
+    private array $servers = [];
+
+    protected function setUp(): void
+    {
+        $this->home = sys_get_temp_dir() . '/filemagician-' . bin2hex(random_bytes(10));
+        $this->workspace = $this->home . '/workspace';
+        mkdir($this->workspace . '/scratch', 0700, true);
+        $this->root = self::PROJECT . '/public';
+        $this->password = bin2hex(random_bytes(18));
+        $this->env = [
+            'FILEMAGICIAN_EMAIL' => self::EMAIL,
+            'FILEMAGICIAN_PASSWORD_HASH' => password_hash($this->password, PASSWORD_DEFAULT),
+            'FILEMAGICIAN_ROOT' => $this->workspace,
+            'FILEMAGICIAN_STATE' => $this->home . '/state',
+        ];
+    }
+
+    protected function unpack(string $folder = ''): string
+    {
+        $this->root = $this->home . '/public_html';
+        $archive = new ZipArchive();
+        self::assertTrue($archive->open(self::ZIP, ZipArchive::RDONLY));
+        self::assertTrue($archive->extractTo($this->root . '/' . $folder));
+        $archive->close();
+        return $this->root . '/' . $folder;
+    }
+
+    protected function server(array $settings = [], bool $hosting = false, string $prefix = '', ?string $router = null): Client
+    {
+        if (getenv('FM_TEST_RELEASE') === '1' && $this->root === self::PROJECT . '/public') {
+            $this->unpack();
+        }
+        $env = array_filter(getenv(), fn($key) => !str_starts_with($key, 'FILEMAGICIAN_'), ARRAY_FILTER_USE_KEY);
+        // proc_open drops empty environment values. Keep these distinct from an unset variable.
+        $empty = array_keys($settings, '', true);
+        $prefixArgs = $empty ? ['env', ...array_map(fn($key) => $key . '=', $empty)] : [];
+        $cmd = [...$prefixArgs, PHP_BINARY, '-d', 'display_errors=1', '-d', 'error_reporting=-1', '-d', 'log_errors=1',
+            '-d', 'session.save_path=' . $this->home, '-S', '127.0.0.1:0', '-t', $this->root];
+        if ($router) $cmd[] = $router;
+        $log = $this->home . '/php-' . count($this->servers) . '.log';
+        $server = proc_open($cmd, [0=>['file','/dev/null','r'], 1=>['file',$log,'a'], 2=>['file',$log,'a']],
+            $pipes, null, $settings + ($hosting ? [] : $this->env) + $env);
+        if (!$server) throw new RuntimeException('Could not start PHP server.');
+        $this->servers[] = [$server, $log];
+        for ($i = 0; $i < 250; ++$i) {
+            if (preg_match('~http://127\.0\.0\.1:(\d+)~', file_get_contents($log), $matches)) {
+                return new Client($matches[0] . '/' . $prefix);
+            }
+            if (!proc_get_status($server)['running']) break;
+            usleep(20000);
+        }
+        throw new RuntimeException(file_get_contents($log));
+    }
+
+    protected function signedIn(): Client
+    {
+        $client = $this->server();
+        $client->login($this->password);
+        return $client;
+    }
+
+    protected function zip(string $path, array $files): void
+    {
+        $zip = new ZipArchive();
+        self::assertTrue($zip->open($path, ZipArchive::CREATE));
+        foreach ($files as $name => $bytes) self::assertTrue($zip->addFromString($name, $bytes));
+        self::assertTrue($zip->close());
+    }
+
+    protected function tearDown(): void
+    {
+        $output = '';
+        foreach ($this->servers as [$server, $log]) {
+            proc_terminate($server);
+            proc_close($server);
+            $output .= file_get_contents($log);
+        }
+        $this->remove($this->home);
+        self::assertDoesNotMatchRegularExpression('/Warning:|Deprecated:|Fatal error:|Notice:|Uncaught /', $output);
+    }
+
+    private function remove(string $path): void
+    {
+        if (!is_dir($path) || is_link($path)) {
+            unlink($path);
+            return;
+        }
+        foreach (new \FilesystemIterator($path) as $file) $this->remove($file->getPathname());
+        rmdir($path);
+    }
+}

@@ -1,48 +1,421 @@
-# Adding Awesomeness to the web
+# fileMagician
+
+A self-hosted file manager and code editor. Production runs on a single PHP host with a private workspace and prebuilt browser assets.
+
+[Deployment](#deployment) · [Features](#features) · [Development setup](#development-setup) · [Audit and maintenance](#audit-and-maintenance) · [TODO](#todo) · [Support](#support) · [Credits](#credits)
+
+## About the project
+
+Browse a private folder, edit source code in tabs, upload assets and open images in a separate editor. Changes go directly to disk. Each installation serves one trusted account and keeps its files and recovery history outside the website.
+
+## Deployment
+
+### Shared hosting
+
+Upload **`fileMagician.zip`** to an empty HTTPS site directory and extract it. Remove the uploaded archive and open the folder URL. On first launch, copy the one-time code from the private file shown on the sign-in page using your hosting file manager. Enter your email and password and select **Create account**. Subsequent visits show the regular sign-in form.
+
+The code prevents a visitor from claiming a fresh installation. It expires after 30 minutes and is deleted after setup. The host needs PHP 8.4.1+ in the 8.x series and a writable private directory above its web root. No terminal, package manager, database or document root change is needed on a compatible host. See [DEPLOY.md](DEPLOY.md) for the exact steps, storage layout and upgrades.
+
+### Build a release
+
+On a build machine with Make, Node.js 22.12+ with npm, and PHP with ZIP and Tokenizer, run one command from the checkout.
+
+```sh
+make release
+```
+
+This installs the locked frontend dependencies, checks TypeScript, compiles the browser assets and produces **`dist/fileMagician.zip`** and **`dist/fileMagician.zip.sha256`**. Only upload the ZIP. The [PHP bundler](tools/bundle.php) combines the classes, handlers, templates and recovery command into one `index.php`. PHP strips comments and compresses whitespace while preserving strings and rendered HTML. The [release builder](tools/release.php) checks the generated PHP syntax and packages the following files.
+
+```text
+fileMagician.zip
+├── index.php      application and CLI recovery
+├── favicon.ico
+├── assets/
+│   ├── css/       minified stylesheet
+│   ├── js/        app bundles, Ace, language bundles and workers
+│   └── images/    logo.png
+├── LICENSE.txt
+└── THIRD-PARTY-LICENSES.txt
+```
+
+The release builder combines the license texts of the browser dependencies into `THIRD-PARTY-LICENSES.txt` inside the ZIP. Development builds skip this step. The favicon lives at `public/favicon.ico` alongside the development entry point.
+
+Edit the documented modules under `src/` and rebuild. The web server serves the static files directly. The ZIP excludes the source tree, package managers, tests, credentials, user files and history. Production uses no Composer packages.
+
+**Upgrading?** Keep the private data folder and installation path stable. Follow the [upgrade notes](DEPLOY.md#backup-and-upgrade) before migrating an existing installation. The source checkout still uses `public/` as its development document root.
 
 ## Features
 
-- Web based file browser: rename, delete, add new folder and files
-- Web based editor supporting text, html, css, json, javascript, typescript, 
-  php, perl, ruby, java, aspx several other formats.
-- Edit, crop, resize images, add watermark to the images
-- File Uploader
-- Extract zip, tar files
-- Database browser for MySQL, SQLite 3, SQLite 2, PostgreSQL, Oracle (beta), 
-  MS SQL (beta), Firebird (alpha), SimpleDB, MongoDB and Elasticsearch (beta)
-- Doc, pdf, csv and excel preview
-- Supports mp3, mp4 and other video formats
+| Area | What you can do |
+| --- | --- |
+| Sign-in | Create one account on the first visit or provide credentials through the PHP environment. Five failed attempts in five minutes trigger throttling. Sessions expire after 15 idle minutes or eight hours total. **Remember me** keeps the browser signed in for up to 24 hours. Changing either credential invalidates existing sessions. |
+| File browser | Search loaded folders, create files and folders, rename, copy, move, and delete. Drag one or more selected items onto a folder in the explorer or folder views, or onto a path segment, ancestor column header, or the parent button, then confirm the move. |
+| Code editor | Edit PHP, HTML, CSS, JavaScript, TypeScript, JSON, Markdown, SQL, and other text formats in Ace tabs. Open tabs follow moves and renames made in the explorer. Right-click a tab for **Copy link**, **Copy relative path**, and **Copy full path**. New files get a link after their first save. Customize the theme, font size, wrapping, and indentation. |
+| Settings | Configure the code editor, image editor, Markdown, JSON, source control and selected keyboard shortcuts from the settings panel. |
+| Recovery | Saves keep the previous revision. Deleted items go to private trash. Restore either from **Server → History** or with [the recovery command](DEPLOY.md#optional-command-line-recovery). |
+| Concurrent edits | Text and image saves check the file revision. When another session saves first, copy your pending edits before reopening the file. |
+| File details | Inspect sizes, permissions, modification times, folder counts, and image dimensions. |
+| Folder views | Switch between list, grid and columns. Click to select, Command/Ctrl-click to toggle items, Shift-click for a range, and double-click or press Enter to open. In column view, a single click opens a folder. On touch devices, enable **Select multiple** to toggle items by tapping. Right-click an item for actions; the folder view supports copy, cut and paste within the app. Drag a column divider or focus it and use the arrow keys to resize. List view and wider column panes show size, last modified time, type and permissions; select a heading to sort, or use Sort and filter in any view to choose an order and show folders, files, or a specific extension. Folders stay above files; the type filter resets when you change folders. The bottom ribbon describes the selection. Search filters the current folder. Right-click a file, folder, or breadcrumb segment and choose **Copy link** for its URL, **Copy relative path** for its workspace-relative path, or **Copy full path** for its absolute server path. Move accepts a workspace folder path or `/` for the root. Permissions accepts three octal digits for a single item. |
+| Uploads | Use Upload files or drag files onto the right pane. The drop overlay shows the destination folder, including when an editor is open. |
+| Markdown | Edit `.md` and `.markdown` files alongside a live preview. Toggle **Source only** to use the full editor. |
+| CSV | Edit cells in a paginated grid, add rows and columns, or work in the synchronized source view. |
+| Word and Excel | Open DOC, DOCX, XLS and XLSX locally. Browse worksheets, edit displayed values or document text and export a new copy. |
+| Images | Edit layers, add watermarks, text, shapes and images, import SVG artwork, draw, filter, crop, rotate, flip and optimize. |
+| Media previews | Image thumbnails load as you approach them in a listing. Choose **Play preview** to load an audio or video file. Use the **Preview actions** menu for **Copy link**, **Copy relative path**, and **Copy full path** on images, media, and documents that open outside editor tabs. |
+| Hosting tools | Connect an existing Adminer or database panel and a provider terminal through saved links. |
+| Profile and appearance | Hover over or select the avatar in the title bar to see the signed-in account, switch between light and dark, change the accent color or log out. With SQLite enabled, the menu also links to active sessions and account settings. Appearance preferences persist in this browser. |
+| Loading and motion | The explorer, listings and previews show placeholders while data loads. Page and panel transitions honor the operating system’s reduced-motion setting. |
+| Workspace terminal | Type directly into xterm.js, rename tabs, split and resize panes, and switch to fullscreen. Each pane tracks its own directory, draft, scrollback and history. |
+| System terminal | Open a local shell in development. Hosted installations can opt in to an external browser terminal. |
+| Archives | Select files and choose **Create ZIP**, or use the explorer menu on a folder. Extract ZIP and TAR files, decompress TAR.GZ archives, and unpack SQL.GZ dumps. |
 
+### Password recovery
+
+For an account created through setup, choose **Forgot password?**, then read the first line of the indicated private recovery file in your hosting file manager. The code expires after 30 minutes and a successful reset revokes previous sessions. For environment-managed accounts, update the password hash in the hosting configuration.
+
+### Activity and history
+
+Use the settings icon to choose tool preferences. **Date & time** controls the date order and 12- or 24-hour clock across file details, history and server information. File and history dates use the browser time zone; server time uses the server’s configured time zone. These preferences are stored in the browser. JSON files offer a formatted preview with a line filter. The preview does not modify the source and is limited to 512,000 characters. Tool preferences are kept in the browser. Code editor preferences also sync through SQLite when available.
+
+Choose **Server → History** in the sidebar or press **Ctrl+Shift+H**. File-only and SQLite modes support the same recovery tools.
+
+To bookmark a file or folder, open its Explorer actions menu and choose **Bookmark**. The **Bookmarks** tab in the left sidebar lists your saved paths. Select a path to open it, or select the X beside it to remove the bookmark without deleting the file or folder. Bookmarks are also available under **Server → Bookmarks**.
+
+- **History** combines retained versions and deleted items, newest first. **Versions** and **Trash** show each kind separately. Search by path or filter by date.
+- **Compare** displays saved and current UTF-8 text up to 512 KiB side by side. **Restore** requires a free name in the original parent folder and consumes the stored copy. **Purge** permanently deletes the stored copy. Restored and purged entries leave this list.
+
+With PHP's optional `pdo_sqlite` extension, fileMagician creates a private `state/database.sqlite`, indexes existing recovery records and adds these features.
+
+- **Activity**, **Errors** and **Sign-ins** support search by path, operation, IP or result code and a date range. These records cover app requests. Direct hosting-panel changes and external terminal commands are outside this log.
+- **Sessions** shows recent devices and lets you sign out another session.
+- **Recent files** lists up to 100 paths. Choose **Bookmark** to keep a shortcut. Editor settings are saved across browsers when changed.
+- **Storage & account** shows usage, sets log retention and lets locally managed accounts change their credentials. Environment-managed credentials are read-only here.
+
+Without SQLite, recovery reads private metadata files directly. **Recent files** and **Bookmarks** save paths and timestamps in this browser's local storage. Clearing site data removes these lists. They do not sync across browsers, and their contents are separate from the SQLite lists. Editor preferences stay in the browser. Setup, sign-in, rate limiting, file operations, the editor and [CLI recovery](DEPLOY.md#optional-command-line-recovery) still work. To test this mode, run `FILEMAGICIAN_SQLITE=0 make dev`. Switching modes requires a new sign-in. See [private activity storage](DEPLOY.md#optional-activity-storage) for backup and retention details.
+
+### Image editor
+
+Select a photo and choose **Edit Image**. For a saved SVG or `.fm.json` project, choose **Image editor** from its source tab. Save any source changes first. The studio reads the file on disk.
+
+- Use **Tools** to toggle the right-hand inspector. Drag an object to move it, use its handles to resize or rotate it, and Shift-click for multiple selection. Double-click a text object to edit it. Change its font, size, color, weight, italics and underline in the inspector.
+- Add a watermark, an image overlay, rectangles, ellipses, triangles, lines or arrows. Choose **Pen**, **Dashed** or **Highlighter**, set a width and select **Draw**. Escape returns to selection.
+- Under **Layers**, choose an object to reorder, duplicate or remove it. Lock layers to avoid accidental movement, hide them or change opacity. The original image starts locked. Filters affect a selected raster image or the first image layer. Choose **Reset** to clear its filters.
+- **Crop**, **Rotate** and **Flip** preserve the editable scene. Undo and redo cover up to 20 changes. **Save** replaces a supported raster file with a flattened image. **Save project copy** creates a separate layered `.fm.json` file. Use **Download project** and **Open project** for local copies.
+- **Add SVG** accepts simple paths, shapes and plain text. Scripts, links, embedded images, stylesheets and complex SVG features are unsupported. **Export SVG** can include raster layers. Keep a project copy for reliable re-editing.
+
+**Privacy and recovery** — Project and SVG files can include hidden layers and pixels outside the crop. Share a flattened PNG when those details must stay private. Save before closing or reloading the browser. The app uses inline decisions for discarding edits and deleting files. It does not request a browser exit prompt.
+
+### Source control
+
+Open **More → Source control** to compare files on disk with the latest checkpoint. Select the files you want to include, enter a message and choose **Save checkpoint**. The first checkpoint establishes the baseline for the selected files. **Refresh** picks up saved edits made through the editor, SSH or SFTP. Select a filename to review added and removed lines for UTF-8 files up to 1 MiB per version, or the size change for other files. Long diffs open on the page containing the first change. Use **Previous** and **Next** to review the rest. Renames appear as a deletion and an addition. Tracking covers file contents and paths. Hidden entries, symbolic links, `node_modules`, `vendor`, and files ending in `.log`, `.env`, `.pem`, `.key`, `.p12` or `.pfx` are excluded.
+
+Open **Checkpoint history** to browse checkpoints by message and time. Select a checkpoint to see the files it added, modified or deleted compared with its parent. Select a filename for the diff, or expand **Unchanged files** to find another file saved in that checkpoint. **Restore this file** writes the saved contents to the workspace after confirmation. For a deletion, **Restore version before deletion** retrieves the file from the parent checkpoint. Replaced files also appear in recovery history. You can review the restored workspace and save a new checkpoint.
+
+In **Checkpoint history → Compare checkpoints**, choose a **From** and a **To** checkpoint. The list shows files added, modified or deleted between those two saved states. Select a file to review its diff. Use **Load older checkpoints** to add earlier entries to both selectors. The initial comparison runs from the previous checkpoint to the latest.
+
+Checkpoints use a private local Git repository when PHP can run Git 2.29 or newer. On shared hosts without Git, manifests reference SHA-256-addressed 256 KiB chunks. Identical chunks are stored once across files and checkpoints. Inserting bytes near the beginning of a file can shift chunk boundaries and increase storage. Both backends use the workspace’s private history directory and storage quota. Back up this directory with the workspace. Each workspace continues using its original backend across hosting changes.
+
+### Hosting tools and terminal
+
+Open **Server** from the workspace sidebar for the PHP report, activity, history and account records available on your installation. The report requires sign-in and omits request headers, environment variables and settings with credential-related names. On supported CGI and FastCGI hosts, editable directives can be saved to a marked section of the application's per-directory configuration file. PHP may cache that file and the host may override a value. Compare the saved override with the effective value after the displayed cache interval. Extension installation and server-wide configuration require hosting access.
+
+**Settings** and **Server** are separate pages. Their sidebar links open the selected section by URL. Use **Workspace** in the title bar to return to files. If you have an unsaved draft or a terminal tab open, the workspace opens Settings or Server in a new tab to preserve your session.
+
+Open **Profile → Connect hosting tools**. Paste the sign-in URL for an existing Adminer installation or database panel and, optionally, the provider's browser terminal. Use HTTPS or local HTTP. Choose **Save links**, then launch either tool from **Profile**. Each service handles its own authentication. Links are saved in this browser for this installation. Never put credentials, tokens or session IDs in the URLs. Clear a field and save to remove the link.
+
+The terminal icon opens a workspace prompt in the current folder. Run `help` to list commands. Try `pwd`, `ls`, `cd "my folder"`, `cat README.md`, `open README.md`, `mkdir notes`, `touch notes/today.md`, `cp notes/today.md notes/copy.md`, `mv notes/copy.md notes/archive.md` or `clear`. Use the arrow keys for history. The prompt calls authenticated workspace operations. Use the host's terminal or your local terminal for system commands, package installation, Git and SSH.
+
+Type directly at the colored prompt. Run `pwd` to check the current folder, `ls -la` to include file sizes, and `cd /` to return to the managed root. Paste inserts text for review. Press Enter to run it.
+
+Drag the top edge of the terminal to adjust its height. Drag the separator between panes to resize them or double-click it to reset the split. Double-click a tab to rename it. The tab ribbon includes the **Workspace** and **System** switch when a System terminal is available. Use the zoom icons to change the text size across Workspace and local System panes. The size persists in this browser. Narrow windows put the zoom, split and hide controls in **More terminal controls**. Hosted terminals use their provider’s font settings.
+
+The minus icon hides the whole panel and preserves its contents. The far-right × closes all tabs. Closing a tab or reloading the page discards its local history.
+
+#### Keyboard shortcuts
+
+Use the keyboard icon for a quick reference. Terminal shortcuts apply while the workspace prompt has focus. Browser and operating system shortcuts can take priority. Use the toolbar icons when a shortcut is unavailable.
+
+| Action | Keys |
+| --- | --- |
+| Toggle explorer outside the terminal | Ctrl+B |
+| Show or hide terminal | Ctrl + backtick |
+| New terminal tab / rename | Alt+T / F2 |
+| Change tab | Alt+1 through Alt+9 or Ctrl+Page Up / Page Down |
+| Split right / split down | Alt+D / Alt+Shift+D |
+| Cycle panes / close pane | Alt+Arrow / Alt+W |
+| Toggle fullscreen | Alt+Enter |
+| Increase, decrease, or reset terminal font size | Ctrl or Cmd with +, −, or 0 |
+| Complete command or path | Tab / Shift+Tab |
+| Browse history / search backward for typed text | ↑ ↓ / Ctrl+R |
+| Start / end of line | Home / End or Ctrl+A / Ctrl+E |
+| Cut to start / end / previous word | Ctrl+U / Ctrl+K / Ctrl+W |
+| Restore cut text / transpose characters | Ctrl+Y / Ctrl+T |
+| Copy selection / paste | Ctrl+Shift+C / Ctrl+Shift+V or Cmd+C / Cmd+V |
+| Cancel input / clear screen | Ctrl+C / Ctrl+L |
+| Close empty prompt | Ctrl+D or `exit` |
+
+#### System terminal
+
+Run `npm ci` after updating the dependencies, then start `make dev`. Open [the local workspace](http://127.0.0.1:8000/), sign in and choose **Terminal → System**. It opens a new interactive shell starting in the managed workspace. Run Git, Composer, npm or other tools installed for your account. A new tab or split starts a separate shell. Close its pane to disconnect, or press Enter after exit to reconnect.
+
+The local shell runs with the permissions of the account running `make dev`. File changes made from the shell bypass fileMagician’s history and locks. Set `FILEMAGICIAN_DEV_TERMINAL=0` to disable it in development. If your platform needs to compile the native PTY dependency, install the toolchain required by [node-pty](https://github.com/microsoft/node-pty#dependencies) and run `npm rebuild node-pty` after builds that use `npm ci --ignore-scripts`.
+
+Hosted installations default to the **Workspace** prompt. See [shared-hosting terminal setup](DEPLOY.md#optional-system-terminal) to enable a separately authenticated browser terminal.
+
+### Preview and integration limits
+
+- **Images** can be cropped, rotated, flipped, annotated, filtered and downloaded as PNG. In-place saves support PNG, JPEG and WebP. Download a PNG copy when editing other formats.
+- **Projects** support 500 layers and 32 megapixels of combined raster content. Workspace projects are limited to 16 MiB and local imports to 64 MiB. Host upload limits also apply. SVG import accepts up to one million characters and 500 elements.
+- **Optimize** shows the encoded size before saving or downloading a separate image. Set the width to resize proportionally. Adjust quality for JPEG and WebP, or choose lossless PNG. JPEG uses a white background. Support for export formats depends on the browser.
+- **Markdown and CSV** previews support up to 512,000 characters. The grid allows 5,000 rows and 128 columns. Editing a cell can normalize CSV quoting. The source view remains available for larger files. HTML and remote images stay inactive in Markdown previews.
+- **Office files** open on this device. Select **Edit a copy** to save to the workspace or download a new file. DOC and DOCX export as plain paragraphs in a new DOCX. XLS and XLSX export displayed values from all sheets as text in a new XLSX. Layout, graphics, formulas, cell types, macros and formatting are not preserved in edited copies. The original stays untouched. Use its download link for full-fidelity editing.
+- **Office limits** include 8 MiB per input, 24 MiB of declared ZIP expansion, 32 worksheets, 5,000 rows and 128 columns per sheet, and 100,000 cells overall. Word text extraction is best effort, including Word 97–2003 DOC. Password-protected, unsupported or oversized documents remain downloadable. PDF, supported audio and video use the browser viewer.
+- **ZIP creation** accepts up to 5,000 entries and 256 MiB of inputs, with a 50 MB output cap. Choose an unused name. The normal file import rules still apply when extracting an archive.
+- **Limits** include 16 MiB per editable text or image file, 12 megapixels per image, 50 MB per upload, 20 files per batch, 256 MiB per archive expansion and a default 1 GiB combined data and history budget. Imports accept [supported filename extensions](src/Files/Workspace.php) and reject hidden filenames. See [AUDIT.md](AUDIT.md) for details.
+
+## Project structure
+
+| Location | Contents |
+| --- | --- |
+| [public/](public/) | Development web root. One entry point, `index.php`, and the generated `assets/` directory |
+| [src/route.php](src/route.php) | Maps named routes to handlers and checks authentication, allowed methods and CSRF tokens |
+| [src/Auth/](src/Auth/) | First account, sign-in form, sessions, throttling and logout |
+| [src/Files/](src/Files/) | Workspace operations, downloads, manager view and interactive file tree |
+| [src/Editor/](src/Editor/) and [src/Images/](src/Images/) | Text tabs, image validation, previews and the image editor |
+| [src/Documents/](src/Documents/) | Live Markdown and CSV, the Office parsing worker and copy editor |
+| [src/Terminal/](src/Terminal/) | Workspace commands, hosting links and optional system terminal panel |
+| [src/Uploads/](src/Uploads/) and [src/Archives/](src/Archives/) | Upload handling, ZIP creation, extraction and rollback |
+| [src/Storage/](src/Storage/) | Private state, optional SQLite activity index, locks, quota, history and command-line recovery |
+| [src/Shared/](src/Shared/) | Request helpers, browser API calls, common styles and original image assets |
+| [storage/files/](storage/files/) | Default local workspace. Git ignores managed files and account state. |
+| [tests/](tests/) | PHPUnit unit, HTTP, release and browser tests |
+| [tools/](tools/) | Local launcher, PHP bundler and ZIP builder |
+| `dist/` | Generated deployment ZIP and checksum |
+
+## Development setup
+
+With the dependencies installed, run `make dev` from the project root. It checks TypeScript, builds the frontend, then starts PHP at [http://127.0.0.1:8000/](http://127.0.0.1:8000/). If neither login variable is set, the terminal prints a temporary email and password for this run.
+
+Vite watches the frontend modules in [src/](src/) and rebuilds when you save changes. Refresh your browser to see them. Press **Ctrl+C** to stop both PHP and Vite.
+
+### 1. Install the dependencies
+
+Use PHP 8.4.1 or newer in the 8.x series and Node.js 22.12 or newer with npm. Use a current browser with support for popovers and CSS container queries. PHP needs sessions and Fileinfo. Enable ZIP, Phar and zlib for archive support. The editor reads text files up to 16 MiB. Uploads are limited to 50 MB per file and PHP’s configured request limits. Install GD for resized thumbnails. Composer 2 is only needed for the test suite.
+
+```sh
+git clone https://github.com/RN-Kushwaha/fileMagician.git
+cd fileMagician
+npm ci
+```
+
+Repeat the install commands when lock files change. For a standalone build, run `npm run build`. It checks TypeScript and regenerates `public/assets/`. For deployment use `make release`.
+
+#### Browser assets
+
+Vite minifies the stylesheet and application JavaScript. The manager and image editor share one API module. Fabric.js loads with the image editor and xterm.js loads when you open the terminal. The Office worker loads only when a supported document is opened. Ace uses pre-minified scripts. Opening a file loads its language bundle on demand. Plain text is built in, and the PHP parser stays separate from the other languages. Seven validation workers load individually when their modes need them.
+
+The editor defaults to **Match application** and switches between Eclipse and Monokai. Choose Eclipse, Monokai or TextMate explicitly to keep the editor theme independent.
+
+Vite compiles [style.scss](src/Shared/style.scss) into one minified `assets/css/style.css`. Edit the SCSS partial beside each feature. The [skin map](src/Shared/_appearance.scss) supplies the palette buttons and the light and dark accent colors. Sass runs only on the build machine.
+
+To change language support, update [the extension map](src/Editor/languages.js) and [the workspace allowlist](src/Files/Workspace.php) together. Check any new snippet or worker requirements in [the Vite configuration](vite.config.mjs), the [release file list](tools/release.php) and the [asset tests](tests/Feature/ReleaseTest.php).
+
+#### Routes and custom clients
+
+Open the installation folder directly. A single [entry point](public/index.php) dispatches requests through [route.php](src/route.php). The bundled Apache rewrite rules enable clean paths at the domain root or in a subfolder. If rewriting is unavailable, the application automatically uses query routes. Both forms remain accepted when rewriting is enabled; the former script URLs have been retired.
+
+| Action | Relative URL | Method |
+| --- | --- | --- |
+| Open the manager | `./` | GET |
+| Sign in or set up an account | `login` | GET, POST |
+| List or read files | `api/files/node/path/to/folder` or `api/files/content/path/to/file` (use `api/files/node` for the root) | GET |
+| Change files | `api/files/save_content` and other write operations | POST |
+| List or upload files | `api/uploads` | GET, POST |
+| Preview or download | `api/download` with the parameters returned by the listing | GET |
+| Open the image editor | `image` | GET |
+| List changes or review a diff | `api/source` with optional `path`, `head` and file `hash` from the change list | GET |
+| Browse checkpoint history | `api/source?history=1` with optional `cursor` from the previous page | GET |
+| Compare two checkpoints or review a file diff | `api/source?from=ID&to=ID` with optional `path` | GET |
+| Inspect a checkpoint or its file diff | `api/source?checkpoint=ID` with optional `path` | GET |
+| Restore one file | `api/source` with `action=restore`, `path`, the preview’s `source` as `checkpoint`, and its `expected` workspace hash | POST |
+| Save a checkpoint | `api/source` with `head`, `message` and a JSON-encoded `files` list of selected path/hash pairs | POST |
+| Search recovery history | `api/activity?section=history` (also `versions` or `trash`) with optional `q`, `page` (zero-based), `from` and `until` (Unix seconds, exclusive end) | GET |
+| Search activity logs with SQLite | `api/activity?section=activity` with the same filters | GET |
+| Manage activity and recovery | `api/activity` with an `action` and CSRF token | POST |
+| Sign out | `logout` | POST |
+
+On hosts without rewriting, use `?route=files&operation=get_node`, `?route=source`, and the equivalent query routes instead. Keep the remaining parameters as query parameters.
+
+Encode each filename segment separately; keep path separators as `/` because many Apache hosts reject encoded slashes. The previous `api/files/get_node?id=…` and `api/files/get_content?id=…` forms remain available.
+
+Application code should generate links with the named `routeUrl()` utility: PHP uses `routeUrl('files', ['operation'=>'get_content', 'id'=>$path])`, while JavaScript uses `routeUrl('files', {operation:'get_content', id:path})` from `src/Shared/routes.js`. The PHP route configuration supplies the names and clean paths to both the dispatcher and browser. The utility selects the rewrite-aware or query form and encodes parameters; callers should not concatenate route query strings.
+
+For signed-in POSTs, include the page's `csrf-token` meta value in the `X-CSRF-Token` header or the `csrf` form field. When updating text or images, send `info.revision` from `get_content` as `revision`. Use the new revision returned on success. A missing revision returns HTTP 428 and a stale one returns 409.
+
+### 2. Choose the file workspace
+
+The default is [storage/files/](storage/files/). Give PHP read and write access to the managed folder. Set `FILEMAGICIAN_ROOT` to an existing absolute directory to edit another project or website. On shared hosting, you can instead put that path in the private `state/workspace.txt` file. See [deployment setup](DEPLOY.md#host-requirements-and-troubleshooting). Keep private state separate from the workspace and on the same filesystem.
+
+```sh
+mkdir -p storage/files/scratch
+```
+
+For a different workspace, create a test folder there instead. Use a dedicated folder with disposable files during development. The application retains deleted items and revisions under `storage/state/` by default. To list recovery records locally, run `php public/index.php`. For deployed installations follow [the recovery instructions](DEPLOY.md#optional-command-line-recovery).
+
+### 3. Optionally configure a reusable local login
+
+Skip this step for a temporary login with `make dev`. To reuse credentials across restarts or start PHP directly, set both environment variables in the same terminal.
+
+```sh
+export FILEMAGICIAN_EMAIL='dev@example.test'
+export FILEMAGICIAN_PASSWORD_HASH="$(php -r '
+    $password = bin2hex(random_bytes(16));
+    fwrite(STDERR, "Local password: " . $password . PHP_EOL);
+    echo password_hash($password, PASSWORD_DEFAULT);
+')"
+```
+
+Save the **local password** printed in the terminal for sign-in. The command exports only its hash and the email. These settings last for the current shell session.
+
+- **Installations that previously used built-in credentials** must set a new password. Previous credentials remain in Git history. Change the old password anywhere else you used it.
+- **Environment-managed accounts** require both variables in the PHP process. Supply a valid email and the full output of [`password_hash()`](https://www.php.net/manual/en/function.password-hash.php). Preserve the literal dollar signs in the hash. Keep secrets outside the web root. The app does not read `.env` files.
+- **Troubleshooting** — If either variable is set but the pair is incomplete or invalid, the login page returns HTTP 503 and disables sign-in. Check the environment of the running PHP process and restart it after changes.
+
+No image base URL is needed. The application serves files and thumbnails through [the download route](src/Files/download.php) after checking the session. The former `FILEMAGICIAN_PUBLIC_URL` setting is ignored. `FILEMAGICIAN_TIMEZONE` defaults to `Asia/Kolkata`.
+
+### 4. Run and verify
+
+From inside the `fileMagician/` checkout, run the following command.
+
+```sh
+make dev
+```
+
+Open [the local sign-in page](http://127.0.0.1:8000/login) and sign in with the credentials printed at startup or the ones you configured in step 3. The local server also provides `/forgot-password` and accepts `/logout` as a signed-in form submission. Opening an item adds its workspace-relative path to the address bar, for example `/files/scratch/hello.txt`. Copy the link, reload it, or use browser Back and Forward to revisit opened items. Links require a signed-in session. The [shared-hosting ZIP](DEPLOY.md) uses clean paths on Apache when its included rewrite rules are enabled, and query routes otherwise, including `?open=scratch%2Fhello.txt` for file links.
+
+Unknown local pages show fileMagician’s 404 page. Legacy query routes remain available. Missing assets return a plain 404.
+
+Without Make, configure the login in step 3 and run `npm run build && php -S 127.0.0.1:8000 -t public tools/dev-router.php`. For continuous rebuilds in that setup, run `npm run dev` in a second terminal.
+
+1. Open the **…** menu beside **scratch** or right-click the folder, then choose **New file**. On a phone, use **Toggle explorer** first. Name it `hello.txt`.
+2. Open the file, type a line, and press **Ctrl+S** or **Cmd+S**. Reopen it to verify the saved text.
+3. Select **scratch** and use **Add files** to upload a small test file. To try extraction, select a trusted ZIP in the folder listing and click **Extract**.
+4. Sign out and press **Ctrl+C** in the terminal to stop the server.
+
+## Audit and maintenance
+
+See the [security and reliability review](AUDIT.md) for migration changes, remaining risks, and test coverage.
+
+### Tests
+
+All test suites run from PHP with PHPUnit. Use the build prerequisites above, Composer 2 and PHP cURL, ZIP, Phar and zlib. The Make targets build a fresh ZIP and install the locked test dependencies. The browser targets also install the Playwright browsers and use Node.js to run the driver on the development machine. The deployment ZIP contains none of the test tools.
+
+| Command | Checks |
+| --- | --- |
+| `make test` | Unit, release, Chromium, Firefox and WebKit suites plus HTTP checks against both source and packaged PHP |
+| `make test-php` | Unit, HTTP and release suites without launching browsers |
+| `make test-browser` | Chromium, Firefox and WebKit against a subfolder installation |
+| `make test-safari` | Opt-in native Safari smoke test on macOS. Requires [Safari WebDriver](https://developer.apple.com/documentation/safari-developer-tools/macos-enabling-webdriver) and closes its isolated test session after the run. |
+| `make test-terminal` | Local sign-in routes and real development shell in Chromium using the local PTY dependency and Git |
+
+Tests start temporary loopback servers and use disposable credentials and workspaces. The release suite verifies the single PHP file, separate license, checksum, direct script rejection, root and subfolder installation, private storage, code expiry and simultaneous setup attempts. To rerun checks against the current build, use `vendor/php/bin/phpunit --testsuite app` or `vendor/php/bin/phpunit --testsuite browser --filter firefox`.
+
+### Maintaining the source
+
+Give each source file a short header explaining its responsibility and any important constraints. The [router](src/route.php) uses literal `require __DIR__ . '/…'` paths so the bundler can resolve them at build time. Add new application classes to the module list in [tools/bundle.php](tools/bundle.php). Run `make test` after changing routes or module boundaries.
+
+Use `git rev-parse HEAD`, `git blame README.md` and `git show HEAD` for local history and change reports.
+
+### Updating dependencies
+
+```sh
+composer outdated --direct
+composer audit --locked
+npm outdated
+npm audit
+```
+
+Review version constraints and release notes before upgrading. Check the full dependency tree with `npm ls --all`. Update the manifests and lock files together, rebuild with `npm run build`, and run the tests above. Production packages contain no Composer dependencies.
 
 ## TODO
 
-- WYSIWYG Editor for html contents
-- Markdown editing and parsing with live preview
-- Change file and folder permissions
-- Create zip, tar files
-- Add available functions list and variables list from any files
-- File Editing backups or versioning
-- Soft Delete files/Trashed Folder/Files
+### Safety and reliability
 
+- [x] Replace built-in credentials and invalidate sessions after credential changes.
+- [x] Update dependencies and replace the committed vendor tree with lock files.
+- [x] Build assets with Vite and use a TypeScript explorer, right-side panels and inline confirmations.
+- [x] Exercise keyboard file actions, drag-and-drop and phone-width navigation in Chromium.
+- [x] Separate the public document root from the managed workspace.
+- [x] Require authenticated POST requests and CSRF checks for file changes.
+- [x] Reject duplicate creation and move collisions, and support empty saves.
+- [x] Add archive expansion limits and regression tests for extraction conflicts.
+- [x] Test file management, editor saves, uploads and image edits in Chromium.
+- [x] Keep pending editor changes when renaming an open file.
+- [x] Add login throttling, idle and absolute session expiry, and HTTPS enforcement.
+- [x] Preserve overwritten files and trash with collision-safe command-line recovery.
+- [x] Check concurrent saves, quota rejection and interrupted archive recovery.
+- [x] Run Chromium, Firefox and WebKit regression tests plus a native Safari smoke test.
+- [x] Bundle the application into one compact PHP file with separate static assets and license notices.
+- [x] Minify CSS and JavaScript, organize assets by type and load selected Ace modes on demand.
+- [x] Document source responsibilities and compare source and release behavior in the test suite.
+- [x] Remove unused developer packages and keep PHP package dependencies confined to testing.
+- [x] Add one-time account creation for shared hosting with no terminal access.
+- [x] Group handlers, views and browser modules by responsibility under `src/`.
+- [x] Route all application requests through one entry point and remove script names and PHP version headers from application responses.
+- [x] Run unit, HTTP, release and browser regression tests through PHPUnit.
+- [x] Add account management and recovery history controls in the signed-in interface.
+- [x] Show storage usage and retention controls.
+- [ ] Automate release checks on PHP 8.4 and 8.5 and broaden native Safari coverage.
+
+### Editing and file management
+
+- [x] Add side-by-side Markdown preview and CSV grid editing.
+- [x] Preview Office documents locally and edit copies while preserving originals.
+- [x] Add a workspace prompt and links to separately authenticated database and terminal tools.
+- [x] Embed an approved browser terminal in an optional System tab, disabled by default.
+- [x] Start a local interactive System terminal from `make dev`.
+- [x] Resize and optimize image copies with a size comparison.
+- [x] Add layered Fabric.js editing, reusable projects, brushes, overlays and SVG tools.
+- [x] Render workspace output with xterm.js and report empty results and missing paths.
+- [x] Support inline terminal input, independent tabs, resizable splits, keyboard shortcuts and fullscreen.
+- [x] Use modular SCSS, shared appearance controls, icon toolbars and a collapsible desktop explorer.
+- [ ] Preserve document styling, spreadsheet formulas and cell types in Office edits.
+- [ ] Add a visual HTML editor.
+- [ ] Show an outline of functions and variables in the active file.
+- [ ] Allow users to change file and folder permissions.
+- [x] Create ZIP archives from selected files or folders.
+- [ ] Create TAR archives from selected items.
+
+## Contributing
+
+Pick a TODO item or [open an issue](https://github.com/RN-Kushwaha/fileMagician/issues) to discuss a change. In your pull request, describe the behavior you changed, list the checks you ran, and include screenshots for interface changes. Update **Features** and **TODO** when a change ships.
+
+## Support
+
+The footer displays the release version when a build is made from a clean Git checkout at an exact version tag, such as `v1.2.3`. Untagged or modified checkouts, source archives without Git metadata, and builds without Git display `Dev` and a content-derived build ID. An unpackaged checkout displays `Dev source`. The optional `FILEMAGICIAN_VERSION` build variable can supply a version when Git metadata is unavailable; the footer marks it `Unverified` unless it matches a verified tag. Hover over the version to see the build ID and verification status.
+
+You can also open **Server information** and choose **Copy for bug report** to copy the application version, build ID and verification status. The copy action does not include server configuration or file paths.
+
+For help or bug reports, [search existing issues](https://github.com/RN-Kushwaha/fileMagician/issues) or [open a new issue](https://github.com/RN-Kushwaha/fileMagician/issues/new). Include the application version or build identifier from the footer, PHP version, browser, steps to reproduce, and expected and actual results. Remove credentials, private paths, and file contents from logs and screenshots.
+
+### Buy me a coffee
+
+If fileMagician saves you time, you can support development and maintenance with a coffee.
+
+<a href="https://www.buymeacoffee.com/RNkushwaha"><img align="left" src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" height="50" width="210" alt="RNkushwaha" /></a>
+<br clear="left" />
 
 ## Credits
 
-- Ace Editor
-- ToastUI Image Editor
-- jQuery File Upload (Blueimp)
-- jQuery Resizable
-- jsTree
-- Font Awesome
-- Bootstrap Framework
-- Adminer Database Plugin
-- Google Files Preview
+Created by [RN Kushwaha](https://github.com/RN-Kushwaha).
 
-## Join Us
+- **Editing** — [Ace](https://ace.c9.io/) and [Fabric.js](https://fabricjs.com/)
+- **Terminal** — [xterm.js](https://xtermjs.org/) and its Fit addon
+- **Build tools** — [Vite](https://vite.dev/), [Sass](https://sass-lang.com/) and [TypeScript](https://www.typescriptlang.org/)
+- **Icons** — [Lucide](https://lucide.dev/)
+- **Document tools** — [Marked](https://marked.js.org/), [Papa Parse](https://www.papaparse.com/), [SheetJS](https://www.npmjs.com/package/@e965/xlsx) and the [Word binary text specification](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/01d5d8c4-cf9c-4ef9-80fd-439e763cfe01)
+- **Testing** — [PHPUnit](https://phpunit.de/) and [Playwright for PHP](https://packagist.org/packages/playwright-php/playwright)
 
-Please join us to make this project more effective and valuable for the web. Join us for features or documentation.
+## License
 
-## Support Us
-
-Please support to keep this project live and upto date. Donate to fileMagician.
-
-
+fileMagician is released under the [MIT License](LICENSE.txt). Bundled third-party projects retain their own licenses.

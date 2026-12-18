@@ -1,0 +1,96 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Publish a shared-hosting ZIP and its SHA-256 checksum. Only the compiled
+ * entry point, static assets and license notices can enter the release.
+ */
+if (PHP_SAPI !== 'cli') exit;
+require __DIR__ . '/bundle.php';
+require __DIR__ . '/release-version.php';
+chdir(dirname(__DIR__));
+if (!extension_loaded('zip')) throw new RuntimeException('Builds require PHP ZIP.');
+if (!is_dir('dist') && !mkdir('dist', 0755)) throw new RuntimeException('Cannot create dist.');
+$output = 'dist/fileMagician.zip';
+$files = [
+    'LICENSE.txt', 'public/.htaccess', 'public/favicon.ico', 'public/assets/images/logo.png',
+    'public/assets/css/style.css', 'public/assets/js/manager.js', 'public/assets/js/image.js',
+];
+foreach (['appearance', 'icons', 'shared', 'system', 'api', 'activity', 'settings', 'editor-preferences', 'preferences', 'panels', 'preload-helper', 'loading', 'screen', 'sidebar-width', 'not-found', 'office-worker', 'overlay-motion', 'ace', 'ace-web', 'ace-code', 'ace-php', 'ext-prompt',
+          'worker-css', 'worker-html', 'worker-javascript', 'worker-json', 'worker-php', 'worker-xml', 'worker-yaml'] as $script) {
+    $files[] = "public/assets/js/$script.js";
+}
+
+// Include the full notices for the pinned browser dependencies only in the ZIP.
+$manifest = json_decode(file_get_contents('package.json'), true, flags: JSON_THROW_ON_ERROR);
+$notices = "fileMagician third-party licenses\n";
+foreach ($manifest['dependencies'] as $name => $version) {
+    $path = "node_modules/$name/LICENSE";
+    if (realpath($path) !== getcwd() . '/' . $path || !is_file($path)) {
+        throw new RuntimeException("Missing or invalid license for $name");
+    }
+    $text = file_get_contents($path);
+    if ($text === false || trim($text) === '') throw new RuntimeException("Cannot read license for $name");
+    $notices .= "\n" . str_repeat('=', 72) . "\n$name $version\n\n$text\n";
+}
+
+$program = (new Bundle())->compile();
+// Fingerprint the packaged inputs even for tagged releases, for precise bug reports.
+$digest = hash_init('sha256');
+hash_update($digest, $program);
+foreach ($files as $file) {
+    if (!is_file($file) || ($fileHash = hash_file('sha256', $file, true)) === false) throw new RuntimeException("Cannot identify release input $file");
+    hash_update($digest, "\0" . $file . "\0" . $fileHash);
+}
+hash_update($digest, $notices);
+$buildId = substr(hash_final($digest), 0, 12);
+$gitVersion = releaseGitVersion(getcwd());
+$override = getenv('FILEMAGICIAN_VERSION');
+if ($override !== false && $override !== '') {
+    $version = normalizeReleaseVersion($override);
+    if ($version === null) throw new RuntimeException('FILEMAGICIAN_VERSION must be a valid version such as 1.2.3 or 1.2.3-rc.1+build.2.');
+    $buildKind = $version === $gitVersion ? 'tag' : 'override';
+} elseif ($gitVersion !== null) {
+    $version = $gitVersion;
+    $buildKind = 'tag';
+} else {
+    $version = 'dev-' . $buildId;
+    $buildKind = 'development';
+}
+$marker = 'namespace {const FM_PACKAGED=true;';
+if (!str_contains($program, $marker)) throw new RuntimeException('Cannot embed release version.');
+$program = str_replace($marker, $marker . 'const FM_VERSION=' . var_export($version, true) . ';const FM_BUILD_KIND=' . var_export($buildKind, true) . ';const FM_BUILD_ID=' . var_export($buildId, true) . ';', $program);
+$stage = tempnam('dist', 'fileMagician-');
+if (!$stage) throw new RuntimeException('Cannot stage release.');
+try {
+    if (file_put_contents($stage, $program) !== strlen($program)) throw new RuntimeException('Could not stage PHP.');
+    passthru(escapeshellarg(PHP_BINARY) . ' -l ' . escapeshellarg($stage), $status);
+    if ($status !== 0) throw new RuntimeException('Generated PHP failed lint.');
+
+    $zip = new ZipArchive();
+    if ($zip->open($stage . '.zip', ZipArchive::CREATE | ZipArchive::EXCL) !== true
+        || !$zip->addFromString('index.php', $program)
+        || !$zip->addFromString('THIRD-PARTY-LICENSES.txt', $notices)) {
+        throw new RuntimeException('Cannot create release.');
+    }
+    foreach ($files as $file) {
+        $name = str_starts_with($file, 'public/') ? substr($file, 7) : $file;
+        if (!is_file($file) || realpath($file) !== getcwd() . '/' . $file) {
+            throw new RuntimeException("Invalid release input $file");
+        }
+        if (!$zip->addFile($file, $name)) throw new RuntimeException("Could not include $file");
+    }
+    if (!$zip->close()) throw new RuntimeException('Could not finish release.');
+    $checksum = hash_file('sha256', $stage . '.zip') . '  fileMagician.zip' . PHP_EOL;
+    if (file_put_contents($stage . '.sha256', $checksum) !== strlen($checksum)
+        || !rename($stage . '.zip', $output) || !rename($stage . '.sha256', $output . '.sha256')) {
+        throw new RuntimeException('Could not publish ZIP and checksum.');
+    }
+} finally {
+    // Release an open archive before removing its staging path after an error.
+    unset($zip);
+    foreach ([$stage, $stage . '.zip', $stage . '.sha256'] as $temp) {
+        if (is_file($temp)) unlink($temp);
+    }
+}
+echo "Created $output and its SHA-256 checksum.", PHP_EOL;

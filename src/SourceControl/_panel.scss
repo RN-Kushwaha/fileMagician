@@ -1,0 +1,123 @@
+#sourcePanel {
+    width: min(720px, 100vw);
+    #sourceChanges > div { display: flex; gap: 10px; align-items: center; }
+    #sourceChanges button { flex: 1; }
+    .sourceToolbar {
+        display: flex;
+        align-items: center;
+        flex-wrap: nowrap;
+        gap: 2px;
+        margin-bottom: 6px;
+        h2 {
+            flex: 1;
+            min-width: 0;
+            margin: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        nav { display: flex; gap: 2px; flex: none; }
+        button {
+            width: 26px;
+            height: 26px;
+            min-height: 0;
+            flex: none;
+            padding: 0;
+            border: 0;
+            border-radius: 5px;
+            background: transparent;
+            color: var(--muted);
+            svg { width: 15px; height: 15px; }
+            &:hover { background: var(--hover); color: var(--ink); }
+            &[aria-pressed="true"] { background: var(--wash); color: var(--accent); }
+        }
+        @media (pointer: coarse) { button { width: 32px; height: 32px; } }
+    }
+    #checkpointForm { display: grid; gap: 8px; }
+    #sourceChanges { max-height: 36vh; overflow: auto; border-block: 1px solid var(--line); }
+    #sourceChanges > div { padding-block: 3px; }
+    #sourceChanges button { text-align: left; justify-content: start; overflow-wrap: anywhere; }
+    #sourceChanges small { color: var(--muted); }
+    .checkpointRow, .checkpointFile { display: flex; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
+    .checkpointRow button, .checkpointFile button { flex: 1; justify-content: start; overflow-wrap: anywhere; text-align: left; }
+    .checkpointRow small, .checkpointFile small { color: var(--muted); }
+    .checkpointPair {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+        gap: 10px;
+        margin-bottom: 12px;
+        label { display: grid; gap: 4px; min-width: 0; }
+        select { width: 100%; min-width: 0; }
+    }
+    #sourceRecords details { margin-top: 12px; }
+    #sourceRecords summary { cursor: pointer; }
+    #sourceDiff pre { overflow: auto; padding: 10px; background: var(--paper); }
+    #sourceDiff .added { background: color-mix(in srgb, #269747 22%, var(--paper)); }
+    #sourceDiff .removed { background: color-mix(in srgb, var(--danger) 18%, var(--paper)); }
+}
+
+#splitDiff {
+    width: min(1280px, 98vw);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: clamp(10px, 2vw, 22px);
+    header { margin: 0; }
+    footer { display: flex; align-items: center; justify-content: center; gap: 10px; }
+    footer button { font-size: 12px; padding: 5px 8px; min-height: 30px; }
+    #diffPosition { color: var(--muted); font-size: 12px; }
+}
+#diffPanes {
+    display: grid;
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: calc(var(--split, 50%) - 4px) 8px minmax(0, 1fr);
+    grid-template-rows: 38px minmax(0, 1fr);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--paper);
+    strong, select {
+        min-width: 0;
+        padding-block: 8px;
+        padding-inline: 8px var(--select-end-space, 8px);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-size: 13px;
+    }
+    select:disabled { opacity: 1; appearance: none; background: transparent; border: 0; color: inherit; padding-inline-end: 8px; }
+    &.compareEditor select { grid-column: 1; grid-row: 1; }
+    &.compareEditor strong { grid-column: 3; grid-row: 1; }
+}
+#diffGrip {
+    grid-column: 2;
+    grid-row: 1 / 3;
+}
+#diffLeft, #diffRight {
+    position: relative;
+    overflow: auto;
+    scrollbar-gutter: stable;
+    overflow-x: scroll;
+    background: var(--surface);
+    font: 13px/21px ui-monospace, monospace;
+    white-space: pre;
+    tab-size: 4;
+    > div { height: 21px; width: max-content; min-width: 100%; }
+    span {
+        display: inline-block;
+        position: sticky;
+        left: 0;
+        background: var(--paper);
+        width: 7ch;
+        padding-right: 1ch;
+        margin-right: 1ch;
+        text-align: right;
+        color: var(--muted);
+        user-select: none;
+    }
+    small { color: var(--muted); font-style: italic; }
+    .gap { background: var(--paper); }
+    .removed { background: color-mix(in srgb, var(--danger) 16%, var(--surface)); }
+    .added { background: color-mix(in srgb, #269747 19%, var(--surface)); }
+}

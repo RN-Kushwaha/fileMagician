@@ -4,11 +4,8 @@
 .idea
 .scannerwork
 sonar-project.properties
-composer.lock
 composer.phar
 errors.log
-vendor/symfony
-vendor/composer
 .DS_Store
 .DS_Store/
 ._*
@@ -17,3 +14,15 @@ vendor/composer
 Icon?
 ehthumbs.db
 Thumbs.db
+/vendor/
+/node_modules/
+/public/assets/
+/storage/*
+!/storage/files/
+/storage/files/*
+!/storage/files/.gitkeep
+.env
+.env.*
+.phpunit.cache/
+
+/dist/

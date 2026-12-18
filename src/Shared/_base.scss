@@ -1,0 +1,104 @@
+/* Element defaults and controls shared by the application pages. */
+:root { font: 14px/1.5 system-ui, sans-serif; }
+[hidden] { display: none !important; }
+body, h1, h2 { margin: 0; }
+h1 { font-size: 1.55rem; letter-spacing: -.035em; }
+h2 { font-size: 1.25rem; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+svg { width: 17px; height: 17px; flex: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+button, input:not([type="checkbox"]), select, .primary {
+    box-sizing: border-box;
+    background: var(--surface);
+    color: inherit;
+    font: inherit;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    min-height: 36px;
+    padding: 6px 12px;
+}
+/* Keep the native picker and inset its visible chevron from the control edge. */
+select:not([multiple], [size]:not([size="1"])) {
+    --select-end-space: 28px;
+    appearance: none;
+    padding-inline-end: var(--select-end-space, 12px);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23596579' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 6px center;
+    background-size: 16px;
+    &:dir(rtl) { background-position: left 6px center; }
+    [data-mode=dark] & {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23a7b2c9' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    }
+    @media (forced-colors: active) {
+        --select-end-space: initial;
+        appearance: auto;
+        background-image: none;
+        [data-mode=dark] & { background-image: none; }
+    }
+}
+button, .primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+}
+button:hover { background: var(--paper); }
+button:disabled { opacity: .55; cursor: default; }
+.primary { background: var(--solid); color: white; border-color: transparent; }
+.primary:hover { background: color-mix(in srgb, var(--solid), black 15%); text-decoration: none; }
+input[type=checkbox] {
+    appearance: none;
+    box-sizing: border-box;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    margin: 0;
+    width: 17px;
+    height: 17px;
+    vertical-align: middle;
+    border: 1px solid color-mix(in srgb, var(--muted) 65%, var(--line));
+    border-radius: 5px;
+    background: var(--surface);
+    cursor: pointer;
+
+    &:enabled:hover { border-color: var(--accent); background: var(--wash); }
+    &:is(:checked, :indeterminate) { border-color: var(--accent); background: var(--solid); }
+    &:enabled:is(:checked, :indeterminate):hover { background: color-mix(in srgb, var(--solid), black 10%); }
+    &:focus-visible { outline-offset: 2px; }
+    &:disabled { opacity: .5; cursor: default; }
+    &:checked::before, &:indeterminate::before {
+        content: '';
+        width: 10px;
+        height: 10px;
+        background: white;
+        clip-path: polygon(0 50%, 17% 33%, 40% 56%, 83% 12%, 100% 29%, 40% 90%);
+    }
+    &:indeterminate::before { height: 2px; border-radius: 1px; clip-path: none; }
+
+    @media (forced-colors: active) {
+        appearance: auto;
+        &:is(:checked, :indeterminate)::before { content: none; }
+    }
+}
+.danger, [role=alert] { color: var(--danger); }
+.quiet, .topbar button, .entry button, .tabbar button, [data-close] {
+    background: transparent;
+    border: none;
+    padding: 6px 9px;
+}
+.quiet:hover, .topbar button:hover, .tabbar button:hover, [data-close]:hover {
+    background: var(--hover);
+}
+.manager, .studio { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+header, .toolbar, .tabbar, #tools { display: flex; align-items: center; gap: 8px; }
+
+.toolbar { flex-wrap: wrap; }
+#folderName, .selection label, #imageName, .drawer h2 { margin-right: auto; overflow-wrap: anywhere; }
+
+table { width: 100%; border-collapse: collapse; text-align: left; }
+th, td { border-top: 1px solid var(--line); padding: 10px 6px; overflow-wrap: anywhere; }

@@ -1,0 +1,11 @@
+Options -Indexes
+DirectoryIndex index.php
+
+# If mod_rewrite is unavailable the application continues to use query routes.
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule ^ - [E=FM_CLEAN_ROUTES:1]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [L,QSA]
+</IfModule>

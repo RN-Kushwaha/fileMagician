@@ -1,0 +1,95 @@
+# Install fileMagician on shared hosting
+
+You need an HTTPS site, PHP 8.4.1 or newer in the 8.x series, and a hosting file manager that can open the folder above the website directory. The ZIP includes the built assets. There is no terminal command, database, separate installer or environment file to configure on the host.
+
+## First launch
+
+1. In your hosting panel, select the PHP version and enable HTTPS. Create an empty directory such as `public_html/files/`. A dedicated site or subdomain is preferable when the main site runs other applications.
+2. Upload **fileMagician.zip** there, extract it and remove the uploaded ZIP. Check that `index.php`, `.htaccess`, `favicon.ico`, `assets/`, `LICENSE.txt` and `THIRD-PARTY-LICENSES.txt` are together. Keep all subfolders under `assets/` intact. If your panel adds a containing folder, use its URL.
+3. Open the folder in your browser, for example `https://example.com/files/`. The sign-in page will show **Create your account** and the location of a private setup code.
+4. In the hosting file manager go up one level from `public_html`. Open the folder named on the page, then `state/setup-code.txt`. Copy the code into the form. Enter your email and a unique password twice, and select **Create account**.
+5. Sign in. Create and download a small text file to verify that storage works.
+
+The code proves access to the hosting account. It expires after 30 minutes. Reload the sign-in page to generate a fresh code after expiry. Creating the account removes the code and disables setup. The app stores only the email and password hash in `state/account.json`. Share neither the code nor the private account file.
+
+## Optional hosting links
+
+Sign in and open **… → Connect hosting tools**. Enter the normal login URLs for the hosting provider's database tool and terminal, then save. These optional links are stored in this browser. Use another trusted service for each destination and leave out credentials and session parameters. The ZIP includes a restricted file prompt and no server shell or embedded Adminer installation. No terminal is needed to deploy or set up the application.
+
+## Optional system terminal
+
+The shared-hosting release keeps **System** disabled by default. To enable it there, use an existing web terminal with its own authentication and access controls. A saved hosting link only opens a new tab.
+
+1. Choose a trusted provider that explicitly permits embedding by your fileMagician site. Use a separate hostname and a restricted account. Configure the provider's working directory and tools independently. To edit the same files, it must have access to the same workspace. Keep the private state folder and application credentials out of that account's reach.
+2. Set `FILEMAGICIAN_TERMINAL_URL` in the PHP host environment, for example `https://terminal.example.com/session/`. Use a lowercase hostname, optional port and simple path. Omit credentials, session IDs, query strings and fragments. Apply the setting and reload fileMagician. Remove the variable to disable the panel for subsequent page loads.
+3. Select **Terminal → System**. The provider loads only when selected. Sign in and check the current directory with `pwd`. Changes made by the provider bypass fileMagician's history, locks and quota checks. Save pending edits first and refresh the explorer after external changes.
+4. Sign out of the provider separately. Closing the panel or signing out of fileMagician does not guarantee that remote processes or the provider session end.
+
+The source checkout has a built-in local shell under `make dev`. See [the local setup](README.md#system-terminal). To use an external provider in development, start with `FILEMAGICIAN_DEV_TERMINAL=0` and set `FILEMAGICIAN_TERMINAL_URL`. Local HTTP providers require distinct `localhost` and `127.0.0.1` hostnames.
+
+If the provider blocks embedding, needs a different sign-in origin or requires cookies the browser blocks inside a frame, use **Open separately**. Keep the provider's protections in place. If the host offers no environment settings, use **… → Connect hosting tools** for a standalone link.
+
+## Recover a password
+
+Choose **Forgot password?** and locate the private recovery file shown on the page. Copy the first line into the form and enter a new password. The code expires after 30 minutes and is consumed by a successful reset. Existing sessions expire when the credentials change. If the account is configured in the environment, use the hosting settings to replace the password hash.
+
+## Where files live
+
+For an installation under `public_html`, the default layout looks like this. The suffix is specific to the installation path.
+
+```text
+account home/
+├── public_html/files/            extracted application
+└── filemagician-<suffix>/        private data
+    ├── files/                    managed workspace
+    └── state/                    account, locks, login limits and recovery history
+```
+
+By default the application manages its own private folder. To edit an existing website, create `workspace.txt` inside the private `state/` directory and put the absolute path of the site's directory on its first line, for example `/home/example/public_html`. The directory must exist and be accessible to PHP. Reload the app after saving the file. Alternatively set `FILEMAGICIAN_ROOT` in PHP's environment, which takes precedence. Keep `state/` outside the managed folder and all web roots, on the same filesystem as the managed directory. The app edits real files directly, so keep independent backups.
+
+## Host requirements and troubleshooting
+
+- PHP needs sessions, JSON and Fileinfo. Enable ZIP, Phar and zlib for archive support and GD for resized thumbnails. Use a private PHP account and local storage with working file locks, hard links and atomic rename.
+- If you see **HTTPS required**, ask the host to pass the trusted HTTPS flag to PHP. If you see **Sign-in is disabled**, check the PHP error log. PHP must be able to create and write a private directory above the web root. Ask the provider to permit this if its filesystem restrictions block access. Do not put the setup code under the web root.
+- The default base is the parent of the site's document root. For a site nested under `public_html`, `htdocs` or `httpdocs`, the app uses the parent of that outer website directory. If your provider only supports custom paths, it can set `FILEMAGICIAN_ROOT` and `FILEMAGICIAN_STATE` to separate private absolute paths on the same filesystem.
+- Existing environment credentials still work. Supplying either `FILEMAGICIAN_EMAIL` or `FILEMAGICIAN_PASSWORD_HASH` disables browser setup. Both must be valid to sign in that way. Remove both settings if you want to use the private account file.
+- Use `index.php` as the directory index and open the folder URL. The included `.htaccess` enables clean paths such as `login` and `api/files/node` on Apache when `mod_rewrite` and per-directory overrides are enabled. Otherwise the application automatically uses query routes such as `?route=login`; no rewrite setup is required. Existing query links work in either mode. Hosts may hide dotfiles in their file manager, so check that `.htaccess` was extracted. The application rejects explicit script URLs. Disable directory listings and public error display. Use the complete ZIP. The generated `index.php` serves the application and the browser loads styles, scripts, images and editor workers from `assets/`.
+- The application removes `X-Powered-By` from its responses. Ask the provider to disable `expose_php` and remove version banners on proxy responses and server error pages as well.
+- Five failed sign-ins in five minutes temporarily block the account. Sessions expire after 15 minutes of inactivity or eight hours total. Selecting **Remember me** enables a 24-hour persistent session, subject to the host’s PHP session retention. Use this option on a trusted device. Use the host's access controls and request limits for additional protection.
+- Check the host's PHP upload, POST, memory and execution limits. The default application budget is 1 GiB including recovery history and 10,000 entries. Monitor disk space. The host can change the byte budget through `FILEMAGICIAN_QUOTA_BYTES`.
+
+## Optional activity storage
+
+Enable `pdo_sqlite` for the PHP version serving this site. On first use, fileMagician creates `state/database.sqlite` outside the web root with the current schema. The same private directory holds the account, sign-in throttle and recovery files in either mode. Keep these files together. Changing modes requires signing in again.
+
+The database holds relative paths, request times, operations, result codes, IP addresses, session fingerprints and browser descriptions, bookmarks, recent files, editor preferences and an index of recovery records. The activity log excludes submitted file contents, passwords, session cookies and CSRF tokens. It covers application events and selected errors. PHP diagnostics still go to the host error log.
+
+The default event retention period is 30 days. Choose 1–365 days under **Server → Storage & account**. Shortening retention prunes older events immediately. Routine cleanup runs on sign-in and periodically during logging, keeping roughly 50,000 events at most. The log limit does not remove versions or trash. Database and backup sizes are separate from the workspace quota.
+
+Set `FILEMAGICIAN_SQLITE=0` to disable the module. If the extension is missing or the database cannot be opened, the app automatically uses file-only mode. Open **Server → History** to search retained versions and trash, compare text, restore items or purge stored copies directly from private storage. Recent files and bookmarks are stored in the current browser and are removed when its site data is cleared. They do not sync to SQLite or other browsers. Fix any storage errors before enabling SQLite again. Existing database files remain private. On the next history lookup the index catches up with saves and deletions made in file-only mode. Activity events are not reconstructed for that interval.
+
+To check the database or create a private SQLite snapshot, use the same path settings as [CLI recovery](#optional-command-line-recovery).
+
+```sh
+php index.php check
+php index.php backup
+```
+
+The backup command prints the snapshot path. Copy it off the host and protect it like the rest of the private state. This snapshot covers SQLite data only. Back up the entire private directory with application writes paused to preserve the files, recovery copies and account together.
+
+## Backup and upgrade
+
+Back up the entire private folder before an upgrade. Keep separate backups off the hosting account. To upgrade, replace the application files in a clean directory at the **same absolute path**. Leave the private folder in place. Remove the old application from the site before extracting the new ZIP so obsolete scripts and the old `src/` and `lib/` directories cannot remain accessible. If a returning installation asks you to create an account, stop and verify the original path and storage permissions first.
+
+For a previous release with a `public/` document root, keep the old installation and its `storage/` directory outside the site while migrating. Reuse its private workspace and state through the path settings above. Preserving the resolved workspace path keeps the old recovery history available.
+
+## Optional command-line recovery
+
+Installation and sign-in do not require shell access. The compiled entry point also provides recovery in CLI mode. Run these commands from the extracted application directory. A hosting administrator can run it with the same private paths. Set `FILEMAGICIAN_ROOT` to the private `files/` directory and `FILEMAGICIAN_STATE` to its sibling `state/` directory.
+
+```sh
+php index.php
+php index.php restore RECORD_ID
+```
+
+A restore consumes the record. The parent folder must exist and the destination must be free. Move the current version aside before restoring an older version.

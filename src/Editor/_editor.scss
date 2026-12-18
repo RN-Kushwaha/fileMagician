@@ -1,0 +1,109 @@
+/* Editor tabs and responsive side-by-side preview. */
+#tabs { display: flex; flex-direction: column; height: 100%; }
+.tabbar {
+    background: var(--paper);
+    border-bottom: 1px solid var(--line);
+    gap: 0;
+    min-height: 34px;
+    flex: none;
+    svg { width: 15px; height: 15px; }
+    button, #visualEdit {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        width: 28px;
+        height: 28px;
+        min-height: 0;
+        padding: 0;
+        border-radius: 5px;
+        color: var(--muted);
+        &:hover { background: var(--hover); color: var(--ink); }
+    }
+    #new-tab { margin-inline: 3px; }
+    #saveTab { color: var(--accent); }
+}
+.editorActions { display: flex; margin-left: auto; padding-inline: 3px; gap: 1px; }
+#filesTab { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.tab {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 34px;
+    padding-right: 5px;
+    border-right: 1px solid var(--line);
+    &:hover { background: var(--hover); }
+    &.active { background: var(--surface); box-shadow: inset 0 2px var(--accent); }
+    .open {
+        display: block;
+        width: auto;
+        max-width: clamp(84px, 36cqw, 200px);
+        height: 100%;
+        padding: 0 8px 0 12px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-size: 13px;
+        &:hover { background: transparent; }
+    }
+    &.active .open { color: var(--ink); }
+    &.unsaved::before { content: ''; width: 6px; height: 6px; margin: 0 -5px 0 9px; border-radius: 50%; background: var(--accent); }
+    .close-tab {
+        width: 22px;
+        height: 22px;
+        svg { width: 13px; height: 13px; }
+        &:hover { background: var(--line); }
+    }
+}
+@media (any-pointer: coarse) {
+    .tabbar #tabMenuButton { display: inline-flex; }
+    .tab .close-tab { width: 26px; height: 26px; }
+}
+@container (width < 340px) {
+    .tabbar { flex-wrap: wrap; }
+    #filesTab { max-width: calc(100% - 34px); }
+}
+#myTabContent { flex: 1; position: relative; }
+.editor { position: absolute; inset: 0; }
+
+/* Keep the source and its live preview independently scrollable. */
+#editingArea { display: flex; flex: 1; min-height: 0; }
+#myTabContent { min-width: 0; min-height: 0; }
+#livePreview { width: 48%; min-width: 0; border-left: 1px solid var(--line); box-sizing: border-box; overflow: auto; }
+@container (width < 680px) {
+    #editingArea { flex-direction: column; }
+    #livePreview { flex: 1; width: 100%; min-height: 0; border-top: 1px solid var(--line); border-left: none; }
+    #livePreview.prose { padding: 8px 14px; }
+}
+
+/* Comparison controls stay compact; each side scrolls independently. */
+.sourceDiffView {
+    position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0;
+    &[hidden] { display: none; }
+    .comparisonToolbar {
+        display: flex; align-items: center; flex: none; min-width: 0; gap: 3px;
+        padding: 3px 6px; border-bottom: 1px solid var(--line); font-size: 11px;
+        overflow-x: auto; white-space: nowrap;
+        strong { overflow: hidden; text-overflow: ellipsis; min-width: 40px; max-width: 25%; }
+        .comparisonLabels { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 35px; flex: 1; }
+        .comparisonPosition { color: var(--muted); flex: none; }
+        button { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px; min-height: 0; padding: 3px; border: 0; background: transparent; color: var(--muted); }
+        button:hover { background: var(--hover); color: var(--ink); }
+        button[aria-pressed=true] { color: var(--accent); background: var(--wash); }
+        button svg { width: 15px; height: 15px; }
+        button[hidden] { display: none; }
+    }
+    .comparisonPanes { display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .comparisonPanes.stacked { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+    .comparisonPanes > section { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
+    .comparisonHeading { padding: 4px 8px; color: var(--muted); font-size: 11px; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .comparisonLines { flex: 1; position: relative; overflow: auto; font: 12px/20px ui-monospace, monospace; white-space: pre; tab-size: 4; }
+    .comparisonLines > div { height: 20px; width: max-content; min-width: 100%; }
+    .comparisonLines span { display: inline-block; position: sticky; left: 0; width: 6ch; padding-right: 1ch; margin-right: 1ch; text-align: right; color: var(--muted); background: var(--paper); user-select: none; }
+    .comparisonLines .diffTransfer { position: sticky; left: 0; z-index: 1; width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; background: var(--paper); color: var(--accent); line-height: 20px; }
+    .comparisonLines small { color: var(--muted); font-style: italic; }
+    .comparisonLines .gap { background: var(--paper); }
+    .comparisonLines .added { background: color-mix(in srgb, #269747 19%, var(--surface)); }
+    .comparisonLines .removed { background: color-mix(in srgb, var(--danger) 16%, var(--surface)); }
+    textarea { flex: 1; min-width: 0; min-height: 0; resize: none; border: 0; border-radius: 0; font: 12px/20px ui-monospace, monospace; white-space: pre; }
+    textarea[hidden], .comparisonLines[hidden] { display: none; }
+}

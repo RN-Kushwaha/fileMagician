@@ -1,0 +1,238 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Hold the workspace lock and account for live files, retained revisions and trash.
+ * Staging and history share the workspace filesystem for atomic publication.
+ */
+namespace FileMagician\Storage;
+
+use FileMagician\Files\Workspace;
+use RuntimeException;
+
+if (PHP_SAPI !== 'cli' && !defined('FM_PUBLIC')) {
+    header_remove('X-Powered-By');
+    http_response_code(404);
+    exit;
+}
+
+final class Storage
+{
+    private $lock;
+    private string $history;
+    public readonly ?Database $db;
+    private int $bytes = 0;
+    private int $entries = 0;
+    private bool $measured = false;
+
+    public function __construct(private string $root, bool $write)
+    {
+        $state = State::directory();
+        if (str_starts_with($root . '/', $state . '/') || str_starts_with($state . '/', $root . '/')
+            || stat($state)['dev'] !== stat($root)['dev']) {
+            throw new RuntimeException('Use separate workspace and state directories on one filesystem.');
+        }
+        $this->db = Database::open();
+        $this->lock = State::lock('workspace.lock', $write);
+        $this->history = $state . '/history-' . hash('sha256', $root);
+        if (is_link($this->history)) throw new RuntimeException('Invalid history directory.');
+        if (!$write && is_file($this->journal())) {
+            // An interrupted extraction must be recovered before another request sees it.
+            if (!flock($this->lock, LOCK_EX)) throw new RuntimeException('Recovery lock failed.');
+            clearstatcache();
+            $write = true;
+        }
+        if ($write && !is_dir($this->history) && !mkdir($this->history, 0700)) {
+            throw new RuntimeException('Cannot create private history.');
+        }
+    }
+
+    public function journal(): string
+    {
+        return $this->history . '/archive.jsonl';
+    }
+
+    public function cleanup(): void
+    {
+        foreach (glob($this->history . '/pending-*') as $path) self::discard($path);
+    }
+
+    /** Measure once under the lock, then charge each staged file or streamed chunk to this request. */
+    public function reserve(int $bytes, int $entries = 1): void
+    {
+        if (!$this->measured) {
+            $this->measured = true;
+            $this->measure($this->root);
+            $this->measure($this->history);
+        }
+        $this->bytes += $bytes;
+        $this->entries += $entries;
+        $limit = (int) (getenv('FILEMAGICIAN_QUOTA_BYTES') ?: 1073741824);
+        if ($this->entries > 10000 || $this->bytes > $limit) {
+            throw new RuntimeException('Storage limit reached. Review workspace and private history.', 507);
+        }
+    }
+
+    private function measure(string $path, int $depth = 0, bool $enforceLimit = true): void
+    {
+        if ($depth > 40) throw new RuntimeException('Directory nesting limit exceeded.', 413);
+        foreach (new \FilesystemIterator($path) as $entry) {
+            if ($entry->isLink()) continue;
+            ++$this->entries;
+            if ($entry->isFile()) $this->bytes += $entry->getSize();
+            if ($enforceLimit && $this->entries > 10000) throw new RuntimeException('Storage entry limit reached.', 507);
+            if ($entry->isDir()) $this->measure($entry->getPathname(), $depth + 1, $enforceLimit);
+        }
+    }
+
+    public function stage(): string
+    {
+        return $this->history . '/pending-' . bin2hex(random_bytes(12));
+    }
+
+    public static function discard(string $path): void
+    {
+        if (is_link($path) || is_file($path)) {
+            unlink($path);
+        } elseif (is_dir($path)) {
+            foreach (new \FilesystemIterator($path) as $entry) self::discard($entry->getPathname());
+            rmdir($path);
+        }
+    }
+
+    public function usage(): array
+    {
+        $this->measured = true;
+        $this->entries = $this->bytes = 0;
+        $this->measure($this->root, 0, false);
+        $live = $this->bytes;
+        if (is_dir($this->history)) $this->measure($this->history, 0, false);
+        return ['files'=>$live, 'history'=>$this->bytes - $live, 'entries'=>$this->entries,
+            'quota'=>(int)(getenv('FILEMAGICIAN_QUOTA_BYTES') ?: 1073741824)];
+    }
+
+    private function folder(string $id): string
+    {
+        if (!preg_match('/^\d{8}-\d{6}-[a-f0-9]{12}$/D', $id)) throw new RuntimeException('Invalid recovery ID.', 400);
+        $dir = $this->history . '/' . $id;
+        if (is_link($dir) || is_link($dir . '/item')) throw new RuntimeException('Invalid recovery directory.');
+        return $dir;
+    }
+
+    /** A small generation key lets SQLite catch up even after an interval in file-only mode. */
+    private function invalidate(): void
+    {
+        if (file_put_contents(dirname($this->history) . '/generation-' . basename($this->history), bin2hex(random_bytes(16))) !== 32) {
+            throw new RuntimeException('Could not invalidate history index.');
+        }
+    }
+
+    public function indexHistory(): void
+    {
+        $db = $this->db;
+        if (!$db) return;
+        $file = dirname($this->history) . '/generation-' . basename($this->history);
+        $stamp = is_file($file) ? file_get_contents($file) : 'legacy';
+        $key = 'history-' . $db->scope;
+        if ($db->value('SELECT value FROM settings WHERE name=?', [$key]) === $stamp) return;
+        $db->write(function () use ($db,$key,$stamp) {
+            $db->run('DELETE FROM history WHERE scope=?', [$db->scope]);
+            foreach ($this->historyRows() as $row) {
+                $db->run('INSERT INTO history(scope,id,path,action,at) VALUES(?,?,?,?,?)',
+                    [$db->scope, $row['id'], $row['path'], $row['action'], $row['at']]);
+            }
+            $db->run('INSERT OR REPLACE INTO settings VALUES(?,?)', [$key,$stamp]);
+        });
+    }
+
+    public function retain(string $id, string $path, bool $delete): string
+    {
+        $key = gmdate('Ymd-His') . '-' . bin2hex(random_bytes(6));
+        $dir = $this->folder($key);
+        $data = json_encode(['path'=>$id, 'action'=>$delete ? 'delete' : 'save'], JSON_THROW_ON_ERROR);
+        $this->reserve(strlen($data), 2);
+        $this->invalidate();
+        if (!mkdir($dir, 0700) || file_put_contents($dir . '/info.json', $data) !== strlen($data)) {
+            throw new RuntimeException('Cannot record recovery metadata.');
+        }
+        if (!($delete ? rename($path, $dir . '/item') : link($path, $dir . '/item'))) {
+            self::discard($dir);
+            throw new RuntimeException('Could not preserve original.');
+        }
+        return $key;
+    }
+
+    /** The file-only browser and the optional SQLite index use the same metadata. */
+    public function historyRows(): iterable
+    {
+        foreach (glob($this->history . '/*/info.json') as $file) {
+            $id = basename(dirname($file));
+            if (!is_link($file) && file_exists($this->folder($id) . '/item')) {
+                $record = json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
+                yield ['id'=>$id, 'path'=>$record['path'], 'at'=>filemtime($file), 'action'=>$record['action']];
+            }
+        }
+    }
+
+    public function records(): iterable
+    {
+        foreach ($this->historyRows() as $row) {
+            yield $row['id'] => ['path'=>$row['path'], 'action'=>$row['action']];
+        }
+    }
+
+    private function original(string $key): string
+    {
+        $dir = $this->folder($key);
+        $file = $dir . '/info.json';
+        if (!is_file($file) || is_link($file) || !file_exists($dir . '/item')) {
+            throw new RuntimeException('Unknown recovery ID.', 404);
+        }
+        return json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR)['path'];
+    }
+
+    public function compare(Workspace $workspace, string $key): array
+    {
+        $path = $this->original($key);
+        $read = static function (string $file): string {
+            if (!is_file($file) || filesize($file) > 524288) throw new RuntimeException('Compare text files up to 512 KiB.', 413);
+            $text = file_get_contents($file);
+            if ($text === false || str_contains($text, "\0") || !preg_match('//u', $text)) {
+                throw new RuntimeException('Comparison requires UTF-8 text.', 415);
+            }
+            return $text;
+        };
+        $previous = $read($this->folder($key) . '/item');
+        try {
+            $current = $read($workspace->file($path));
+        } catch (RuntimeException $e) {
+            if ($e->getCode() !== 404) throw $e;
+            $current = null;
+        }
+        Database::log('compare', $path);
+        return compact('path', 'previous', 'current');
+    }
+
+    public function recover(Workspace $workspace, string $key, string $name = ''): string
+    {
+        $path = $this->original($key);
+        $parent = Workspace::parent($path);
+        if ($name === '') $name = basename($path);
+        $target = $workspace->destination($parent, $name);
+        $dir = $this->folder($key);
+        $this->invalidate();
+        if (!rename($dir . '/item', $target)) throw new RuntimeException('Restore failed.');
+        self::discard($this->folder($key));
+        $restored = $workspace->child($parent, $name);
+        Database::log('restore', $path, 200, $restored);
+        return $restored;
+    }
+
+    public function purge(string $key): void
+    {
+        $path = $this->original($key);
+        $this->invalidate();
+        self::discard($this->folder($key));
+        Database::log('purge', $path);
+    }
+}

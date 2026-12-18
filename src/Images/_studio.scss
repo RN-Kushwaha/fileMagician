@@ -1,0 +1,105 @@
+/* Image studio toolbar, canvas, layer tools and optimization. */
+.studio { color: var(--ink); background: var(--paper); }
+.studio header, #tools { flex-wrap: wrap; padding: 12px; background: var(--surface); }
+.studio :is(button:not(.primary),input,select) { background-color: var(--paper); border-color: var(--line); }
+.studio button:is(.active,:hover) { background: var(--solid); color: white; }
+#imageName { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tools { justify-content: center; margin: 0; border: none; }
+#color { padding: 2px; }
+#canvasArea { display: grid; flex: 1; min-height: 0; place-items: center; overflow: hidden; }
+#hint { text-align: center; }
+
+#optimizer { color: var(--ink); background: var(--surface); border-color: var(--line); }
+#optimizer header { padding: 0; }
+#exportSize { color: var(--accent); }
+
+
+
+/* Fabric uses image coordinates. Keep the inspector independent of canvas size. */
+.studio #msg { left: 12px; right: auto; }
+.studioBar { border-bottom: 1px solid var(--line); }
+#editStatus { color: var(--accent); font-size: 12px; }
+.studioBody { display: flex; flex: 1; min-height: 0; }
+#canvasArea { min-width: 0; grid-template: minmax(0,1fr) / minmax(0,1fr); }
+#canvas { background: repeating-conic-gradient(#fff 0 25%,#e4e4ea 0 50%) 0/20px 20px; box-shadow: 0 4px 26px #0e1326; }
+.studio #tools { display: block; width: 330px; min-width: 0; box-sizing: border-box; overflow: auto; padding: 12px 16px 24px; }
+#tools header { position: sticky; top: -12px; z-index: 1; justify-content: space-between; padding: 8px 0; }
+#tools h3 { margin: 16px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+#tools .toolRow { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin: 6px 0; }
+#tools :is(button,input,select) { font-size: 13px; padding-block: 4px; padding-inline: 7px var(--select-end-space, 7px); min-height: 32px; min-width: 0; }
+#tools .toolRow > * { flex: 1 0 auto; }
+#tools button:has(>svg:only-child) { flex: 1; min-width: 32px; }
+#tools input[type=number] { width: 52px; }
+#tools #caption { width: 100%; }
+#tools [aria-pressed=true], #layers .selected { background: var(--solid); color: white; }
+#tools small { display: block; color: var(--muted); margin-top: 10px; }
+#layers { max-height: 172px; overflow: auto; }
+#layers div { display: flex; gap: 4px; margin: 3px 0; }
+#layers button:first-child { flex: 1; justify-content: start; overflow: hidden; }
+#hint { margin: 0; padding: 8px; font-size: 13px; color: var(--muted); }
+@media (max-width: 760px) {
+    .studio #tools { position: fixed; z-index: 20; inset: 0 0 0 auto; max-width: 94vw; box-shadow: 0 0 30px #0006; }
+    .studioBar button { font-size: 12px; padding: 5px 8px; }
+    #imageName { width: 100%; }
+}
+
+@media (max-width: 480px) {
+    #tools { padding: 6px; gap: 4px; }
+    #tools :is(input,button,select) { max-width: 42vw; padding-inline: 6px var(--select-end-space, 6px); }
+}
+
+#canvasArea { overflow: auto; }
+.zoomControls { display: flex; align-items: center; gap: 3px; }
+#zoomLevel { min-width: 3.5em; text-align: center; font-size: 12px; color: var(--muted); }
+
+/* Compact image-editor chrome and inspector controls. */
+.studio .studioBar { flex-wrap: nowrap; gap: 4px; padding: 5px 10px; min-width: 0; }
+.studioBrand { display: flex; align-items: center; flex: none; margin-right: 8px; }
+.studioBrand img { display: block; height: 28px; width: auto; max-width: 25vw; object-fit: contain; }
+.studioBar #imageName { flex: 1; min-width: 50px; font-size: 13px; font-weight: 600; }
+.studioBar button:not(.primary) { border: 0; background: transparent; min-height: 32px; padding: 5px; }
+.studioBar button:not(.primary):hover { color: var(--accent); background: var(--wash); }
+.studioBar .primary { min-height: 32px; padding: 5px 8px; }
+.studioBar svg, #tools button svg { width: 17px; height: 17px; }
+.studio #tools { border-left: 1px solid var(--line); padding: 10px 14px 24px; }
+#tools header { top: -10px; padding: 4px 0 8px; flex-wrap: nowrap; }
+#tools header h2 { flex: 1; font-size: 14px; }
+#tools header #hideTools { flex: none; width: 30px; padding: 5px; border: 0; background: transparent; }
+#tools .toolRow { gap: 4px; }
+#tools .toolRow > button:has(>svg:only-child) { flex: 0 0 34px; min-width: 34px; border: 0; background: transparent; }
+#tools .toolRow > button:has(>svg:only-child):hover { background: var(--wash); color: var(--accent); }
+#tools .toolRow > button.active:has(>svg:only-child), #tools .toolRow > button[aria-pressed=true]:has(>svg:only-child) { background: var(--wash); color: var(--accent); }
+#tools #font { flex: 1 1 100px; width: 100px; }
+#tools #textSize { flex: 0 1 55px; width: 55px; }
+#tools h3 { margin-top: 12px; }
+@media (max-width: 760px) { .studio .studioBar { overflow-x: auto; } .studioBar #imageName { width: auto; } }
+
+/* Searchable, local design library. */
+#tools .assetLibrary { margin: 6px -2px 16px; padding: 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
+#tools .libraryHeading h3 { margin: 0; padding: 0; border: 0; color: var(--ink); font-size: 14px; }
+#tools .libraryHeading small { margin: 2px 0 10px; }
+#tools #librarySearch { width: 100%; background: var(--surface); }
+#tools .libraryTabs { display: flex; gap: 2px; overflow-x: auto; margin: 8px 0 2px; }
+#tools .libraryTabs button { flex: 1 0 auto; border: 0; background: transparent; padding: 4px 7px; color: var(--muted); }
+#tools .libraryTabs button[aria-pressed=true] { background: var(--surface); color: var(--accent); box-shadow: 0 1px 4px #0002; }
+#tools #libraryCount { margin: 6px 0; color: var(--muted); font-size: 11px; }
+#tools .libraryGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; max-height: 310px; overflow: auto; }
+#tools .libraryItem { display: flex; min-width: 0; flex-direction: column; justify-content: start; gap: 3px; padding: 6px 3px; border: 1px solid transparent; background: var(--surface); color: var(--ink); }
+#tools .libraryItem:hover { background: var(--surface); color: var(--accent); border-color: var(--accent); }
+#tools .libraryPreview { display: grid; place-items: center; height: 42px; width: 100%; font-size: 25px; overflow: hidden; }
+#tools .libraryPreview svg { width: 27px; height: 27px; stroke-width: 1.8; }
+#tools .libraryPreview.components span { display: block; max-width: 100%; overflow: hidden; border-radius: 4px; padding: 5px; color: white; font-size: 8px; font-weight: bold; text-overflow: ellipsis; white-space: nowrap; }
+#tools .libraryLabel { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: normal; }
+#tools .libraryEmpty { grid-column: 1/-1; margin: 8px 0; color: var(--muted); font-size: 12px; }
+
+/* Keep the library controls compact above the results. */
+.studio #tools { padding: 6px 10px 16px; }
+#tools header { top: -6px; padding: 2px 0 4px; margin: 0; }
+#tools header h2 { font-size: 13px; }
+#tools .assetLibrary { margin: 2px 0 10px; padding: 7px; border-radius: 8px; }
+#tools .libraryHeading { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 5px; }
+#tools .libraryHeading h3 { font-size: 12px; }
+#tools #libraryCount { margin: 0; white-space: nowrap; }
+#tools #librarySearch { min-height: 28px; padding: 4px 7px; font-size: 12px; }
+#tools .libraryTabs { margin: 4px 0; }
+#tools .libraryTabs button { min-height: 26px; padding: 2px 5px; font-size: 11px; }

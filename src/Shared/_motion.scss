@@ -1,0 +1,31 @@
+/* Short transitions for workspace surfaces, with a static reduced-motion mode. */
+@media (prefers-reduced-motion: no-preference) {
+    html, #right_panel, #explorer, #livePreview, .drawer { scroll-behavior: smooth; }
+
+    :where(button, .primary, input, select) {
+        transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+    }
+    :where(.loginLayout, .notFound main, .manager, .studio, .systemLayout) {
+        animation: surface-in 160ms ease-out;
+    }
+    .drawer[open] { animation: drawer-in 200ms cubic-bezier(.2, .75, .3, 1); }
+    .inlinePanel:not([hidden]), :popover-open { animation: popover-in 160ms cubic-bezier(.2, .75, .3, 1); }
+    :is(.drawer, .inlinePanel, .menu)[data-closing] {
+        pointer-events: none;
+        animation: overlay-out 150ms ease-in both;
+    }
+    .drawer[data-closing] { --exit-end: 24px; }
+    [popover].menu[data-closing] {
+        // Keep the faded menu visible after native light dismissal removes it from the top layer.
+        display: block;
+        z-index: 39;
+    }
+}
+
+@keyframes surface-in { from { opacity: .65; } }
+@keyframes drawer-in { from { opacity: 0; translate: 24px; } }
+@keyframes popover-in { from { opacity: 0; translate: 0 4px; } }
+@keyframes overlay-out {
+    from { opacity: var(--exit-opacity); translate: var(--exit-start); }
+    to { opacity: 0; translate: var(--exit-end, 0 4px); }
+}
