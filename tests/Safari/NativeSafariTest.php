@@ -14,7 +14,7 @@ final class NativeSafariTest extends SiteTest
         if (PHP_OS_FAMILY !== 'Darwin') self::markTestSkipped('Requires Safari on macOS.');
         $app = $this->unpack();
         file_put_contents($this->workspace . '/example.txt', 'initial');
-        copy($app . 'assets/images/logo.png', $this->workspace . '/example.png');
+        copy($app . 'images/logo.png', $this->workspace . '/example.png');
 
         // Only the disposable smoke page can submit its report.
         $token = bin2hex(random_bytes(24));

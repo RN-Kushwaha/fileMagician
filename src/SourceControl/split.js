@@ -1,7 +1,7 @@
 // Match replacements by row and leave a gap opposite an insertion or deletion.
 // Keep row offsets for virtual rendering, even for files with hundreds of thousands of lines.
-import { byId } from '../Shared/api.js';
-import { showPanel } from '../Shared/panels.js';
+import { byId } from '../Shared/js/api.js';
+import { showPanel } from '../Shared/js/panels.js';
 import { lineDiff } from './diff.js';
 
 const panel = byId('splitDiff');

@@ -16,6 +16,7 @@ final class FolderDetailsTest extends SiteTest
         $this->unpack();
         file_put_contents($this->workspace . '/sample.txt', 'sample');
         chmod($this->workspace . '/sample.txt', 0640);
+        touch($this->workspace . '/sample.txt', 946684800);
         $site = $this->server();
         $site->login($this->password);
         $listing = json_decode($site->request('?route=uploads&directory=%2F'), true, flags:JSON_THROW_ON_ERROR);

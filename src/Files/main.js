@@ -1,25 +1,27 @@
-import { routeUrl, workspaceItemFromUrl } from '../Shared/routes.js';
+import { routeUrl, workspaceItemFromUrl } from '../Shared/js/routes.js';
 /**
  * Connect the explorer to the text editor, upload panel and previews. A selection
  * counter prevents late responses from replacing the current view.
  */
-import { showPanel, decide } from '../Shared/panels.js';
+import { showPanel, hidePanel, decide } from '../Shared/js/panels.js';
 import { createIcons, FileDiff, FolderPlus, ChevronsUpDown, ChevronsDownUp, FilePlus2, FolderUp, LogOut, Ellipsis, FolderTree, GitBranch, Bookmark, History, Pencil, Columns2, Rows2, Keyboard, Minus, Maximize, X, Check, Info, ExternalLink, PanelLeft, Plus, RefreshCw, Search, Replace, Download, Image as ImageIcon, Settings, Server, Save, Trash2, ArchiveRestore, Sparkles, Terminal, UserRound, Link2 } from 'lucide';
 import { startTree, refreshTree, revealFolder } from './tree';
-import { byId, fail, fileEvents, metadata, placeRefreshButton, request, show } from '../Shared/api.js';
-import { activateOpenTab, newTab, openEditor, refreshRestoredTab } from '../Editor/editor.js';
-import { parentOf, recordLocation, showFolder, startFolders } from '../Uploads/uploads.js';
+import { byId, fail, fileEvents, metadata, request, show } from '../Shared/js/api.js';
+import { activateOpenTab, loadAce, newTab, openEditor, refreshRestoredTab } from '../Editor/editor.js';
+import { parentOf, recordLocation, renderFolderPath, showFolder, startFolders } from '../Uploads/uploads.js';
 import { switchSidebar } from './sidebar.js';
-import { preference } from '../Shared/preferences.js';
+import { preference } from '../Shared/js/preferences.js';
+import { binding, matchesShortcut, shortcutLabel } from '../Shared/js/keybindings.js';
 import { startSourceControl } from '../SourceControl/panel.js';
 import { reviewFromUrl } from '../SourceControl/review-url.js';
 import { startBookmarks } from '../Storage/bookmarks.js';
 import { startConsole } from '../Terminal/console.js';
 import { openOffice } from '../Documents/office.js';
-import { showSkeleton } from '../Shared/loading.js';
+import { showSkeleton } from '../Shared/js/loading.js';
 import { mediaPreview } from './media-preview.js';
 import { copyLinks, copyPathActions } from './clipboard.js';
 import { closeProfile, startProfile } from '../Auth/profile.js';
+import { startSettingsDrawer } from '../Shared/js/systemView.js';
 
 let directory = '/';
 let selection = 0;
@@ -56,6 +58,12 @@ fileEvents.addEventListener('pathchange', ({detail:{from, to}}) => {
 
 const mobile = matchMedia('(max-width: 720px)');
 const toggle = byId('toggleExplorer');
+function updateShortcutTitles() {
+    const keys = binding('explorer');
+    toggle.title = 'Toggle explorer' + (keys ? ' (' + shortcutLabel(keys) + ')' : '');
+}
+updateShortcutTitles();
+window.addEventListener('storage', event => { if (event.key === 'fileMagician.keybindings' || event.key === null) updateShortcutTitles(); });
 const sidebar = byId('explorer');
 const sidebarKey = 'fileMagician.hideExplorer';
 function explorer(open) {
@@ -68,10 +76,6 @@ function restoreSidebar() {
 }
 restoreSidebar();
 toggle.onclick = () => {
-    if (!toolFrame.hidden) {
-        toolFrame.contentDocument?.getElementById('toggleExplorer')?.click();
-        return;
-    }
     explorer(sidebar.hidden);
     if (!mobile.matches) localStorage.setItem(sidebarKey,String(sidebar.hidden));
 };
@@ -79,25 +83,32 @@ mobile.onchange = restoreSidebar;
 byId('searchString').addEventListener('input', () => {
     if (mobile.matches || sidebar.hidden) explorer(true);
 });
-document.addEventListener('keydown', event => {
+function workspaceShortcut(event) {
+    if (byId('shortcutSettings')?.dataset.recording === 'true') return;
     if (mobile.matches && event.key === 'Escape' && !document.querySelector(':popover-open')) explorer(false);
-    if (event.ctrlKey && event.shiftKey && event.code === 'KeyF' && preference('shortcuts.search','true') === 'true') {
-        event.preventDefault();
-        returnToWorkspace(() => { explorer(true); switchSidebar('sidebarExplorer'); byId('searchString').focus(); });
-    }
-    if (event.ctrlKey && event.shiftKey && event.code === 'KeyH' && preference('shortcuts.history','true') === 'true') {
-        event.preventDefault(); openWorkspacePage(routeUrl('server', {view:'history'}));
-    }
-    if (event.ctrlKey && event.code === 'KeyB' && !event.target.closest('#console, .drawer, .inlinePanel')) {
-        event.preventDefault();
+    if (event.target.closest('.tabRename, .drawer, .inlinePanel')) return;
+    if (matchesShortcut(event, 'terminal')) {
+        event.preventDefault(); event.stopImmediatePropagation();
+        byId('consoleButton').click();
+    } else if (event.target.closest('#console')) return;
+    else if (matchesShortcut(event, 'search')) {
+        event.preventDefault(); event.stopImmediatePropagation();
+        hidePanel(settingsDrawer);
+        explorer(true); switchSidebar('sidebarExplorer'); byId('searchString').focus();
+    } else if (matchesShortcut(event, 'history')) {
+        event.preventDefault(); event.stopImmediatePropagation(); window.open(routeUrl('server', {view:'history'}), '_blank', 'noopener');
+    } else if (matchesShortcut(event, 'explorer')) {
+        event.preventDefault(); event.stopImmediatePropagation();
         toggle.click();
     }
-},true);
+}
+document.addEventListener('keydown', workspaceShortcut, true);
 byId('right_panel').addEventListener('pointerdown', () => { if (mobile.matches) explorer(false); });
 
 fileEvents.addEventListener('tabactivate', ({detail:{id, historyIndex, draft}}) => {
     selection++;
     directory = parentOf(id);
+    renderFolderPath(directory);
     recordLocation(id, 'file', historyIndex, draft);
     if (!draft) revealFolder(id, directory);
 });
@@ -125,6 +136,7 @@ async function select(node) {
     let data;
     try {
         data = await request(routeUrl('files', {operation:'get_content', id:node.id}));
+        if (current() && data.editable) await loadAce();
     } catch (error) {
         if (!current()) return;
         if (finish) pending.textContent = 'Could not open this file.';
@@ -143,6 +155,7 @@ async function select(node) {
         return;
     }
     directory = node.parent;
+    renderFolderPath(directory);
     const details = metadata(info);
     if (data.editable) {
         return openEditor(node.id, content, details, false, info.revision, node.historyIndex, info);
@@ -213,159 +226,25 @@ function refreshPanel() {
     }).catch(fail);
 }
 byId('refreshHandler').onclick = () => {
-    if (!toolFrame.hidden) {
-        const refresh = toolFrame.contentDocument?.getElementById('refreshHandler');
-        if (toolFrame.contentDocument?.getElementById('activity')) refresh?.click();
-        else toolFrame.contentWindow.location.reload();
-        return;
-    }
     refreshTree();
     refreshPanel();
     if (!byId('sourcePanel').hidden) refreshSource();
 };
 startFolders(select, () => directory);
-byId('new-tab').onclick = byId('newFile').onclick = () => newTab(directory);
-const workspaceTools = byId('sidebarOverflow');
-const workspaceMore = byId('sidebarMore');
-const compactTools = matchMedia('(max-width: 760px)');
-const movableTools = ['settingsHandler', 'sidebarServer', 'consoleButton'].map(byId);
-function arrangeWorkspaceTools() {
-    if (workspaceTools.matches(':popover-open')) workspaceTools.hidePopover();
-    for (const tool of movableTools) (compactTools.matches ? workspaceTools : workspaceMore.parentElement).append(tool);
-}
-compactTools.addEventListener('change', arrangeWorkspaceTools);
-workspaceTools.addEventListener('beforetoggle', event => {
-    if (event.newState !== 'open') return;
-    const rect = workspaceMore.getBoundingClientRect();
-    workspaceTools.style.top = rect.bottom + 4 + 'px';
-    workspaceTools.style.left = Math.max(4, Math.min(rect.left, innerWidth - 180)) + 'px';
-});
-workspaceTools.addEventListener('click', event => {
-    if (event.target.closest('button, a')) workspaceTools.hidePopover();
-});
-arrangeWorkspaceTools();
+byId('new-tab').onclick = byId('newFile').onclick = async () => {
+    const version = ++selection;
+    try {
+        await loadAce();
+        if (selection === version) newTab(directory);
+    } catch (error) {
+        if (selection === version) fail(error);
+    }
+};
 byId('sidebarExplorer').onclick = () => switchSidebar('sidebarExplorer');
-let toolFrame = byId('workspacePage');
-const workspaceFiles = byId('workspaceFiles');
-const workspacePageHeading = byId('workspacePageHeading');
-let displayedWorkspace;
-let afterTools;
-
-function toolPage(url) {
-    const target = new URL(url, location.href);
-    const settings = new URL(routeUrl('settings'), location.href).pathname;
-    return target.pathname === settings && !target.searchParams.has('route') ||
-        target.pathname.startsWith(settings + '/') || target.searchParams.get('route') === 'settings'
-        ? 'settings' : 'server';
-}
-
-function displayWorkspacePage(url) {
-    const page = toolPage(url);
-    document.body.dataset.toolPage = page;
-    placeRefreshButton(false);
-    for (const [id, name] of [['settingsHandler','settings'], ['sidebarServer','server']]) {
-        if (page === name) byId(id).setAttribute('aria-current', 'page');
-        else byId(id).removeAttribute('aria-current');
-    }
-    toggle.setAttribute('aria-controls', 'workspacePage');
-    toggle.setAttribute('aria-expanded', 'true');
-    workspaceFiles.hidden = true;
-    toolFrame.hidden = false;
-    toolFrame.title = page === 'settings' ? 'Settings' : 'Server';
-    if (toolFrame.contentWindow.location.href !== url) {
-        workspacePageHeading.textContent = toolFrame.title;
-        toolFrame.contentWindow.location.replace(url);
-    }
-    workspacePageHeading.hidden = false;
-}
-
-function openWorkspacePage(url) {
-    if (!workspaceInitialized) {
-        workspaceReady.then(() => { if (workspaceInitialized) openWorkspacePage(url); });
-        return;
-    }
-    url = new URL(url, location.href).href;
-    if (history.state?.toolPage && location.href === url) return;
-    const state = history.state;
-    if (toolFrame.hidden) displayedWorkspace = state?.workspace;
-    history[state?.toolPage ? 'replaceState' : 'pushState']({toolPage:true}, '', url);
-    displayWorkspacePage(url);
-}
-
-function returnToWorkspace(action) {
-    if (toolFrame.hidden) return action();
-    if (afterTools) return;
-    afterTools = action;
-    history.back();
-}
-
-function hideWorkspacePage() {
-    // Give each visit a fresh frame so its previous document cannot participate
-    // in the workspace's history traversal.
-    const nextFrame = toolFrame.cloneNode(false);
-    nextFrame.hidden = true;
-    toolFrame.replaceWith(nextFrame);
-    toolFrame = nextFrame;
-    toolFrame.addEventListener('load', connectWorkspacePage);
-    workspaceFiles.hidden = false;
-    workspacePageHeading.hidden = true;
-    delete document.body.dataset.toolPage;
-    placeRefreshButton();
-    byId('settingsHandler').removeAttribute('aria-current');
-    byId('sidebarServer').removeAttribute('aria-current');
-    toggle.setAttribute('aria-controls', 'explorer');
-    toggle.setAttribute('aria-expanded', String(!sidebar.hidden));
-}
-
-function connectWorkspacePage() {
-    if (toolFrame.hidden) return;
-    const contents = toolFrame.contentDocument;
-    if (!contents?.body.dataset.page) {
-        // Session expiry still uses the normal authentication page.
-        if (contents?.querySelector('[name=signin]')) location.reload();
-        return;
-    }
-    const heading = contents.getElementById('pageHeading');
-    if (heading) workspacePageHeading.textContent = heading.textContent;
-    const childToggle = contents.getElementById('toggleExplorer');
-    childToggle.addEventListener('click', () => toggle.setAttribute('aria-expanded', childToggle.getAttribute('aria-expanded')));
-    contents.addEventListener('click', event => {
-        const link = event.target.closest('.systemNav a, .serverInfoSearch a');
-        if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        openWorkspacePage(link.href);
-    });
-    contents.addEventListener('submit', event => {
-        const form = event.target;
-        if (!form.matches('.serverInfoSearch')) return;
-        event.preventDefault();
-        const url = new URL(form.action);
-        url.search = new URLSearchParams(new FormData(form));
-        openWorkspacePage(url.href);
-    });
-}
-toolFrame.addEventListener('load', connectWorkspacePage);
-window.addEventListener('message', event => {
-    if (event.origin !== location.origin || event.source !== toolFrame.contentWindow || toolFrame.hidden) return;
-    const {type, node} = event.data ?? {};
-    if (type === 'filemagician-open-path' && typeof node?.id === 'string') {
-        returnToWorkspace(() => { switchSidebar('sidebarExplorer'); select(node).catch(fail); });
-    }
-});
-
+const settingsDrawer = startSettingsDrawer();
 for (const id of ['sidebarExplorer', 'sidebarSource', 'sidebarBookmarks', 'consoleButton']) {
-    byId(id).addEventListener('click', event => {
-        if (toolFrame.hidden) return;
-        event.stopImmediatePropagation();
-        returnToWorkspace(() => byId(id).click());
-    }, true);
+    byId(id).addEventListener('click', () => hidePanel(settingsDrawer), true);
 }
-document.addEventListener('click', event => {
-    const link = event.target.closest('[data-workspace-page]');
-    if (!link || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    openWorkspacePage(link.href);
-});
 const logout = byId('logoutForm');
 let confirmedLogout = false;
 logout.onsubmit = async event => {
@@ -395,29 +274,8 @@ function restoreLocation(entry) {
     });
 }
 
-let workspaceInitialized = false;
-const workspaceReady = startTree(select, refreshPanel).then(() => {
+startTree(select, refreshPanel).then(() => {
     window.addEventListener('popstate', event => {
-        if (event.state?.toolPage) {
-            displayWorkspacePage(location.href);
-            return;
-        }
-        if (!toolFrame.hidden) {
-            hideWorkspacePage();
-            const action = afterTools;
-            afterTools = undefined;
-            const review = reviewFromUrl();
-            if (review) {
-                refreshSource.restoreReview(review).then(() => action?.()).catch(fail);
-                return;
-            }
-            if (event.state?.workspace?.id === displayedWorkspace?.id) {
-                action?.();
-                return;
-            }
-            restoreLocation(event.state?.workspace).then(() => action?.()).catch(fail);
-            return;
-        }
         const review = reviewFromUrl();
         if (review) { refreshSource.restoreReview(review); return; }
         restoreLocation(event.state?.workspace).catch(fail);
@@ -427,7 +285,6 @@ const workspaceReady = startTree(select, refreshPanel).then(() => {
     const review = reviewFromUrl();
     return restoreLocation().then(async () => {
         const control = {source:'sidebarSource', bookmarks:'sidebarBookmarks', terminal:'consoleButton'};
-        workspaceInitialized = true;
         if (review) { await refreshSource.restoreReview(review); return; }
         if (Object.hasOwn(control, panel)) byId(control[panel]).click();
     });

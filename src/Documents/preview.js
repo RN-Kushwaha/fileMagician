@@ -5,7 +5,7 @@
 import { marked } from 'marked';
 import Papa from 'papaparse';
 import { grid } from './grid.js';
-import { preference } from '../Shared/preferences.js';
+import { preference } from '../Shared/js/preferences.js';
 
 function markdown(parent, tokens) {
     const elements = {paragraph:'p', strong:'strong', em:'em', del:'del', blockquote:'blockquote',

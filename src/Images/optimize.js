@@ -2,9 +2,9 @@
  * Resize a canvas snapshot with its aspect ratio locked. Report the actual
  * encoded size before saving a separate JPEG, WebP or PNG copy.
  */
-import { showPanel, hidePanel } from '../Shared/panels.js';
-import { byId, notify } from '../Shared/api.js';
-import { downloadCopy, saveCopy } from '../Shared/shared.js';
+import { showPanel, hidePanel } from '../Shared/js/panels.js';
+import { byId, notify } from '../Shared/js/api.js';
+import { downloadCopy, saveCopy } from '../Shared/js/shared.js';
 
 export function enableOptimization(id, originalSize, snapshot) {
     const dialog = byId('optimizer');

@@ -14,13 +14,12 @@ if (!defined('FM_PUBLIC')) {
             <i data-lucide="search" aria-hidden="true"></i>
             <input type="search" name="q" maxlength="256" placeholder="<?= $escape('Search ' . strtolower($views[$view])) ?>" aria-label="Search records">
         </div>
-        <button type="button" id="activityDateToggle" class="iconButton" title="Filter by date" aria-label="Filter by date" aria-controls="activityDates" aria-expanded="false"><i data-lucide="calendar-range"></i></button>
-        <button class="iconButton" title="Search records" aria-label="Search records"><i data-lucide="search"></i></button>
-        <button type="reset" class="iconButton" title="Reset filters" aria-label="Reset filters"><i data-lucide="rotate-ccw"></i></button>
-        <div id="activityDates" hidden>
+        <div id="activityDates">
             <label>From <input type="date" name="from"></label>
             <label>To <input type="date" name="until"></label>
         </div>
+        <button class="iconButton" title="Search records" aria-label="Search records"><i data-lucide="search"></i></button>
+        <button type="reset" class="iconButton" title="Reset filters" aria-label="Reset filters"><i data-lucide="rotate-ccw"></i></button>
     </form>
     <div id="activityResults" aria-live="polite"></div>
     <div id="activityPager"></div>

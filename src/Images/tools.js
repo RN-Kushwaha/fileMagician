@@ -3,7 +3,7 @@
  * remain independent objects with editable handles and explicit layer order.
  */
 import { Rect, Ellipse, Triangle, Path, IText, PencilBrush, Color } from 'fabric';
-import { byId, notify } from '../Shared/api.js';
+import { byId, notify } from '../Shared/js/api.js';
 import { lock } from './project.js';
 
 export function enableTools(canvas, {commit, selectMode, add, size}) {

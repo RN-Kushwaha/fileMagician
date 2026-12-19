@@ -6,6 +6,15 @@ use Tests\SiteTest;
 
 final class AuthenticationRoutesTest extends SiteTest
 {
+    public function testLocalWorkspaceDefaultsToDocumentRoot(): void
+    {
+        $site = $this->server(['FILEMAGICIAN_ROOT'=>''], router:realpath(self::PROJECT . '/tools/dev-router.php'));
+        $page = $site->login($this->password, 'login');
+        self::assertStringContainsString('data-workspace-root="' . htmlspecialchars(realpath($this->root)) . '"', $page);
+        self::assertContains('images', array_column($site->files('get_node', ['id'=>'/']), 'id'));
+        $site->request('logout', [], 302);
+    }
+
     public function testCleanLoginRecoveryAndLogoutPaths(): void
     {
         $site = $this->server(router: realpath(self::PROJECT . '/tools/dev-router.php'));
@@ -67,15 +76,15 @@ final class AuthenticationRoutesTest extends SiteTest
         self::assertStringContainsString('Image editor', $site->request($image));
     }
 
-    public function testStandalonePagesKeepTheirDestinationAfterSignIn(): void
+    public function testSettingsDrawerKeepsItsDestinationAfterSignIn(): void
     {
-        foreach (['settings?section=json'=>'settings/json', 'settings/image'=>'settings/image', 'server/history'=>'server/history'] as $path => $destination) {
+        foreach (['?settings=json'=>'?settings=json', 'files/scratch/readme.txt?settings=image'=>'files/scratch/readme.txt?settings=image', 'server/history?settings=shortcuts'=>'server/history?settings=shortcuts'] as $path => $destination) {
             $site = $this->server(router: realpath(self::PROJECT . '/tools/dev-router.php'));
             $site->request($path, status: 302);
             self::assertSame('/login?back=' . rawurlencode('/' . $destination), $site->headers['location']);
             $site->request('login', ['signin'=>'y', 'email'=>self::EMAIL, 'password'=>$this->password, 'back'=>'/' . $destination], 302);
             self::assertSame('/' . $destination, $site->headers['location']);
-            self::assertStringContainsString('aria-current="page"', $site->request($path));
+            self::assertStringContainsString('id="settingsDrawer"', $site->request($path));
         }
     }
 

@@ -1,6 +1,6 @@
 /** Maintain independently authenticated hosting links for this installation. */
-import { showPanel, hidePanel } from '../Shared/panels.js';
-import { byId } from '../Shared/api.js';
+import { showPanel, hidePanel } from '../Shared/js/panels.js';
+import { byId } from '../Shared/js/api.js';
 import { closeProfile } from '../Auth/profile.js';
 
 const tools = ['database', 'terminal'];

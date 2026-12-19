@@ -32,12 +32,14 @@ final class Setup
     public static function prepare(): string
     {
         $state = State::directory();
-        $workspace = State::workspace();
-        if (!is_dir($workspace) && !@mkdir($workspace, 0700, true) && !is_dir($workspace)) {
-            throw new RuntimeException('Cannot create the workspace.');
+        if (!State::canChooseWorkspace()) {
+            $workspace = State::workspace();
+            if (!is_dir($workspace) && !@mkdir($workspace, 0700, true) && !is_dir($workspace)) {
+                throw new RuntimeException('Cannot create the workspace.');
+            }
+            if (!is_writable(Workspace::configured()->path('/'))) throw new RuntimeException('Cannot write to the workspace.');
         }
-        $fs = Workspace::configured();
-        if (!is_writable($fs->path('/')) || !function_exists('link') || !extension_loaded('fileinfo')) {
+        if (!function_exists('link') || !extension_loaded('fileinfo')) {
             throw new RuntimeException('Missing storage or Fileinfo support.');
         }
         $code = $state . '/setup-code.txt';
@@ -52,7 +54,8 @@ final class Setup
             : (defined('FM_PACKAGED') ? State::locationName() : 'storage') . '/state/setup-code.txt';
     }
 
-    public static function create(array $form): ?string
+    /** Authorize setup actions using the same session token and private code. */
+    public static function verifyCode(array $form): ?string
     {
         $state = State::directory();
         if (!isset($_SESSION['setup']) || !is_string($form['token'] ?? null)
@@ -67,6 +70,13 @@ final class Setup
             http_response_code(403);
             return 'Check the setup code in your hosting file manager. Refresh this page if the code expired.';
         }
+        return null;
+    }
+
+    public static function create(array $form): ?string
+    {
+        if (($error = self::verifyCode($form)) !== null) return $error;
+        $code = State::directory() . '/setup-code.txt';
         $email = $form['email'] ?? null;
         $password = $form['password'] ?? null;
         if (!is_string($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -77,6 +87,16 @@ final class Setup
             || str_contains($password, "\0") || $password !== ($form['confirm'] ?? null)) {
             http_response_code(422);
             return 'Use a password of 15–72 bytes and enter it twice.';
+        }
+        if (State::canChooseWorkspace()) {
+            try {
+                $workspace = State::chooseWorkspace($form['workspaceMode'] ?? 'site', $form['workspaceFolder'] ?? '');
+            } catch (RuntimeException $error) {
+                if ($error->getCode() !== 400) throw $error;
+                http_response_code(422);
+                return $error->getMessage();
+            }
+            State::saveWorkspace($workspace);
         }
         self::publish($email, password_hash($password, PASSWORD_DEFAULT), false);
         Database::log('setup');

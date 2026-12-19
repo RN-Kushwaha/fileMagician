@@ -1,4 +1,4 @@
-import { reviewItemFromUrl, routeUrl } from '../Shared/routes.js';
+import { reviewItemFromUrl, routeUrl } from '../Shared/js/routes.js';
 
 export function reviewFromUrl() {
     const query = new URLSearchParams(location.search);

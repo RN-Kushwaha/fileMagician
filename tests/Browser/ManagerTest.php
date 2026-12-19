@@ -30,7 +30,9 @@ final class ManagerTest extends SiteTest
     #[DataProvider('browsers')]
     public function testSharedHostingWorkflow(string $engine): void
     {
-        $app = $this->unpack('manager/');
+        $this->unpack('manager/');
+        $this->folder = $this->root . '/scratch';
+        mkdir($this->folder);
         $provider = $this->terminalFixture();
         $site = $this->server(['FILEMAGICIAN_TERMINAL_URL'=>$provider], hosting:true, prefix:'manager/');
         $env = [];
@@ -53,6 +55,13 @@ final class ManagerTest extends SiteTest
             self::assertStringStartsWith(realpath($this->home) . '/filemagician-', realpath($code));
             self::assertTrue($page->evaluate('document.documentElement.scrollWidth <= innerWidth'));
             $page->locator('#setupCode')->fill(file_get_contents($code));
+            self::assertSame('site', $page->locator('#workspaceMode')->inputValue());
+            $page->locator('#workspaceMode')->selectOption('folder');
+            $page->click('[data-browse-folders]');
+            $page->click('[data-folder-list] button:has-text("scratch")');
+            $page->click('[data-use-folder]');
+            self::assertSame('scratch', $page->locator('#workspaceFolder')->inputValue());
+            $page->locator('#workspaceMode')->selectOption('site');
             $this->credentials();
             $page->locator('#confirmPassword')->fill($this->password);
             self::assertSame([], $page->evaluate(<<<'JS'
@@ -66,15 +75,13 @@ final class ManagerTest extends SiteTest
             self::assertSame('', $page->evaluate('document.querySelector("[role=alert]")?.textContent ?? ""'));
             clearstatcache();
             self::assertFileDoesNotExist($code);
-            $this->folder = dirname($code, 2) . '/files/scratch';
-            mkdir($this->folder);
             file_put_contents($this->folder . '/source.txt', 'initial');
             mkdir($this->folder . '/examples');
             $this->documents();
             foreach (['json' => '{"broken": }', 'sql' => 'SELECT 1', 'php' => '<?php echo 42;'] as $ext => $text) {
                 file_put_contents($this->folder . '/examples/example.' . $ext, $text);
             }
-            copy($app . 'assets/images/logo.png', $this->folder . '/sample.png');
+            copy(__DIR__ . '/../Fixtures/crop-sample.png', $this->folder . '/sample.png');
             $this->zip($this->folder . '/notes.zip', ['notes.txt'=>'From archive']);
             $page->evaluate("localStorage.setItem('editor.theme', 'old-theme')");
             $this->credentials();
@@ -84,6 +91,10 @@ final class ManagerTest extends SiteTest
             self::assertSame('password', $page->locator('#inputPassword')->getAttribute('type'));
             $page->click('[name=signin]');
             $page->waitForSelector('#addFiles');
+            self::assertTrue($page->evaluate(<<<'JS'
+                () => typeof window.ace === 'undefined' &&
+                    !performance.getEntriesByType('resource').some(resource => new URL(resource.name).pathname.endsWith('/ace.js'))
+                JS));
             $page->setViewportSize(1280, 800);
             $page->click('#toggleExplorer');
             Expect::locator($page->locator('#explorer'))->toBeHidden();
@@ -277,16 +288,17 @@ JS));
         $this->save('second 🌍', 'new_file_1.txt');
         $this->save('', 'new_file_1.txt');
         $page->click('#settingsHandler');
-        $page->frameLocator('#workspacePage')->locator('#settings[data-ready=true]')->waitFor();
-        $page->frameLocator('#workspacePage')->locator('#theme')->selectOption('monokai');
-        $page->frameLocator('#workspacePage')->locator('#wrap_text')->check();
+        $page->locator('#settingsDrawer')->locator('#settings[data-ready=true]')->waitFor();
+        $page->locator('#settingsDrawer')->locator('#theme')->selectOption('monokai');
+        $page->locator('#settingsDrawer')->locator('#wrap_text')->check();
         $page->click('#sidebarExplorer');
+        $page->waitForSelector('#settingsDrawer', ['state'=>'hidden']);
         $page->click('[data-path="scratch/new_file_1.txt"]');
         $page->waitForSelector('.editor.ace-monokai:visible');
         self::assertSame(0, $page->locator('#profileMenu [data-profile-view], #profileMenu a[href*="server"], #activity')->count());
         self::assertStringContainsString('server', $page->locator('#sidebarServer')->getAttribute('href'));
         $page->locator('#searchString')->fill('source');
-        Expect::locator($page->locator('#fileTree mark'))->toContainText('source');
+        Expect::locator($page->locator('#fileTree [data-path="scratch/source.txt"] mark'))->toHaveText('source.txt');
         $page->locator('#searchString')->fill('');
     }
 
@@ -304,6 +316,7 @@ JS));
         $editor = $page->waitForPopup(fn() => $page->click('#editImage'));
         $this->monitor($editor);
         $editor->waitForSelector('html[data-mode=light][data-skin=green]');
+        $editor->waitForSelector('.libraryItem');
         self::assertGreaterThanOrEqual(100, $editor->locator('.libraryItem')->count());
         $editor->locator('#librarySearch')->fill('star');
         $editor->click('[aria-label="Add Star"]');
@@ -364,6 +377,9 @@ JS));
     {
         $page = $this->page;
         self::assertFalse($page->evaluate("performance.getEntriesByType('resource').some(r => r.name.includes('/js/ace-'))"));
+        self::assertSame(1, $page->evaluate(<<<'JS'
+            () => performance.getEntriesByType('resource').filter(resource => new URL(resource.name).pathname.endsWith('/ace.js')).length
+            JS));
         $page->click('[data-path="scratch/examples"]');
         foreach (['json','sql','php'] as $mode) {
             $page->click('[data-path="scratch/examples/example.' . $mode . '"]');
@@ -397,7 +413,7 @@ JS, $modes));
         $page->keyboard()->press('Escape');
         $page->click('.editor:visible');
         $page->keyboard()->press('ControlOrMeta+Comma');
-        Expect::locator($page->frameLocator('#workspacePage')->locator('#settings'))->toBeVisible();
+        Expect::locator($page->locator('#settingsDrawer')->locator('#settings'))->toBeVisible();
         $page->click('#sidebarExplorer');
     }
 

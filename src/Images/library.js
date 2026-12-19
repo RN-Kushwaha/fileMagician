@@ -1,7 +1,7 @@
 /** Searchable local design elements. Every inserted piece stays an editable layer. */
 import { Rect, IText, Circle, loadSVGFromString, util } from 'fabric';
 import { createElement } from 'lucide';
-import { byId, fail, notify } from '../Shared/api.js';
+import { byId, fail, notify } from '../Shared/js/api.js';
 import { shapes } from './catalog.js';
 
 const textStyles = [

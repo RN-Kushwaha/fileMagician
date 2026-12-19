@@ -1,7 +1,7 @@
 import { createElement, Columns2, Rows2, Pencil, ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight } from 'lucide';
 import { drawSplit } from './split.js';
 import { applyComparisonToEditor } from '../Editor/editor.js';
-import { fail, notify } from '../Shared/api.js';
+import { fail, notify } from '../Shared/js/api.js';
 
 // Changes are drafts until explicitly sent to the normal editor; checkpoints stay immutable.
 export function comparisonView(pane, {path, original, compared, data, workspace, initialLine, onPosition}) {

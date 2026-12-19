@@ -13,12 +13,19 @@ if (!defined('FM_PUBLIC')) {
 }
 
 require __DIR__ . '/autoload.php';
-require __DIR__ . '/Shared/requests.php';
+require __DIR__ . '/Shared/php/requests.php';
+require __DIR__ . '/Shared/php/titlebarIcons.php';
 require __DIR__ . '/Auth/session.php';
 
 $routes = [
-    'settings' => [['GET'], static function () { require __DIR__ . '/Settings/page.php'; }],
-    'server' => [['GET','POST'], static function () { require __DIR__ . '/Shared/server.php'; }],
+    'settings' => [['GET','POST'], static function () {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            require __DIR__ . '/Settings/workspace.php';
+        } else {
+            require __DIR__ . '/Settings/content.php';
+        }
+    }],
+    'server' => [['GET','POST'], static function () { require __DIR__ . '/Shared/php/server.php'; }],
     'source' => [['GET','POST'], static function () { require __DIR__ . '/SourceControl/handle.php'; }],
     'activity' => [['GET','POST'], static function () { require __DIR__ . '/Storage/handle.php'; }],
     'manager'  => [['GET'], static function () { require __DIR__ . '/Files/manager.php'; }],
@@ -82,13 +89,22 @@ if ($path !== '') {
 }
 if (!is_string($route) || !isset($routes[$route])) {
     if (defined('FM_PRETTY_AUTH_ROUTES') && !defined('FM_PACKAGED')) {
-        require __DIR__ . '/Shared/notFound.php';
+        require __DIR__ . '/Shared/php/notFound.php';
     }
     http_response_code(404);
     exit;
 }
 
 [$methods, $handle] = $routes[$route];
+// Keep the selected root stable throughout each request, including across sessions.
+if ($route !== 'login' && FileMagician\Storage\State::canChooseWorkspace()) {
+    try {
+        $workspaceConfigLock = FileMagician\Storage\State::lock('workspace-config.lock',
+            $route === 'settings' && $_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['browseWorkspace']));
+    } catch (RuntimeException $error) {
+        respond(static function () { throw new RuntimeException('Workspace configuration is unavailable.', 503); });
+    }
+}
 if ($route !== 'login') requireSignIn();
 requireMethod(...$methods);
 if ($route !== 'login' && $_SERVER['REQUEST_METHOD'] === 'POST') requireCsrf();

@@ -4,7 +4,7 @@
  */
 import './hosting.js';
 import { createElement, X, Maximize, Minimize, ZoomIn, ZoomOut } from 'lucide';
-import { byId, csrf, fileEvents, fail } from '../Shared/api.js';
+import { byId, csrf, fileEvents, fail } from '../Shared/js/api.js';
 import { workspace } from './workspace.js';
 import { layout } from './layout.js';
 
@@ -308,12 +308,10 @@ export function startConsole(directory, open, refresh) {
     document.addEventListener('keydown',event => {
         if (event.target.closest('.tabRename,.drawer,.inlinePanel')) return;
         const {code,ctrlKey:ctrl,metaKey:meta,shiftKey:shift,altKey:alt} = event;
-        const shortcut = ctrl && code === 'Backquote';
-        if (!shortcut && (panel.hidden || !panel.contains(event.target) || !active)) return;
+        if (panel.hidden || !panel.contains(event.target) || !active) return;
         const next = (items,selected,step) => items[(items.indexOf(selected)+step+items.length)%items.length];
         let action;
-        if (shortcut) action = () => toggle.click();
-        else if (code === 'F2') action = () => rename(active);
+        if (code === 'F2') action = () => rename(active);
         else if ((ctrl || meta) && !alt && ['Equal','Minus','Digit0','NumpadAdd','NumpadSubtract','Numpad0'].includes(code)) {
             const delta = code === 'Minus' || code === 'NumpadSubtract' ? -1 : 1;
             action = () => resizeFont(code.endsWith('0') ? defaultFontSize : fontSize + delta);

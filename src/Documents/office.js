@@ -2,17 +2,17 @@
  * Preview files locally. Edits happen in a modal draft and can only produce a
  * new copy. Preserve the original download link even if parsing fails.
  */
-import { showPanel, hidePanel, decide } from '../Shared/panels.js';
-import { byId, notify } from '../Shared/api.js';
-import { saveCopy, downloadCopy } from '../Shared/shared.js';
-import { showSkeleton } from '../Shared/loading.js';
+import { showPanel, hidePanel, decide } from '../Shared/js/panels.js';
+import { byId, notify } from '../Shared/js/api.js';
+import { saveCopy, downloadCopy } from '../Shared/js/shared.js';
+import { showSkeleton } from '../Shared/js/loading.js';
 import { refreshTree } from '../Files/tree';
 import { grid } from './grid.js';
-import { assetUrl } from '../Shared/routes.js';
+import { assetUrl } from '../Shared/js/routes.js';
 
 function processOffice(data) {
     return new Promise((resolve, reject) => {
-        const worker = new Worker(assetUrl('assets/js/office-worker.js'), {type:'module'});
+        const worker = new Worker(assetUrl('js/office-worker.js'), {type:'module'});
         const finish = result => {
             clearTimeout(timeout);
             worker.terminate();

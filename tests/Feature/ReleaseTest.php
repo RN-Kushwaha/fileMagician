@@ -15,7 +15,8 @@ final class ReleaseTest extends SiteTest
     {
         self::assertSame(hash_file('sha256', self::ZIP), explode(' ', file_get_contents(self::ZIP . '.sha256'))[0]);
         $app = $this->unpack();
-        foreach (['index.php','.htaccess','LICENSE.txt','THIRD-PARTY-LICENSES.txt','favicon.ico','assets/images/logo.png','assets/js/manager.js','assets/css/style.css','assets/js/image.js'] as $file) {
+        $assetDirectory = $this->assetDirectory($app);
+        foreach (['index.php','.htaccess','LICENSE.txt','THIRD-PARTY-LICENSES.txt','favicon.ico','favicon-32x32.png','favicon-512x512.png','apple-touch-icon.png','images/logo.png',$assetDirectory . 'js/manager.js',$assetDirectory . 'css/style.css',$assetDirectory . 'js/image.js'] as $file) {
             self::assertFileExists($app . $file);
         }
         self::assertFileEquals(self::PROJECT . '/LICENSE.txt', $app . 'LICENSE.txt');
@@ -67,15 +68,36 @@ final class ReleaseTest extends SiteTest
     public function testStaticAssetLayout(): void
     {
         $app = $this->unpack();
-        $assets = $app . 'assets/';
-        self::assertSame(['css','images','js'], array_map('basename', glob($assets . '*')));
+        $assetDirectory = $this->assetDirectory($app);
+        self::assertMatchesRegularExpression('~^assets/[a-f0-9]{12}/$~', $assetDirectory);
+        $assets = $app . $assetDirectory;
+        self::assertSame([$assets], glob($app . 'assets/*', GLOB_ONLYDIR | GLOB_MARK));
+        self::assertSame(['apple-touch-icon.png','css','favicon-32x32.png','favicon-512x512.png','images','js'], array_map('basename', glob($assets . '*')));
+        self::assertStringContainsString('public, max-age=31536000, immutable', file_get_contents($assets . '.htaccess'));
+        self::assertStringNotContainsString('immutable', file_get_contents($app . '.htaccess'));
         self::assertSame(['style.css'], array_map('basename', glob($assets . 'css/*')));
-        self::assertSame(['logo.png'], array_map('basename', glob($assets . 'images/*')));
+        self::assertFileEquals(self::PROJECT . '/public/images/logo.png', $app . 'images/logo.png');
+        foreach (['images/logo.png','favicon-32x32.png','favicon-512x512.png','apple-touch-icon.png'] as $path) {
+            self::assertFileEquals($app . $path, $assets . $path);
+        }
+        $client = $this->signedIn();
+        $manager = $client->request();
+        self::assertStringContainsString($assetDirectory . 'js/manager.js', $manager);
+        self::assertStringContainsString('no-store', $client->headers['cache-control']);
+        self::assertFileEquals($assets . 'css/style.css', self::PROJECT . '/public/assets/css/style.css');
+        $client->request('?route=uploads');
+        self::assertStringContainsString('no-store', $client->headers['cache-control']);
+        file_put_contents($this->workspace . '/sample.txt', 'private file');
+        $client->request('?route=download&id=sample.txt');
+        self::assertStringContainsString('no-store', $client->headers['cache-control']);
+        foreach (['favicon.ico','favicon-32x32.png','favicon-512x512.png','apple-touch-icon.png'] as $icon) {
+            self::assertFileEquals(self::PROJECT . '/public/' . $icon, $app . $icon);
+        }
         self::assertSame([
-            'ace-code.js','ace-php.js','ace-web.js','ace.js','activity.js','api.js','appearance.js','editor-preferences.js','ext-prompt.js','icons.js','image.js','loading.js','manager.js','not-found.js','office-worker.js','overlay-motion.js','panels.js','preferences.js','preload-helper.js','screen.js','settings.js','shared.js','sidebar-width.js','system.js',
-            'worker-css.js','worker-html.js','worker-javascript.js','worker-json.js','worker-php.js','worker-xml.js','worker-yaml.js',
+            'ace-code.js','ace-php.js','ace-web.js','ace.js','activity.js','api.js','appearance.js','editor-preferences.js','ext-prompt.js','icons.js','image.js','keybindings.js','loading.js','manager.js','not-found.js','office-worker.js','overlay-motion.js','panels.js','preferences.js','screen.js','settings.js','shared.js','sidebar-width.js','system.js','systemView.js',
+            'worker-css.js','worker-html.js','worker-javascript.js','worker-json.js','worker-php.js','worker-xml.js','worker-yaml.js','workspace-picker.js',
         ], array_map('basename', glob($assets . 'js/*')));
-        foreach (['css','images','js'] as $dir) {
+        foreach (['css','js'] as $dir) {
             foreach (glob(self::PROJECT . "/public/assets/$dir/*") as $source) {
                 self::assertFileEquals($source, $assets . $dir . '/' . basename($source));
             }
@@ -108,13 +130,14 @@ final class ReleaseTest extends SiteTest
     #[DataProvider('locations')]
     public function testOneTimeSetup(string $folder): void
     {
-        $this->unpack($folder);
+        $app = $this->unpack($folder);
+        file_put_contents($this->root . '/existing.txt', 'Existing site content');
         $first = $this->server(hosting:true, prefix:$folder);
         $second = $this->server(hosting:true, prefix:$folder);
         $login = '?route=login';
         $first->request(status:302);
         $page = $first->request($login);
-        self::assertStringContainsString('href="favicon.ico"', $page);
+        self::assertStringContainsString('href="/' . $folder . $this->assetDirectory($app) . 'favicon-32x32.png"', $page);
         self::assertSame(file_get_contents(self::PROJECT . '/public/favicon.ico'), $first->request('favicon.ico'));
         $path = glob($this->home . '/filemagician-*/state/setup-code.txt')[0];
         $state = dirname($path);
@@ -152,10 +175,32 @@ final class ReleaseTest extends SiteTest
         self::assertSame($saved, file_get_contents($account));
         self::assertStringNotContainsString('setupCode', $first->request($login));
         $first->login($this->password);
+        $items = array_column($first->files('get_node', ['id'=>'/']), 'id');
+        self::assertContains('existing.txt', $items);
+        $protected = $folder !== '' ? rtrim($folder, '/') : 'index.php';
+        self::assertNotContains($protected, $items);
+        $first->files('get_content', ['id'=>$protected], 403);
+        $first->files('delete_node', ['id'=>$protected], 403);
+        if ($folder === '') {
+            $first->files('delete_node', ['id'=>'assets'], 403);
+            self::assertFileExists($app . $this->assetDirectory($app) . 'css/style.css');
+        }
+        $existing = $first->files('get_content', ['id'=>'existing.txt']);
+        self::assertSame('Existing site content', base64_decode($existing['content']));
+        $first->files('save_content', [
+            'id'=>'existing.txt', 'content'=>base64_encode('Updated in place'),
+            'revision'=>$existing['info']['revision'],
+        ]);
+        self::assertSame('Updated in place', file_get_contents($this->root . '/existing.txt'));
         $first->files('create_node', ['id'=>'/', 'text'=>'sample.txt', 'type'=>'file']);
-        self::assertFileExists(dirname($state) . '/files/sample.txt');
+        self::assertFileExists($this->root . '/sample.txt');
+        mkdir($this->root . '/site-content');
+        $upload = new CURLStringFile('Uploaded to the site', 'uploaded.txt', 'text/plain');
+        $first->request('?route=uploads&directory=site-content', ['files[]'=>$upload]);
+        self::assertSame('Uploaded to the site', file_get_contents($this->root . '/site-content/uploaded.txt'));
+        self::assertDirectoryDoesNotExist(dirname($state) . '/files');
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($this->root)) as $entry) {
-            if (in_array($entry->getFilename(), ['account.json','setup-code.txt','sample.txt'], true)) {
+            if (in_array($entry->getFilename(), ['account.json','setup-code.txt'], true)) {
                 self::fail('Private data appeared in the document root');
             }
         }
@@ -163,6 +208,91 @@ final class ReleaseTest extends SiteTest
         $first->cookie = '';
         self::assertStringNotContainsString('setupCode', $first->request($login, status:503));
         self::assertFileDoesNotExist($path);
+    }
+
+    public function testAddonDomainDefaultsToItsOwnDocumentRoot(): void
+    {
+        $app = $this->unpack('addon/tools/manager/');
+        file_put_contents($this->root . '/main-site.txt', 'Main site');
+        $this->root .= '/addon';
+        file_put_contents($this->root . '/addon-site.txt', 'Addon site');
+        $base = $this->home . '/filemagician-' . substr(hash('sha256', realpath($app)), 0, 12);
+        $site = $this->server(['FILEMAGICIAN_ROOT'=>'', 'FILEMAGICIAN_STATE'=>''], prefix:'tools/manager/');
+        $site->login($this->password);
+        self::assertSame(['addon-site.txt', 'tools'], array_column($site->files('get_node', ['id'=>'/']), 'id'));
+        self::assertSame([], $site->files('get_node', ['id'=>'tools']));
+        $site->files('rename_node', ['id'=>'tools', 'text'=>'renamed'], 403);
+        $site->files('delete_node', ['id'=>'tools'], 403);
+        self::assertDirectoryExists($base . '/state');
+    }
+
+    public function testUpgradeKeepsThePreviousPrivateWorkspace(): void
+    {
+        $app = $this->unpack('manager/');
+        $base = $this->home . '/filemagician-' . substr(hash('sha256', realpath($app)), 0, 12);
+        mkdir($base . '/files', 0700, true);
+        file_put_contents($base . '/files/previous.txt', 'Private workspace');
+        $site = $this->server(['FILEMAGICIAN_ROOT'=>'', 'FILEMAGICIAN_STATE'=>''], prefix:'manager/');
+        $site->login($this->password);
+        self::assertSame(['previous.txt'], array_column($site->files('get_node', ['id'=>'/']), 'id'));
+        file_put_contents($this->root . '/live.txt', 'Live website');
+        file_put_contents($base . '/state/workspace.txt', $this->root);
+        self::assertSame(['live.txt'], array_column($site->files('get_node', ['id'=>'/']), 'id'));
+        self::assertFileExists($base . '/files/previous.txt');
+    }
+
+    public function testSetupCanChooseAnExistingSiteFolder(): void
+    {
+        $this->unpack('manager/');
+        mkdir($this->root . '/blog');
+        mkdir($this->root . '/blog/articles');
+        file_put_contents($this->root . '/blog/post.txt', 'Blog content');
+        symlink($this->workspace, $this->root . '/linked');
+        $site = $this->server(hosting:true, prefix:'manager/');
+        $page = $site->request('?route=login');
+        self::assertMatchesRegularExpression('/value="site"\s+selected/', $page);
+        $code = glob($this->home . '/filemagician-*/state/setup-code.txt')[0];
+        $browse = ['browseWorkspace'=>1, 'token'=>$this->token($page), 'code'=>file_get_contents($code)];
+        $site->request('?route=login', ['code'=>'wrong'] + $browse, 403);
+        self::assertSame(['folders'=>['blog']], json_decode($site->request('?route=login', $browse), true));
+        self::assertSame(['folders'=>['articles']], json_decode($site->request('?route=login',
+            ['workspaceFolder'=>'blog'] + $browse), true));
+        $site->request('?route=login', ['workspaceFolder'=>'linked'] + $browse, 400);
+        $site->request('?route=login', ['workspaceFolder'=>'manager'] + $browse, 400);
+        $form = ['create'=>1, 'email'=>self::EMAIL, 'password'=>$this->password, 'confirm'=>$this->password,
+            'token'=>$this->token($page), 'code'=>file_get_contents($code), 'workspaceMode'=>'folder'];
+        $site->request('?route=login', ['workspaceFolder'=>'manager'] + $form, 422);
+        $site->request('?route=login', ['workspaceFolder'=>'missing'] + $form, 422);
+        self::assertFileDoesNotExist(dirname($code) . '/workspace.json');
+        $site->request('?route=login', ['workspaceFolder'=>'blog'] + $form, 303);
+        $site->login($this->password);
+        self::assertSame(['articles', 'post.txt'], array_column($site->files('get_node', ['id'=>'/']), 'id'));
+    }
+
+    public function testSettingsSwitchLegacyPathAndRejectStaleWrites(): void
+    {
+        $this->unpack('manager/');
+        mkdir($this->home . '/state', 0700);
+        $legacy = $this->home . '/state/workspace.txt';
+        file_put_contents($legacy, $this->workspace);
+        file_put_contents($this->root . '/live.txt', 'Live website');
+        symlink($this->workspace, $this->root . '/linked');
+        $site = $this->server(['FILEMAGICIAN_ROOT'=>''], prefix:'manager/');
+        $other = $this->server(['FILEMAGICIAN_ROOT'=>''], prefix:'manager/');
+        $site->login($this->password);
+        $other->login($this->password);
+        $settings = '?route=settings';
+        $site->request($settings, ['workspaceMode'=>'folder', 'workspaceFolder'=>'..'], 400);
+        $site->request($settings, ['workspaceMode'=>'folder', 'workspaceFolder'=>'linked'], 400);
+        $other->files('create_node', ['id'=>'/', 'text'=>'live.txt', 'type'=>'file']);
+        self::assertSame(['location'=>'./'],
+            json_decode($site->request($settings, ['workspaceMode'=>'site']), true, flags:JSON_THROW_ON_ERROR));
+        self::assertSame($this->workspace, file_get_contents($legacy));
+        $other->request('?route=files&operation=delete_node', ['id'=>'live.txt'], 403);
+        self::assertSame('Live website', file_get_contents($this->root . '/live.txt'));
+        self::assertFileExists($this->workspace . '/live.txt');
+        $site->login($this->password);
+        self::assertContains('live.txt', array_column($site->files('get_node', ['id'=>'/']), 'id'));
     }
 
     private function token(string $page): string

@@ -1,4 +1,4 @@
-import { routeUrl } from '../Shared/routes.js';
+import { routeUrl } from '../Shared/js/routes.js';
 /** File-only mode stores relative paths and timestamps, never file contents. */
 const scope = document.body.dataset.shortcutScope;
 export const shortcutKey = scope ? 'fileMagician.shortcuts.v1:' + (document.body.dataset.routeBase || location.pathname) + ':' + scope : '';

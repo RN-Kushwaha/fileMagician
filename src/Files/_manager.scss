@@ -1,6 +1,16 @@
 /* Title bar, explorer and responsive workspace layout. */
 .topbar { padding: 3px 8px; gap: 2px; border-bottom: 1px solid var(--line); }
 .topbar > #refreshHandler { margin-left: auto; }
+.topbar > a#refreshHandler {
+    display: inline-grid;
+    place-items: center;
+    padding: 4px 6px;
+    min-height: 30px;
+    box-sizing: border-box;
+    border-radius: 8px;
+    color: inherit;
+    &:hover { background: var(--hover); }
+}
 .topbar button { min-height: 30px; padding: 4px 6px; }
 .search { display: block; position: relative; margin-bottom: 5px; }
 .search svg { position: absolute; inset: 0 auto 0 8px; margin-block: auto; width: 14px; height: 14px; color: var(--muted); pointer-events: none; }
@@ -51,14 +61,14 @@ mark { background: #ffe488; }
 #right_panel { flex: 1; min-width: 0; overflow: auto; container-type: inline-size; }
 #right_panel > section { padding: clamp(12px, 3.5cqw, 40px); height: 100%; box-sizing: border-box; }
 
-#metadata { display: flex; align-items: center; min-height: 22px; padding-inline: 10px; overflow: auto; white-space: nowrap; background: #242b40; color: white; font-size: 11px; line-height: 1.3; gap: 12px; }
+#metadata { display: flex; align-items: center; min-height: 20px; padding-inline: 10px; overflow: auto; white-space: nowrap; background: #242b40; color: white; font-size: 10px; line-height: 1.3; gap: 12px; }
 #line { margin-left: auto; }
 
 #toggleExplorer { display: inline-flex; }
 @media (max-width: 720px) {
     .topbar { flex-wrap: nowrap; gap: 2px; padding: 4px 6px; }
     .workspace { position: relative; }
-    .manager aside {
+    #workspaceFiles > aside {
         display: none;
         position: absolute;
         inset: 0 auto 0 0;
@@ -68,7 +78,7 @@ mark { background: #ffe488; }
         box-shadow: 10px 0 30px #17234a1a;
         z-index: 10;
     }
-    .manager aside.visible { display: block; }
+    #workspaceFiles > aside.visible { display: block; }
 }
 
 @media (max-width: 480px) {
@@ -123,14 +133,12 @@ mark { background: #ffe488; }
 }
 .sidebarTabs > a { display: inline-grid; place-items: center; }
 .sidebarTabs > :is(a,button) > span { display: none; }
-#sidebarMore { display: none; }
 .sidebarTabs .sidebarOverflow { min-width: 160px; }
 .sidebarTabs .sidebarOverflow :is(a,button) span { display: inline; }
-@media (max-width: 760px) { .sidebarTabs #sidebarMore { display: inline-flex; } }
 /* Mark the panel that is visible, even after focus moves out of the title bar. */
-body:not([data-tool-page]) .sidebarTabs [role=tab][aria-selected=true],
-.sidebarTabs > a[aria-current=page],
-.sidebarTabs > #sidebarMore:has(+ #sidebarOverflow [aria-current=page]) {
+.sidebarTabs > [role=tablist] > [role=tab][aria-selected=true],
+.sidebarTabs > :is(a[aria-current=page], #settingsHandler[aria-expanded=true]),
+.sidebarTabs > #sidebarMore:has(+ #sidebarOverflow :is([aria-current=page], #settingsHandler[aria-expanded=true])) {
     position: relative;
     background: transparent;
     color: var(--accent);
@@ -156,9 +164,9 @@ body:not([data-tool-page]) .sidebarTabs [role=tab][aria-selected=true],
 }
 #explorer #sourcePanel input, #explorer #sourcePanel select { max-width: 100%; }
 
-#sidebarResize { flex: 0 0 6px; }
-.workspaceSidebar[hidden] + #sidebarResize { display: none; }
-@media (max-width: 720px) { #sidebarResize { display: none; } }
+.sidebarGrip { flex: 0 0 6px; }
+.workspaceSidebar[hidden] + .sidebarGrip { display: none; }
+@media (max-width: 720px) { .sidebarGrip { display: none; } }
 .visuallyHidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #explorer #sourcePanel #sourceChanges { max-height: 38vh; }
 #explorer #sourcePanel #sourceChanges > div { gap: 5px; min-width: 0; }
@@ -191,11 +199,11 @@ body:not([data-tool-page]) .sidebarTabs [role=tab][aria-selected=true],
     .topbar:has(#folderNav) { flex-wrap: wrap; }
     .topbar :is(#folderToolbar, #previewToolbar) { order: 1; flex-basis: 100%; border-right: 0; }
 }
-#metadata { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; overflow: hidden; }
+#metadata { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; height: 20px; flex: none; overflow: visible; }
 .footerStatus { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
-.footerBrand { display: flex; align-items: center; justify-content: flex-end; gap: 5px; white-space: nowrap; font-size: 10px; }
-.footerBrand picture { display: flex; }
-.footerBrand img { display: block; width: auto; height: 12px; max-width: 70px; object-fit: contain; }
+.footerBrand { display: flex; align-items: center; justify-content: flex-end; gap: 5px; white-space: nowrap; font-size: 9px; }
+.footerBrand a { display: flex; align-items: center; height: 20px; }
+.footerBrand img { width: 119px; height: auto; display: block; }
 #metadata #details { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #metadata #line { margin-left: auto; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .footerLinks { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -205,18 +213,15 @@ body:not([data-tool-page]) .sidebarTabs [role=tab][aria-selected=true],
 @media (max-width: 600px) {
     #metadata { gap: 4px; padding-inline: 5px; }
     #metadata #details { flex: 1 1 35px; }
-    .footerBrand img { width: 13px; height: 13px; }
-    .footerLinks { gap: 6px; font-size: 10px; }
-    #metadata #line { font-size: 10px; min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .footerBrand img { width: 88px; }
+    .footerLinks { gap: 6px; font-size: 9px; }
+    #metadata #line { font-size: 9px; min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
     .footerStatus:has(#line:not(:empty)) #details { display: none; }
 }
 .tabMenuSetting { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px; font-size: 12px; }
 .tabMenuSetting select { min-height: 28px; max-width: 135px; padding-block: 2px; padding-inline: 5px var(--select-end-space, 5px); }
 #imageZoom { width: auto; padding: 0 5px; min-height: 28px; border: 0; background: transparent; font-size: 11px; }
 
-#workspacePage { display: block; flex: 1; width: 100%; min-height: 0; border: 0; }
-.manager[data-tool-page] :is(#folderToolbar, #folderNav, #previewToolbar) { display: none; }
-.manager[data-tool-page] #metadata :is(#details, #line) { display: none; }
 
 /* Compact source rows with accessible, contextual file actions. */
 #explorer #sourcePanel #sourceChanges { margin-inline: -2px; }

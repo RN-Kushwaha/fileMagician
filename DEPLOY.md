@@ -4,11 +4,11 @@ You need an HTTPS site, PHP 8.4.1 or newer in the 8.x series, and a hosting file
 
 ## First launch
 
-1. In your hosting panel, select the PHP version and enable HTTPS. Create an empty directory such as `public_html/files/`. A dedicated site or subdomain is preferable when the main site runs other applications.
+1. In your hosting panel, select the PHP version and enable HTTPS. Create an empty subfolder such as `public_html/filemagician/` within the site you want to manage.
 2. Upload **fileMagician.zip** there, extract it and remove the uploaded ZIP. Check that `index.php`, `.htaccess`, `favicon.ico`, `assets/`, `LICENSE.txt` and `THIRD-PARTY-LICENSES.txt` are together. Keep all subfolders under `assets/` intact. If your panel adds a containing folder, use its URL.
-3. Open the folder in your browser, for example `https://example.com/files/`. The sign-in page will show **Create your account** and the location of a private setup code.
-4. In the hosting file manager go up one level from `public_html`. Open the folder named on the page, then `state/setup-code.txt`. Copy the code into the form. Enter your email and a unique password twice, and select **Create account**.
-5. Sign in. Create and download a small text file to verify that storage works.
+3. Open the folder in your browser, for example `https://example.com/filemagician/`. The sign-in page will show **Create your account** and the location of a private setup code.
+4. In the hosting file manager go up one level from `public_html`. Open the folder named on the page, then `state/setup-code.txt`. Copy the code into the form. Keep **Site document root** or choose **Site subfolder**, click **Browse folders**, and select **Use this folder** once you reach the right directory. Enter your email and a unique password twice, then select **Create account**.
+5. Sign in. The Explorer lists your site's existing files. Create and download a small test file to verify that PHP can write to the site, then remove it.
 
 The code proves access to the hosting account. It expires after 30 minutes. Reload the sign-in page to generate a fresh code after expiry. Creating the account removes the code and disables setup. The app stores only the email and password hash in `state/account.json`. Share neither the code nor the private account file.
 
@@ -39,21 +39,25 @@ For an installation under `public_html`, the default layout looks like this. The
 
 ```text
 account home/
-├── public_html/files/            extracted application
-└── filemagician-<suffix>/        private data
-    ├── files/                    managed workspace
-    └── state/                    account, locks, login limits and recovery history
+├── public_html/                  managed website files
+│   └── filemagician/             extracted application
+└── filemagician-<suffix>/state/  private account, locks, login limits and recovery history
 ```
 
-By default the application manages its own private folder. To edit an existing website, create `workspace.txt` inside the private `state/` directory and put the absolute path of the site's directory on its first line, for example `/home/example/public_html`. The directory must exist and be accessible to PHP. Reload the app after saving the file. Alternatively set `FILEMAGICIAN_ROOT` in PHP's environment, which takes precedence. Keep `state/` outside the managed folder and all web roots, on the same filesystem as the managed directory. The app edits real files directly, so keep independent backups.
+Fresh installs manage the document root of the site that serves the app. An addon domain uses its own document root. The app folder is excluded from workspace operations. If you install directly at a document root, the release's entry point and bundled files are excluded. Uploads and saves update live files, and your site's normal web-server rules apply to them. Keep independent backups.
+
+Existing installs retain their current folder until you use **Settings → Workspace**. Select **Site document root** or use **Browse folders** to select an existing, PHP-writable subfolder, then choose **Save and switch**. The app saves the choice in private state and opens the selected workspace. Files and recovery history stay where they are. Reload other open fileMagician tabs before making changes.
+
+`workspace.txt` was the older hosting-panel configuration method. The app reads existing copies until a workspace is saved through Settings. An explicit `FILEMAGICIAN_ROOT` in the PHP environment takes precedence and makes the Settings control read-only. Use that environment option to manage a directory outside the site. Keep state outside the managed folder and all web roots, on the same filesystem as the managed directory.
 
 ## Host requirements and troubleshooting
 
 - PHP needs sessions, JSON and Fileinfo. Enable ZIP, Phar and zlib for archive support and GD for resized thumbnails. Use a private PHP account and local storage with working file locks, hard links and atomic rename.
 - If you see **HTTPS required**, ask the host to pass the trusted HTTPS flag to PHP. If you see **Sign-in is disabled**, check the PHP error log. PHP must be able to create and write a private directory above the web root. Ask the provider to permit this if its filesystem restrictions block access. Do not put the setup code under the web root.
-- The default base is the parent of the site's document root. For a site nested under `public_html`, `htdocs` or `httpdocs`, the app uses the parent of that outer website directory. If your provider only supports custom paths, it can set `FILEMAGICIAN_ROOT` and `FILEMAGICIAN_STATE` to separate private absolute paths on the same filesystem.
+- The private state base is in the parent of the site's document root. For a site nested under `public_html`, `htdocs` or `httpdocs`, state lives above that outer website directory. Use `FILEMAGICIAN_ROOT` and `FILEMAGICIAN_STATE` for custom absolute paths on the same filesystem.
 - Existing environment credentials still work. Supplying either `FILEMAGICIAN_EMAIL` or `FILEMAGICIAN_PASSWORD_HASH` disables browser setup. Both must be valid to sign in that way. Remove both settings if you want to use the private account file.
 - Use `index.php` as the directory index and open the folder URL. The included `.htaccess` enables clean paths such as `login` and `api/files/node` on Apache when `mod_rewrite` and per-directory overrides are enabled. Otherwise the application automatically uses query routes such as `?route=login`; no rewrite setup is required. Existing query links work in either mode. Hosts may hide dotfiles in their file manager, so check that `.htaccess` was extracted. The application rejects explicit script URLs. Disable directory listings and public error display. Use the complete ZIP. The generated `index.php` serves the application and the browser loads styles, scripts, images and editor workers from `assets/`.
+- Packaged styles, scripts, editor workers and branding use URLs under `assets/<build-id>/`. The `.htaccess` inside that versioned directory enables long-lived caching on Apache when `mod_headers` and per-directory `FileInfo` overrides are available. On other hosts, apply long-lived caching only to those versioned static files. Signed-in pages, file downloads, and API responses use `no-store`.
 - The application removes `X-Powered-By` from its responses. Ask the provider to disable `expose_php` and remove version banners on proxy responses and server error pages as well.
 - Five failed sign-ins in five minutes temporarily block the account. Sessions expire after 15 minutes of inactivity or eight hours total. Selecting **Remember me** enables a 24-hour persistent session, subject to the host’s PHP session retention. Use this option on a trusted device. Use the host's access controls and request limits for additional protection.
 - Check the host's PHP upload, POST, memory and execution limits. The default application budget is 1 GiB including recovery history and 10,000 entries. Monitor disk space. The host can change the byte budget through `FILEMAGICIAN_QUOTA_BYTES`.
@@ -85,7 +89,7 @@ For a previous release with a `public/` document root, keep the old installation
 
 ## Optional command-line recovery
 
-Installation and sign-in do not require shell access. The compiled entry point also provides recovery in CLI mode. Run these commands from the extracted application directory. A hosting administrator can run it with the same private paths. Set `FILEMAGICIAN_ROOT` to the private `files/` directory and `FILEMAGICIAN_STATE` to its sibling `state/` directory.
+Installation and sign-in do not require shell access. The compiled entry point also provides recovery in CLI mode. Run these commands from the extracted application directory. Set `FILEMAGICIAN_ROOT` to the same managed directory used in the browser and `FILEMAGICIAN_STATE` to the installation's private `state/` directory.
 
 ```sh
 php index.php

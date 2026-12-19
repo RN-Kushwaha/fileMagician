@@ -17,11 +17,12 @@ if (!defined('FM_PUBLIC')) {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= $setup ? 'Create account' : ($recover ? 'Reset password' : 'Sign in') ?> · fileMagician</title>
-    <link rel="icon" href="favicon.ico">
-    <link rel="stylesheet" href="assets/css/style.css">
+    <link rel="icon" type="image/png" sizes="32x32" href="<?= htmlspecialchars(publicAssetUrl('favicon-32x32.png')) ?>">
+    <link rel="apple-touch-icon" sizes="180x180" href="<?= htmlspecialchars(publicAssetUrl('apple-touch-icon.png')) ?>">
+    <link rel="stylesheet" href="<?= htmlspecialchars(publicAssetUrl('assets/css/style.css')) ?>">
 </head>
 <body class="login">
-    <?php require __DIR__ . '/../Shared/appearance.php'; ?>
+    <?php require __DIR__ . '/../Shared/php/appearance.php'; ?>
     <?php $title = $setup ? 'Create your account' : ($recover && $credentials ? 'Reset password' : 'Sign in'); ?>
     <main class="loginLayout">
         <div class="loginArt" aria-hidden="true">
@@ -37,7 +38,7 @@ if (!defined('FM_PUBLIC')) {
             <span class="loginArtBadge loginArtLock"><i data-auth-icon="shield"></i></span>
         </div>
         <section class="loginCard" aria-labelledby="loginTitle">
-            <div class="loginBrand"><i data-auth-icon="folder"></i> fileMagician</div>
+            <div class="loginBrand"><img src="<?= htmlspecialchars(publicAssetUrl('favicon-512x512.png')) ?>" width="32" height="32" alt=""><span>file<strong>Magician</strong></span></div>
             <h1 id="loginTitle"><?= $title ?></h1>
             <?php if ($setup || $recoveryPath): ?>
                 <p>Open this private file in your hosting file manager and copy <?= $recoveryPath ? 'the first line' : 'the code' ?>.</p>
@@ -68,6 +69,11 @@ if (!defined('FM_PUBLIC')) {
                     <div class="loginField"><i data-auth-icon="mail"></i>
                         <input type="email" name="email" id="inputEmail" autocomplete="username" required <?= $setup ? '' : 'autofocus' ?>>
                     </div>
+                <?php endif ?>
+                <?php if ($setup && FileMagician\Storage\State::canChooseWorkspace()): ?>
+                    <?php $workspaceMode = ($_POST['workspaceMode'] ?? '') === 'folder' ? 'folder' : 'site';
+                    $workspaceFolder = is_string($_POST['workspaceFolder'] ?? null) ? substr($_POST['workspaceFolder'], 0, 2048) : ''; ?>
+                    <?php require __DIR__ . '/../Settings/workspaceFields.php'; ?>
                 <?php endif ?>
                 <?php $new = $setup || $recoveryPath; ?>
                 <label for="inputPassword"><?= $recoveryPath ? 'New password' : 'Password' ?></label>

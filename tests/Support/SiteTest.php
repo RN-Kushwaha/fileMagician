@@ -48,6 +48,13 @@ abstract class SiteTest extends TestCase
         return $this->root . '/' . $folder;
     }
 
+    protected function assetDirectory(string $app): string
+    {
+        $entry = file_get_contents(rtrim($app, '/') . '/index.php');
+        return preg_match("/const FM_BUILD_ID='([a-f0-9]{12})';/", $entry, $match)
+            ? 'assets/' . $match[1] . '/' : 'assets/';
+    }
+
     protected function server(array $settings = [], bool $hosting = false, string $prefix = '', ?string $router = null): Client
     {
         if (getenv('FM_TEST_RELEASE') === '1' && $this->root === self::PROJECT . '/public') {

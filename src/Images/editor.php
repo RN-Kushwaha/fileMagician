@@ -16,17 +16,18 @@ if (!defined('FM_PUBLIC')) {
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="csrf-token" content="<?= $_SESSION['csrf'] ?>">
+    <meta name="csrf-token" content="<?= csrfToken() ?>">
     <title>Image editor · fileMagician</title>
-    <link rel="stylesheet" href="assets/css/style.css">
-    <link rel="icon" href="favicon.ico">
+    <link rel="stylesheet" href="<?= htmlspecialchars(publicAssetUrl('assets/css/style.css')) ?>">
+    <link rel="icon" type="image/png" sizes="32x32" href="<?= htmlspecialchars(publicAssetUrl('favicon-32x32.png')) ?>">
+    <link rel="apple-touch-icon" sizes="180x180" href="<?= htmlspecialchars(publicAssetUrl('apple-touch-icon.png')) ?>">
 </head>
 <body data-route-config="<?= htmlspecialchars(json_encode(routeConfig(), JSON_THROW_ON_ERROR), ENT_QUOTES) ?>" data-route-base="<?= htmlspecialchars(appBase()) ?>" data-clean-routes="<?= cleanRoutes() ? '1' : '0' ?>" class="studio" data-shortcut-scope="<?= browserShortcutScope() ?>">
     <header class="studioBar">
-        <a class="studioBrand" href="<?= htmlspecialchars(routeUrl('manager')) ?>" aria-label="Back to fileMagician" title="Back to file manager"><img src="assets/images/logo.png" alt=""></a>
+        <a class="studioBrand" href="<?= htmlspecialchars(routeUrl('manager')) ?>" aria-label="Back to fileMagician" title="Back to file manager"><img src="<?= htmlspecialchars(publicAssetUrl('favicon-512x512.png')) ?>" width="32" height="32" alt=""><span>file<strong>Magician</strong></span></a>
         <strong id="imageName">Image editor</strong>
         <span id="editStatus" role="status"></span>
-        <?php require __DIR__ . '/../Shared/appearance.php'; ?>
+        <?php require __DIR__ . '/../Shared/php/appearance.php'; ?>
         <button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button>
         <div class="zoomControls" aria-label="Canvas zoom">
             <button id="zoomOut" title="Zoom out" aria-label="Zoom out">−</button>
@@ -129,7 +130,7 @@ if (!defined('FM_PUBLIC')) {
             <div class="toolbar"><button id="exportDownload">Download</button><button class="primary" id="exportCopy">Save copy</button></div>
         </div>
     </section>
-    <?php require __DIR__ . '/../Shared/toast.php'; ?>
-    <script type="module" src="assets/js/image.js"></script>
+    <?php require __DIR__ . '/../Shared/php/toast.php'; ?>
+    <script type="module" src="<?= htmlspecialchars(publicAssetUrl('assets/js/image.js')) ?>"></script>
 </body>
 </html>

@@ -31,6 +31,12 @@ try {
         $lock = State::lock('setup.lock');
         if (Setup::available()) {
             $setup = Setup::prepare();
+            if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['browseWorkspace'])) {
+                respond(static function () {
+                    if (($error = Setup::verifyCode($_POST)) !== null) throw new RuntimeException($error, 403);
+                    return State::workspaceFolders($_POST['workspaceFolder'] ?? '');
+                });
+            }
             if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['create'])) {
                 $error = Setup::create($_POST);
                 if ($error === null) {
@@ -42,6 +48,9 @@ try {
             $credentials = fileMagicianCredentials();
         }
         fclose($lock);
+    }
+    if (isset($_POST['browseWorkspace'])) {
+        respond(static function () { throw new RuntimeException('Folder browsing during setup is unavailable.', 403); });
     }
     if ($credentials === null && $setup === null) {
         http_response_code(503);

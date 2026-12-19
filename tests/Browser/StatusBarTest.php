@@ -12,8 +12,16 @@ final class StatusBarTest extends SiteTest
     {
         $app = $this->unpack();
         file_put_contents($this->workspace . '/sample.txt', "first\nsecond\n");
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            touch($this->workspace . '/sample.txt', time());
+            clearstatcache(true, $this->workspace . '/sample.txt');
+            if (filectime($this->workspace . '/sample.txt') === filemtime($this->workspace . '/sample.txt')) break;
+        }
+        self::assertSame(filectime($this->workspace . '/sample.txt'), filemtime($this->workspace . '/sample.txt'));
+        file_put_contents($this->workspace . '/different.txt', 'different');
+        touch($this->workspace . '/different.txt', 946684800);
         file_put_contents($this->workspace . '/sample.pdf', '%PDF-1.4');
-        copy($app . 'assets/images/logo.png', $this->workspace . '/sample.png');
+        copy($app . 'images/logo.png', $this->workspace . '/sample.png');
         $site = $this->server();
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {
@@ -28,8 +36,11 @@ final class StatusBarTest extends SiteTest
             self::assertSame(1, $page->locator('#metadata .footerLinks a')->count());
             $page->locator('#fileLists [title="sample.txt"]')->click();
             Expect::locator($page->locator('#details'))->toContainText('sample.txt');
+            Expect::locator($page->locator('#details'))->toContainText('Created ');
+            self::assertStringNotContainsString('Modified ', $page->locator('#details')->textContent());
             $page->locator('#fileTree .entry-name[aria-label="sample.txt"]')->click();
             $page->waitForSelector('.editor.ace_editor:visible');
+            self::assertStringNotContainsString('Modified ', $page->locator('#details')->textContent());
             Expect::locator($page->locator('#line'))->toContainText('Ln 1, Col 1');
             Expect::locator($page->locator('#line'))->toContainText('Saved');
             $page->click('#tabMenuButton');
@@ -39,6 +50,10 @@ final class StatusBarTest extends SiteTest
             $page->click('#saveTab');
             Expect::locator($page->locator('#line'))->toContainText('Saved');
             self::assertSame("first\r\nsecond\r\n", file_get_contents($this->workspace . '/sample.txt'));
+            $page->locator('#fileTree .entry-name[aria-label="different.txt"]')->click();
+            $page->waitForSelector('.tab.active .open[title="different.txt"]');
+            Expect::locator($page->locator('#details'))->toContainText('Created ');
+            Expect::locator($page->locator('#details'))->toContainText('Modified ');
             $page->locator('#fileTree .entry-name[aria-label="sample.png"]')->click();
             $page->waitForSelector('#imageEditor:not([hidden]) img');
             Expect::locator($page->locator('#details'))->toContainText('×');

@@ -1,15 +1,15 @@
 import { createElement, RotateCcw, Trash2 } from 'lucide';
-import { ensureReviewPath, routeUrl } from '../Shared/routes.js';
+import { ensureReviewPath, routeUrl, withSettingsState } from '../Shared/js/routes.js';
 import { reviewFromUrl, reviewUrl, sameReview } from './review-url.js';
-import { preference } from '../Shared/preferences.js';
-import { byId, fileEvents, mutate, notify, request } from '../Shared/api.js';
+import { preference } from '../Shared/js/preferences.js';
+import { byId, fileEvents, mutate, notify, request } from '../Shared/js/api.js';
 import { switchSidebar } from '../Files/sidebar.js';
-import { decide } from '../Shared/panels.js';
+import { decide } from '../Shared/js/panels.js';
 import { comparisonView } from './comparison.js';
 import { openSourceDiff } from '../Editor/editor.js';
 import { fileIcon } from '../Files/file-icon.js';
-import { showSkeleton } from '../Shared/loading.js';
-import { dateTimeLabel } from '../Shared/datetime.js';
+import { showSkeleton } from '../Shared/js/loading.js';
+import { dateTimeLabel } from '../Shared/js/datetime.js';
 
 const endpoint = routeUrl('source');
 function element(tag, text) {
@@ -37,12 +37,12 @@ export function startSourceControl(refreshWorkspace, openFile) {
         const selected = event.detail.review;
         if (!selected) {
             if (reviewFromUrl() && !document.querySelector('#filesTab .tab.active')) {
-                window.history.replaceState({...window.history.state, review:null}, '', routeUrl('manager'));
+                window.history.replaceState({...window.history.state, review:null}, '', withSettingsState(routeUrl('manager')));
             }
             return;
         }
         if (!sameReview(reviewFromUrl(), selected)) {
-            window.history[restoringReview ? 'replaceState' : 'pushState']({...window.history.state, review:selected}, '', reviewUrl(selected));
+            window.history[restoringReview ? 'replaceState' : 'pushState']({...window.history.state, review:selected}, '', withSettingsState(reviewUrl(selected)));
         }
     });
     fileEvents.addEventListener('workspaceviewchange', () => {
@@ -110,7 +110,7 @@ export function startSourceControl(refreshWorkspace, openFile) {
                     onPosition:line => {
                         reviewState.line = line;
                         if (sameReview(reviewFromUrl(), reviewState) && !pane.hidden) {
-                            window.history.replaceState({...window.history.state, review:reviewState}, '', reviewUrl(reviewState));
+                            window.history.replaceState({...window.history.state, review:reviewState}, '', withSettingsState(reviewUrl(reviewState)));
                         }
                     }});
             }

@@ -22,6 +22,8 @@ final class FolderSortFilterTest extends SiteTest
             touch($this->workspace . '/' . $name, $time);
         }
         file_put_contents($this->workspace . '/.env', 'hidden');
+        mkdir($this->workspace . '/.hidden');
+        file_put_contents($this->workspace . '/.hidden/nested.txt', 'nested');
         $site = $clean ? $this->server(['FM_TEST_ROOT'=>$app, 'FM_TEST_PREFIX'=>'/manager'], prefix:'manager/',
             router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php')) : $this->server(prefix:'manager/');
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
@@ -33,6 +35,9 @@ final class FolderSortFilterTest extends SiteTest
             $page->locator('#inputPassword')->fill($this->password);
             $page->click('[name=signin]');
             $page->waitForSelector('#fileLists .itemName[title="a2.php"]');
+            $page->waitForSelector('#fileTree [data-path="a2.php"]');
+            $hiddenTreeItems = $page->locator('#fileTree [data-path^="."]');
+            self::assertSame(0, $hiddenTreeItems->count());
             $names = fn() => $page->evaluate('Array.from(document.querySelectorAll("#fileLists .folderItem .itemName"), item => item.title)');
             $fileNames = fn() => array_values(array_filter($names(), fn($name) => isset($files[$name])));
             self::assertSame(['alphaDir','scratch','zetaDir','a2.php','a10.php','b.txt','README'], $names());
@@ -89,8 +94,14 @@ JS));
             sort($withoutExtension);
             self::assertSame(['.env','README'], $withoutExtension);
             self::assertSame('File', $page->locator('#fileLists .folderItem[data-id=".env"] .itemDetail-type')->textContent());
+            self::assertSame(2, $hiddenTreeItems->count());
+            $page->click('#sortFilterButton');
+            $page->click('#fileTree [aria-label="Toggle .hidden"]');
+            $page->waitForSelector('#fileTree [data-path=".hidden/nested.txt"]');
+            $page->click('#sortFilterButton');
             $page->click('#folderHidden');
             self::assertSame(['README'], $names());
+            self::assertSame(0, $hiddenTreeItems->count());
             $page->locator('#folderTypeFilter')->selectOption('files');
             self::assertSame(4, count($names()));
             $page->locator('#folderTypeFilter')->selectOption('folders');

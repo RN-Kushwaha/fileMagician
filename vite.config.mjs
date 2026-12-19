@@ -25,20 +25,21 @@ export default defineConfig({
         cssMinify: true,
         rolldownOptions: {
             input: {
-                appearance: 'src/Shared/appearance.js',
+                appearance: 'src/Shared/js/appearance.js',
                 manager: 'src/Files/main.js',
-                system: 'src/Shared/system.js',
+                system: 'src/Shared/js/system.js',
                 image: 'src/Images/editor.js',
-                'not-found': 'src/Shared/not-found.js',
+                'not-found': 'src/Shared/js/not-found.js',
                 'office-worker': 'src/Documents/office-worker.js',
-                style: 'src/Shared/style.scss',
+                style: 'src/Shared/css/style.scss',
             },
             output: {
                 entryFileNames: 'js/[name].js',
                 chunkFileNames: 'js/[name].js',
                 codeSplitting: { groups: [
                     { name: 'icons', test: /[/\\]node_modules[/\\]lucide[/\\]/ },
-                    { name: 'preferences', test: /[/\\]Shared[/\\]preferences\.js$/ },
+                    { name: 'preferences', test: /[/\\]Shared[/\\]js[/\\]preferences\.js$/ },
+                    { name: 'workspace-picker', test: /[/\\]Settings[/\\]workspace-picker\.js$/ },
                 ] },
                 assetFileNames: 'css/[name][extname]',
             },
@@ -61,12 +62,9 @@ export default defineConfig({
             for (const file of ['ext-prompt.js', ...workers.map(name => `worker-${name}.js`)]) {
                 emit('js/' + file, await readFile(aceRoot + '/' + file));
             }
-            const sidebarWidth = 'src/Shared/sidebarWidth.js';
+            const sidebarWidth = 'src/Shared/js/sidebarWidth.js';
             this.addWatchFile(sidebarWidth);
             emit('js/sidebar-width.js', await readFile(sidebarWidth));
-            const logo = 'src/Shared/images/logo.png';
-            this.addWatchFile(logo);
-            emit('images/logo.png', await readFile(logo));
         },
     }],
 });

@@ -8,6 +8,39 @@ use Tests\SiteTest;
 
 final class FolderViewsTest extends SiteTest
 {
+    public function testJavascriptModuleAndFileBreadcrumbs(): void
+    {
+        file_put_contents($this->workspace . '/scratch/module.mjs', 'export const value = 1;');
+        file_put_contents($this->workspace . '/scratch/note.txt', 'note');
+        $site = $this->server();
+        $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
+        try {
+            $browser = $driver->chromium()->launch();
+            $page = $browser->newPage();
+            $page->goto($site->url);
+            $page->locator('#inputEmail')->fill(self::EMAIL);
+            $page->locator('#inputPassword')->fill($this->password);
+            $page->click('[name=signin]');
+            $page->goto($site->url . '?open=scratch%2Fmodule.mjs');
+            $page->waitForSelector('.editor.ace_editor:visible');
+            self::assertSame('ace/mode/javascript', $page->evaluate('ace.edit(document.querySelector(".editor:not([hidden])")).session.getMode().$id'));
+            self::assertTrue($page->locator('#folderName [data-directory="scratch"]')->isVisible());
+            self::assertFalse($page->locator('#folderTools')->isVisible());
+            $page->evaluate('ace.edit(document.querySelector(".editor:not([hidden])")).setValue("export const value = 2;")');
+            $page->click('#saveTab');
+            $page->waitForSelector('.tab.active:not(.unsaved)');
+            self::assertSame('export const value = 2;', file_get_contents($this->workspace . '/scratch/module.mjs'));
+            $page->click('#folderName [data-directory="scratch"]');
+            $page->waitForSelector('#fileLists .itemName[title="module.mjs"]');
+            self::assertSame('code', $page->locator('#fileLists .itemName[title="module.mjs"] .fileIcon')->getAttribute('data-kind'));
+            $page->locator('#fileLists .itemName[title="note.txt"]')->dblclick();
+            $page->waitForSelector('.tab.active .open[title="scratch/note.txt"]');
+            self::assertTrue($page->locator('#folderName [data-directory="scratch"]')->isVisible());
+            self::assertSame([], $page->pageErrors());
+            $browser->close();
+        } finally { $driver->close(); }
+    }
+
     public static function linkModes(): iterable
     {
         yield 'shared-hosting fallback' => [false];
@@ -25,7 +58,7 @@ final class FolderViewsTest extends SiteTest
         $link = fn(string $path): string => $path === '/' ? $site->url : $site->url . ($clean
             ? 'files/' . implode('/', array_map('rawurlencode', explode('/', $path))) : '?open=' . rawurlencode($path));
         mkdir($this->workspace . '/scratch/notes + drafts');
-        copy($app . 'assets/images/logo.png', $this->workspace . '/scratch/picture.png');
+        copy($app . 'images/logo.png', $this->workspace . '/scratch/picture.png');
         file_put_contents($this->workspace . '/scratch/note.txt', 'original');
         file_put_contents($this->workspace . '/scratch/space + 日本語.txt', 'encoded link');
         file_put_contents($this->workspace . '/scratch/clip + draft.mp4', 'Preview menu fixture');

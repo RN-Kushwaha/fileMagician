@@ -108,7 +108,7 @@ $summary = [
         <tr><th scope="row"><?= $escape($name) ?></th><td><?= $local === '' ? '<em>Empty</em>' : $escape($local) ?></td><td><?= $global === '' ? '<em>Empty</em>' : $escape($global) ?></td><td><?= $escape(implode(', ', $scopes) ?: 'Unavailable') ?></td><td>
         <?php if ($access & (INI_USER | INI_PERDIR)): ?>
             <form method="post" action="<?= htmlspecialchars(routeUrl('server', $query !== '' ? ['q'=>$query] : [])) ?>" class="serverSetting">
-                <input type="hidden" name="csrf" value="<?= $escape($_SESSION['csrf']) ?>">
+                <input type="hidden" name="csrf" value="<?= $escape(csrfToken()) ?>">
                 <input type="hidden" name="directive" value="<?= $escape($name) ?>">
                 <input name="value" aria-label="<?= $escape('Value for ' . $name) ?>" value="<?= $escape($saved[$name] ?? $local) ?>" maxlength="512" <?= $warning ? 'disabled' : '' ?>>
                 <button name="action" value="save" <?= $warning ? 'disabled' : '' ?>>Save</button>

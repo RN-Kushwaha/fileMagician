@@ -1,5 +1,5 @@
 /** Provide hover access without taking focus from the current workspace control. */
-import { byId } from '../Shared/api.js';
+import { byId } from '../Shared/js/api.js';
 
 const button = byId('profileButton');
 const menu = byId('profileMenu');

@@ -111,7 +111,7 @@ JS);
         $app = $this->unpack();
         mkdir($this->workspace . '/source');
         mkdir($this->workspace . '/destination');
-        copy($app . 'assets/images/logo.png', $this->workspace . '/source/logo.png');
+        copy($app . 'images/logo.png', $this->workspace . '/source/logo.png');
         file_put_contents($this->workspace . '/root.txt', 'root');
         file_put_contents($this->workspace . '/synthetic.txt', 'synthetic');
         file_put_contents($this->workspace . '/source/inside.txt', 'inside');

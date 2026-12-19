@@ -1,13 +1,14 @@
-import { routeUrl } from '../Shared/routes.js';
+import { routeUrl } from '../Shared/js/routes.js';
 /**
  * Keep a Fabric scene in original image coordinates. Crops move the artboard
  * without cutting away layer data. Only raster exports flatten the scene.
  */
-import { preference } from '../Shared/preferences.js';
+import { preference } from '../Shared/js/preferences.js';
+import { matchesShortcut, shortcutAction } from '../Shared/js/keybindings.js';
 import { Canvas, FabricImage, Rect, Point, IText, util } from 'fabric';
-import { byId, fail, notify, request } from '../Shared/api.js';
-import { downloadCopy, saveCopy } from '../Shared/shared.js';
-import { decide } from '../Shared/panels.js';
+import { byId, fail, notify, request } from '../Shared/js/api.js';
+import { downloadCopy, saveCopy } from '../Shared/js/shared.js';
+import { decide } from '../Shared/js/panels.js';
 import { enableOptimization } from './optimize.js';
 import { raster, readSvg, restoreProject, serialize, applyEffects, lock } from './project.js';
 import { enableTools } from './tools.js';
@@ -216,14 +217,34 @@ byId('filter').onchange = event => {
 };
 
 document.addEventListener('keydown', event => {
-    if (busy || event.target.closest('input,select,textarea') || canvas.getActiveObject()?.isEditing) return;
-    if (event.key === 'Escape') selectMode();
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-        event.preventDefault();
-        byId(event.shiftKey ? 'redo' : 'undo').click();
+    if (busy || event.defaultPrevented || event.target.closest('.drawer, [role="dialog"], :popover-open')) return;
+    const editing = canvas.getActiveObject();
+    if (editing?.isEditing) {
+        if (!(event.ctrlKey || event.metaKey || event.altKey) || !matchesShortcut(event, 'imageSave')) return;
+        event.preventDefault(); event.stopPropagation();
+        editing.exitEditing();
+        byId('saveImage').click();
+        return;
     }
-    if (event.key === 'Delete' || event.key === 'Backspace') byId('removeLayer').click();
-});
+    const typing = !!event.target.closest('input,select,textarea,[contenteditable]:not([contenteditable="false"])');
+    if (!typing && event.key === 'Escape') selectMode();
+    const actions = {
+        imageUndo:'undo', imageRedo:'redo', imageDelete:'removeLayer', imageSave:'saveImage',
+        imageDownload:'download', imageSelect:'selectTool', imageCrop:'crop', imageDraw:'draw',
+        imageRotate:'rotate', imageFlipHorizontal:'flip', imageFlipVertical:'flipVertical',
+        imageZoomIn:'zoomIn', imageZoomOut:'zoomOut', imageZoomFit:'zoomFit',
+        imageDuplicate:'duplicate', imageRaise:'raise', imageLower:'lower', imageTools:'toggleTools',
+        imageText:'addText', imageWatermark:'watermark', imageOptimize:'optimize', imageSaveProject:'saveProject',
+        imageRectangle:'[data-shape="Rectangle"]', imageEllipse:'[data-shape="Ellipse"]',
+        imageTriangle:'[data-shape="Triangle"]', imageLine:'[data-shape="Line"]', imageArrow:'[data-shape="Arrow"]',
+    };
+    const eligible = Object.keys(actions).filter(key => !typing || (key === 'imageSave' && (event.ctrlKey || event.metaKey || event.altKey)));
+    const id = shortcutAction(event, eligible);
+    if (!id) return;
+    event.preventDefault(); event.stopPropagation();
+    const target = actions[id].startsWith('[') ? document.querySelector(actions[id]) : byId(actions[id]);
+    target?.click();
+}, true);
 
 function projectBlob() {
     return new Blob([JSON.stringify(project())],{type:'application/json'});

@@ -50,6 +50,7 @@
 #folderToolbar:not(:has(#folderMore .folderControls, #folderItemActions button:enabled)) #folderMoreButton {
     display: none;
 }
+#folderToolbar:not([data-folder-active]) > :not(#folderName) { display: none; }
 #folderItemActions button:disabled { display: none; }
 #folderName {
     flex: 1;
@@ -197,6 +198,8 @@
     display: flex;
     align-items: center;
     gap: 1px;
+    color: var(--muted);
+    font-weight: 400;
     overflow-x: auto;
     scrollbar-width: none;
     white-space: nowrap;
@@ -206,11 +209,12 @@
         min-width: 0;
         flex: none;
         padding: 0 3px;
-        color: var(--ink);
+        color: var(--accent);
         font: inherit;
         max-width: 140px;
         overflow: hidden;
         text-overflow: ellipsis;
+        &:hover { text-decoration: underline; }
     }
     .rootCrumb { gap: 4px; }
 }

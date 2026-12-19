@@ -15,7 +15,7 @@ const types = [
     ['database', Database, /\.(db|sqlite3?|sql)$/i],
     ['text', FileText, /\.(docx?|log|md|markdown|odt|pdf|rtf|txt)$/i],
     ['config', FileCog, /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.htaccess|\.gitignore|Dockerfile|Makefile)$|\.(cfg|ini|toml|xml|ya?ml)$/i],
-    ['code', FileCode2, /\.(asp|c|cpp|css|go|h|html?|java|[jt]sx?|less|php|pl|py|rb|rs|sass|scss|sh|twig)$/i],
+    ['code', FileCode2, /\.(asp|c|cpp|css|go|h|html?|java|[jt]sx?|mjs|less|php|pl|py|rb|rs|sass|scss|sh|twig)$/i],
 ];
 
 export function fileIcon(path) {

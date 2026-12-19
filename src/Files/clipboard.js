@@ -1,7 +1,7 @@
 /** Offer the same workspace path choices and link copying in every file menu. */
 import { HardDrive, Route, createElement } from 'lucide';
-import { copyText } from '../Shared/clipboard.js';
-import { routeUrl } from '../Shared/routes.js';
+import { copyText } from '../Shared/js/clipboard.js';
+import { routeUrl } from '../Shared/js/routes.js';
 
 const { workspaceRoot, pathSeparator } = document.body.dataset;
 

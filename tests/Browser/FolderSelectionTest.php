@@ -85,7 +85,7 @@ final class FolderSelectionTest extends SiteTest
             self::assertLessThan($after, $resized);
             $page->locator('.ancestorColumn [title="a.txt"]')->click(['button'=>'right']);
             $page->waitForSelector('#folderContext:popover-open [aria-label="Rename"]');
-            self::assertSame('Workspace', $page->locator('#folderName')->textContent());
+            self::assertSame('/', $page->locator('#folderName')->textContent());
             $page->goto($site->url);
             $item('scratch')->click();
             $page->waitForSelector('.ancestorColumn .columnGrip');

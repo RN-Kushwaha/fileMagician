@@ -1,12 +1,12 @@
-import { routeUrl } from '../Shared/routes.js';
-import { byId, fail, notify, request } from '../Shared/api.js';
-import { decide } from '../Shared/panels.js';
-import { showSkeleton } from '../Shared/loading.js';
+import { routeUrl } from '../Shared/js/routes.js';
+import { byId, fail, notify, request } from '../Shared/js/api.js';
+import { decide } from '../Shared/js/panels.js';
+import { showSkeleton } from '../Shared/js/loading.js';
 
 import { shortcutKey, browseShortcuts, changeShortcut } from './shortcuts.js';
-import { createElement, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Columns3, X, GitCompareArrows, ArchiveRestore, Trash2, FolderOpen, Bookmark, BookmarkCheck, LogOut, Inbox, SearchX, HardDrive, Clock, UserRound } from 'lucide';
+import { createElement, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Columns3, X, GitCompareArrows, ArchiveRestore, Trash2, FolderOpen, Bookmark, BookmarkCheck, LogOut, CircleCheck, SearchX, HardDrive, Clock, UserRound } from 'lucide';
 import { fileIcon } from '../Files/file-icon.js';
-import { dateTimeLabel } from '../Shared/datetime.js';
+import { dateTimeLabel } from '../Shared/js/datetime.js';
 
 const endpoint = routeUrl('activity');
 const element = (tag, text = '') => {
@@ -48,14 +48,12 @@ async function openPath(select, path) {
     await select({id:path, text, type:data.type === 'folder' ? 'default' : 'file', parent:parts.join('/') || '/'});
 }
 
-export function startActivity(select) {
+export function startActivity(select, signal) {
     const panel = byId('activity');
     const notice = byId('shortcutNotice');
     const savedNotice = notice?.textContent;
     const results = byId('activityResults');
     const filters = byId('activityFilters');
-    const dates = byId('activityDates');
-    const dateToggle = byId('activityDateToggle');
     const pager = byId('activityPager');
     const section = panel.dataset.activityView;
     let page = 0, generation = 0;
@@ -100,7 +98,7 @@ export function startActivity(select) {
     } catch { /* Use the default column widths. */ }
 
     const resetWidths = button('Reset column widths');
-    dates.before(resetWidths);
+    filters.append(resetWidths);
 
     function renderTable(rows, focusKey) {
         const scroll = element('div');
@@ -402,6 +400,7 @@ export function startActivity(select) {
     }
 
     async function load(next = page, focusKey = null) {
+        if (signal?.aborted) return;
         const version = ++generation;
         resetWidths.disabled = true;
         resetWidths.onclick = null;
@@ -420,8 +419,8 @@ export function startActivity(select) {
         pager.replaceChildren();
         const finish = showSkeleton(results, 'Loading activity');
         try {
-            const data = local ? browseShortcuts(section, query, page) : await request(routeUrl('activity', query));
-            if (version !== generation) return;
+            const data = local ? browseShortcuts(section, query, page) : await request(routeUrl('activity', query), undefined, {signal});
+            if (signal?.aborted || version !== generation) return;
             results.replaceChildren();
             if (local) notice.textContent = data.temporary
                 ? 'Browser storage is blocked or full. Changes to these lists will be lost when you reload or close this tab.'
@@ -433,11 +432,12 @@ export function startActivity(select) {
                 const filtered = ['q','from','until'].some(key => query.get(key));
                 const empty = element('div');
                 empty.className = 'activityEmpty';
-                const icon = section === 'bookmarks' ? Bookmark : Inbox;
-                const message = section === 'bookmarks' ? 'No bookmarks yet' :
-                    section === 'recent' ? 'No recent files yet' : 'No matching records';
+                const messages = {activity:'No activity recorded yet', errors:'No errors recorded', security:'No sign-ins recorded yet',
+                    sessions:'No sessions found', history:'No history yet', versions:'No saved versions', trash:'Trash is empty',
+                    bookmarks:'No bookmarks yet', recent:'No recent files yet'};
+                const icon = section === 'bookmarks' ? Bookmark : CircleCheck;
                 empty.append(createElement(filtered ? SearchX : icon, {'aria-hidden':'true'}),
-                    element('p', filtered ? 'No matching records' : message));
+                    element('p', filtered ? 'No matching records' : (messages[section] || 'No records yet')));
                 if (filtered) empty.append(element('small', 'Try a different search or clear the filters.'));
                 else if (section === 'bookmarks') empty.append(element('small', 'Bookmark a file or folder from its Explorer menu.'));
                 results.append(empty);
@@ -455,23 +455,18 @@ export function startActivity(select) {
             }, 'danger'));
             panel.scrollTop = 0;
         } catch (error) {
-            if (version === generation) results.replaceChildren(element('p',error.message));
+            if (!signal?.aborted && version === generation) results.replaceChildren(element('p',error.message));
         } finally {
             finish();
         }
     }
     if (shortcutKey) window.addEventListener('storage', event => {
         if (notice && !notice.hidden && (event.key === shortcutKey || event.key === null)) load();
-    });
+    }, {signal});
     filters.onsubmit = event => { event.preventDefault(); load(0); };
-    function showDates(open) {
-        dates.hidden = !open;
-        dateToggle.setAttribute('aria-expanded', String(open));
-    }
-    dateToggle.onclick = () => showDates(dates.hidden);
     filters.onreset = () => {
-        showDates(false);
-        queueMicrotask(() => load(0));
+        // The form's native reset happens after the reset event is dispatched.
+        setTimeout(() => load(0), 0);
     };
     load();
     return load;

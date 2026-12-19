@@ -20,6 +20,7 @@ final class TitlebarLayoutTest extends SiteTest
         try {
             $browser = $driver->chromium()->launch();
             $page = $browser->newPage();
+            $page->emulateMedia(['reducedMotion'=>'reduce']);
             $page->setViewportSize(1280, 800)->goto($site->url);
             $page->locator('#inputEmail')->fill(self::EMAIL);
             $page->locator('#inputPassword')->fill($this->password);
@@ -37,7 +38,7 @@ JS));
  return bar.right - brand.right <= 12 && brand.right <= bar.right && !!document.querySelector('.footerBrand img').naturalWidth;
 }
 JS));
-            self::assertSame('Copyright ©', trim($page->locator('.footerBrand')->textContent()));
+            self::assertSame('Copyright ©', trim($page->locator('.footerBrand > span')->textContent()));
             self::assertSame('https://github.com/RN-Kushwaha/fileMagician', $page->locator('.footerBrand a')->getAttribute('href'));
             $page->click('#toggleExplorer');
             Expect::locator($page->locator('#explorer'))->toBeHidden();

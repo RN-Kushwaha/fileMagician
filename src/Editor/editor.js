@@ -1,29 +1,55 @@
-import { routeUrl } from '../Shared/routes.js';
+import { assetUrl, routeUrl } from '../Shared/js/routes.js';
 /**
  * Manage Ace tabs, preferences and save shortcuts. Each open tab tracks its path,
  * revision and unsaved edits across explorer moves and renames.
  */
 import { createElement, X, Eye, CodeXml, Table2 } from 'lucide';
-import { decide } from '../Shared/panels.js';
+import { decide } from '../Shared/js/panels.js';
 import { showDiff } from '../SourceControl/split.js';
 import { askName, hasNode, refreshTree } from '../Files/tree';
 import { copyLinks, copyPathActions } from '../Files/clipboard.js';
-import { byId, fail, fileEvents, metadata, notify, request, show } from '../Shared/api.js';
+import { byId, fail, fileEvents, metadata, notify, request, show } from '../Shared/js/api.js';
 import { languages, snippets } from './languages.js';
 import { preview } from '../Documents/preview.js';
-import { preference } from '../Shared/preferences.js';
+import { preference } from '../Shared/js/preferences.js';
 import { editorPreferences } from './editor-preferences.js';
-import { dismissContextMenu } from '../Shared/overlay-motion.js';
+import { binding, shortcutAction, shortcutLabel } from '../Shared/js/keybindings.js';
+import { dismissContextMenu } from '../Shared/js/overlay-motion.js';
 
-// Resolve packs relative to the installed editor, including on subfolder installs.
 const modes = new Map();
-for (const [group, entries] of Object.entries(languages)) {
-    const url = ace.config.get('basePath') + '/ace-' + group + '.js';
-    for (const [mode, extensions] of Object.entries(entries)) {
-        ace.config.setModuleUrl('ace/mode/' + mode, url);
-        if (snippets.includes(mode)) ace.config.setModuleUrl('ace/snippets/' + mode, url);
-        for (const extension of extensions) modes.set(extension, 'ace/mode/' + mode);
-    }
+let ace;
+let aceLoading;
+
+export function loadAce() {
+    if (aceLoading) return aceLoading;
+    const script = document.createElement('script');
+    script.src = assetUrl('js/ace.js');
+    aceLoading = new Promise((resolve, reject) => {
+        script.onload = resolve;
+        script.onerror = () => reject(new Error('Could not load the code editor. Try opening the file again.'));
+        document.head.append(script);
+    }).then(() => {
+        const runtime = window.ace;
+        if (!runtime) throw new Error('Could not start the code editor.');
+        // Use the same versioned directory for language packs and validation workers.
+        const basePath = new URL('.', script.src).href.replace(/\/$/, '');
+        runtime.config.set('basePath', basePath);
+        runtime.config.set('workerPath', basePath);
+        for (const [group, entries] of Object.entries(languages)) {
+            const url = basePath + '/ace-' + group + '.js';
+            for (const [mode, extensions] of Object.entries(entries)) {
+                runtime.config.setModuleUrl('ace/mode/' + mode, url);
+                if (snippets.includes(mode)) runtime.config.setModuleUrl('ace/snippets/' + mode, url);
+                for (const extension of extensions) modes.set(extension, 'ace/mode/' + mode);
+            }
+        }
+        ace = runtime;
+    }).catch(error => {
+        script.remove();
+        aceLoading = undefined;
+        throw error;
+    });
+    return aceLoading;
 }
 
 const tabs = new Map();
@@ -85,12 +111,56 @@ byId('editorLineEndings').onchange = event => {
 byId('saveTab').onclick = () => { if (active) save(active); };
 byId('findTab').onclick = () => active?.editor.execCommand('find');
 byId('replaceTab').onclick = () => active?.editor.execCommand('replace');
-panel.onkeydown = event => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-        event.preventDefault();
-        save(active);
+function shortcutTitles() {
+    for (const [id, label, action] of [['saveTab','Save file','save'], ['findTab','Find','find'], ['replaceTab','Find and replace','editorReplace']]) {
+        const keys = binding(action);
+        byId(id).title = label + (keys ? ' (' + shortcutLabel(keys) + ')' : '');
     }
-};
+}
+shortcutTitles();
+window.addEventListener('storage', event => { if (event.key === 'fileMagician.keybindings' || event.key === null) shortcutTitles(); });
+document.addEventListener('keydown', event => {
+    if (!active || byId('tabs').hidden || !event.target.closest('.editor, #livePreview, .tabbar, .sourceDiffView')) return;
+    const navigate = step => {
+        const ordered = [...byId('filesTab').children].map(item => item._tab);
+        const index = ordered.indexOf(active);
+        if (index >= 0 && ordered.length > 1) activate(ordered[(index + step + ordered.length) % ordered.length]);
+    };
+    const actions = {
+        save:() => save(active),
+        find:() => active.editor.execCommand('find'),
+        editorReplace:() => active.editor.execCommand('replace'),
+        editorFindNext:() => active.editor.execCommand('findnext'),
+        editorFindPrevious:() => active.editor.execCommand('findprevious'),
+        editorGoToLine:() => active.editor.execCommand('gotoline'),
+        editorComment:() => active.editor.execCommand('togglecomment'),
+        editorUndo:() => active.editor.execCommand('undo'),
+        editorRedo:() => active.editor.execCommand('redo'),
+        editorSaveAll:async () => { for (const tab of tabs.values()) if (tab.editor && tab.item.classList.contains('unsaved')) await save(tab); },
+        editorNew:() => byId('new-tab').click(),
+        editorClose:() => close(active),
+        editorNext:() => navigate(1),
+        editorPrevious:() => navigate(-1),
+        editorPreview:() => { if (!toggle.hidden) toggle.click(); },
+        settings:() => byId('settingsHandler').click(),
+    };
+    const tabActions = ['editorSaveAll', 'editorNew', 'editorClose', 'editorNext', 'editorPrevious', 'settings'];
+    const typingPreview = !!event.target.closest('#livePreview input, #livePreview textarea, #livePreview [contenteditable]:not([contenteditable="false"])');
+    const eligible = Object.keys(actions).filter(key => (active.editor || tabActions.includes(key)) &&
+        (!typingPreview || !['editorUndo', 'editorRedo', 'editorComment'].includes(key)));
+    const id = shortcutAction(event, eligible);
+    if (!id) {
+        // Ace's search box has its own hard-coded shortcuts, separate from the
+        // editor command bindings. Let browser defaults run after a remap.
+        if (event.target.closest('.ace_search') && (event.ctrlKey || event.metaKey) &&
+            !event.getModifierState('AltGraph') &&
+            ((!event.shiftKey && !event.altKey && ['KeyF', 'KeyH', 'KeyG'].includes(event.code)) ||
+             (event.metaKey && event.altKey && !event.shiftKey && event.code === 'KeyF') ||
+             (!event.altKey && event.shiftKey && event.code === 'KeyG'))) event.stopPropagation();
+        return;
+    }
+    event.preventDefault(); event.stopImmediatePropagation(); actions[id]();
+}, true);
 
 function apply(editor) {
     const theme = settings.theme === 'auto' ? (document.documentElement.dataset.mode === 'dark' ? 'monokai' : 'eclipse') : settings.theme;
@@ -391,12 +461,11 @@ export function openEditor(id, content, details, isNew = false, revision = '', h
     apply(editor);
     setPath(tab, id);
     editor.setValue(text, -1);
-    editor.commands.addCommand({ name: 'save', bindKey: { win: 'Ctrl-S', mac: 'Command-S' }, exec: () => save(tab) });
-    // Keep the shortcut in sync with the themes and controls available in this build.
-    editor.commands.addCommand({
-        name: 'showSettingsMenu', bindKey: { win: 'Ctrl-,', mac: 'Command-,' },
-        exec: () => byId('settingsHandler').click()
-    });
+    // The shared shortcut handler owns these bindings, including after they are changed.
+    for (const key of ['Ctrl-S', 'Command-S', 'Ctrl-F', 'Command-F', 'Ctrl-,', 'Command-,',
+        'Ctrl-H', 'Command-Option-F', 'Ctrl-L', 'Command-L', 'Ctrl-K', 'Command-G',
+        'Ctrl-Shift-K', 'Command-Shift-G', 'Ctrl-/', 'Command-/', 'Ctrl-Z', 'Command-Z',
+        'Ctrl-Shift-Z', 'Command-Shift-Z', 'Ctrl-Y', 'Command-Y']) editor.commands.bindKey(key, null);
     editor.on('change', () => {
         item.classList.add('unsaved');
         cursor(tab);
@@ -431,6 +500,7 @@ export async function applyComparisonToEditor(id, text) {
     if (!tab) {
         const data = await request(routeUrl('files', {operation:'get_content', id}));
         if (!data.editable) throw new Error('This file cannot be edited as text.');
+        await loadAce();
         openEditor(id, data.content, metadata(data.info), false, data.info.revision, undefined, data.info);
         tab = tabs.get(id);
     } else activate(tab);

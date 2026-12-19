@@ -1,18 +1,20 @@
 # fileMagician
 
-A self-hosted file manager and code editor. Production runs on a single PHP host with a private workspace and prebuilt browser assets.
+A self-hosted file manager and code editor for shared hosting and local projects. Production runs on a single PHP host with prebuilt browser assets.
 
 [Deployment](#deployment) · [Features](#features) · [Development setup](#development-setup) · [Audit and maintenance](#audit-and-maintenance) · [TODO](#todo) · [Support](#support) · [Credits](#credits)
 
 ## About the project
 
-Browse a private folder, edit source code in tabs, upload assets and open images in a separate editor. Changes go directly to disk. Each installation serves one trusted account and keeps its files and recovery history outside the website.
+Browse your site's document root, edit source code in tabs, upload assets and open images in a separate editor. Changes go directly to the managed files. Each installation serves one trusted account and keeps credentials and recovery history outside the website.
 
 ## Deployment
 
 ### Shared hosting
 
 Upload **`fileMagician.zip`** to an empty HTTPS site directory and extract it. Remove the uploaded archive and open the folder URL. On first launch, copy the one-time code from the private file shown on the sign-in page using your hosting file manager. Enter your email and password and select **Create account**. Subsequent visits show the regular sign-in form.
+
+Install into a subfolder such as `public_html/filemagician/` to manage the existing files in `public_html/`. Setup defaults to the current site's document root. Choose **Browse folders** to pick a subfolder after entering the setup code, or use the same picker later in **Settings → Workspace**. Saves and uploads go directly to the selected workspace. See [workspace selection](DEPLOY.md#where-files-live).
 
 The code prevents a visitor from claiming a fresh installation. It expires after 30 minutes and is deleted after setup. The host needs PHP 8.4.1+ in the 8.x series and a writable private directory above its web root. No terminal, package manager, database or document root change is needed on a compatible host. See [DEPLOY.md](DEPLOY.md) for the exact steps, storage layout and upgrades.
 
@@ -30,15 +32,20 @@ This installs the locked frontend dependencies, checks TypeScript, compiles the 
 fileMagician.zip
 ├── index.php      application and CLI recovery
 ├── favicon.ico
+├── favicon-32x32.png
+├── favicon-512x512.png
+├── apple-touch-icon.png
+├── images/        logo.png
 ├── assets/
-│   ├── css/       minified stylesheet
-│   ├── js/        app bundles, Ace, language bundles and workers
-│   └── images/    logo.png
+│   └── <build-id>/
+│       ├── css/   minified stylesheet
+│       ├── js/    app bundles, Ace, language bundles and workers
+│       └── icons and branding images
 ├── LICENSE.txt
 └── THIRD-PARTY-LICENSES.txt
 ```
 
-The release builder combines the license texts of the browser dependencies into `THIRD-PARTY-LICENSES.txt` inside the ZIP. Development builds skip this step. The favicon lives at `public/favicon.ico` alongside the development entry point.
+The release builder combines the license texts of the browser dependencies into `THIRD-PARTY-LICENSES.txt` inside the ZIP. Development builds skip this step. Browser tabs use `favicon-32x32.png`, and the dark footer uses `images/logo.png`. The sign-in page and image editor use the larger icon with a wordmark that inherits the active theme.
 
 Edit the documented modules under `src/` and rebuild. The web server serves the static files directly. The ZIP excludes the source tree, package managers, tests, credentials, user files and history. Production uses no Composer packages.
 
@@ -119,7 +126,7 @@ Checkpoints use a private local Git repository when PHP can run Git 2.29 or newe
 
 Open **Server** from the workspace sidebar for the PHP report, activity, history and account records available on your installation. The report requires sign-in and omits request headers, environment variables and settings with credential-related names. On supported CGI and FastCGI hosts, editable directives can be saved to a marked section of the application's per-directory configuration file. PHP may cache that file and the host may override a value. Compare the saved override with the effective value after the displayed cache interval. Extension installation and server-wide configuration require hosting access.
 
-**Settings** and **Server** are separate pages. Their sidebar links open the selected section by URL. Use **Workspace** in the title bar to return to files. If you have an unsaved draft or a terminal tab open, the workspace opens Settings or Server in a new tab to preserve your session.
+**Settings** opens in a wide slide panel over the workspace or Server. The URL records the selected section, for example `?settings=appearance`, so reloading reopens the panel. Closing it removes that parameter. **Server** opens as a full page in a separate browser tab.
 
 Open **Profile → Connect hosting tools**. Paste the sign-in URL for an existing Adminer installation or database panel and, optionally, the provider's browser terminal. Use HTTPS or local HTTP. Choose **Save links**, then launch either tool from **Profile**. Each service handles its own authentication. Links are saved in this browser for this installation. Never put credentials, tokens or session IDs in the URLs. Clear a field and save to remove the link.
 
@@ -171,7 +178,7 @@ Hosted installations default to the **Workspace** prompt. See [shared-hosting te
 - **Office files** open on this device. Select **Edit a copy** to save to the workspace or download a new file. DOC and DOCX export as plain paragraphs in a new DOCX. XLS and XLSX export displayed values from all sheets as text in a new XLSX. Layout, graphics, formulas, cell types, macros and formatting are not preserved in edited copies. The original stays untouched. Use its download link for full-fidelity editing.
 - **Office limits** include 8 MiB per input, 24 MiB of declared ZIP expansion, 32 worksheets, 5,000 rows and 128 columns per sheet, and 100,000 cells overall. Word text extraction is best effort, including Word 97–2003 DOC. Password-protected, unsupported or oversized documents remain downloadable. PDF, supported audio and video use the browser viewer.
 - **ZIP creation** accepts up to 5,000 entries and 256 MiB of inputs, with a 50 MB output cap. Choose an unused name. The normal file import rules still apply when extracting an archive.
-- **Limits** include 16 MiB per editable text or image file, 12 megapixels per image, 50 MB per upload, 20 files per batch, 256 MiB per archive expansion and a default 1 GiB combined data and history budget. Imports accept [supported filename extensions](src/Files/Workspace.php) and reject hidden filenames. See [AUDIT.md](AUDIT.md) for details.
+- **Limits** include 16 MiB per editable text or image file, 12 megapixels per image, 50 MB per upload, 20 files per batch, 256 MiB per archive expansion and a default 1 GiB combined data and history budget. Imports accept [supported filename extensions](src/Files/Workspace.php) and reject hidden filenames.
 
 ## Project structure
 
@@ -186,15 +193,15 @@ Hosted installations default to the **Workspace** prompt. See [shared-hosting te
 | [src/Terminal/](src/Terminal/) | Workspace commands, hosting links and optional system terminal panel |
 | [src/Uploads/](src/Uploads/) and [src/Archives/](src/Archives/) | Upload handling, ZIP creation, extraction and rollback |
 | [src/Storage/](src/Storage/) | Private state, optional SQLite activity index, locks, quota, history and command-line recovery |
-| [src/Shared/](src/Shared/) | Request helpers, browser API calls, common styles and original image assets |
-| [storage/files/](storage/files/) | Default local workspace. Git ignores managed files and account state. |
+| [src/Shared/](src/Shared/) | Shared PHP, JavaScript and styles, organized by file type |
+| [storage/files/](storage/files/) | Optional private local workspace. Git ignores managed files and account state. |
 | [tests/](tests/) | PHPUnit unit, HTTP, release and browser tests |
 | [tools/](tools/) | Local launcher, PHP bundler and ZIP builder |
 | `dist/` | Generated deployment ZIP and checksum |
 
 ## Development setup
 
-With the dependencies installed, run `make dev` from the project root. It checks TypeScript, builds the frontend, then starts PHP at [http://127.0.0.1:8000/](http://127.0.0.1:8000/). If neither login variable is set, the terminal prints a temporary email and password for this run.
+With the dependencies installed, run `make dev` from the project root. It checks TypeScript, builds the frontend, then starts PHP at [http://127.0.0.1:8000/](http://127.0.0.1:8000/). After PHP starts, the terminal shows the sign-in URL, the email, and a temporary password for this run. The default email is `dev@filemagician.com`. If you set both login environment variables, the terminal shows the configured email and prompts you to use your own password.
 
 Vite watches the frontend modules in [src/](src/) and rebuilds when you save changes. Refresh your browser to see them. Press **Ctrl+C** to stop both PHP and Vite.
 
@@ -212,11 +219,11 @@ Repeat the install commands when lock files change. For a standalone build, run 
 
 #### Browser assets
 
-Vite minifies the stylesheet and application JavaScript. The manager and image editor share one API module. Fabric.js loads with the image editor and xterm.js loads when you open the terminal. The Office worker loads only when a supported document is opened. Ace uses pre-minified scripts. Opening a file loads its language bundle on demand. Plain text is built in, and the PHP parser stays separate from the other languages. Seven validation workers load individually when their modes need them.
+Vite minifies the stylesheet and application JavaScript. The manager and image editor share one API module. Fabric.js loads with the image editor and xterm.js loads when you open the terminal. The Office worker loads only when a supported document is opened. Ace loads when the first editable file or new text tab opens, and syntax highlighting loads its language bundle on demand. Plain text is built in, and the PHP parser stays separate from the other languages. Seven validation workers load individually when their modes need them.
 
 The editor defaults to **Match application** and switches between Eclipse and Monokai. Choose Eclipse, Monokai or TextMate explicitly to keep the editor theme independent.
 
-Vite compiles [style.scss](src/Shared/style.scss) into one minified `assets/css/style.css`. Edit the SCSS partial beside each feature. The [skin map](src/Shared/_appearance.scss) supplies the palette buttons and the light and dark accent colors. Sass runs only on the build machine.
+Vite compiles [style.scss](src/Shared/css/style.scss) into one minified `assets/css/style.css`. Edit the SCSS partial beside each feature. The [skin map](src/Shared/css/_appearance.scss) supplies the palette buttons and the light and dark accent colors. Sass runs only on the build machine.
 
 To change language support, update [the extension map](src/Editor/languages.js) and [the workspace allowlist](src/Files/Workspace.php) together. Check any new snippet or worker requirements in [the Vite configuration](vite.config.mjs), the [release file list](tools/release.php) and the [asset tests](tests/Feature/ReleaseTest.php).
 
@@ -248,26 +255,38 @@ On hosts without rewriting, use `?route=files&operation=get_node`, `?route=sourc
 
 Encode each filename segment separately; keep path separators as `/` because many Apache hosts reject encoded slashes. The previous `api/files/get_node?id=…` and `api/files/get_content?id=…` forms remain available.
 
-Application code should generate links with the named `routeUrl()` utility: PHP uses `routeUrl('files', ['operation'=>'get_content', 'id'=>$path])`, while JavaScript uses `routeUrl('files', {operation:'get_content', id:path})` from `src/Shared/routes.js`. The PHP route configuration supplies the names and clean paths to both the dispatcher and browser. The utility selects the rewrite-aware or query form and encodes parameters; callers should not concatenate route query strings.
+Application code should generate links with the named `routeUrl()` utility: PHP uses `routeUrl('files', ['operation'=>'get_content', 'id'=>$path])`, while JavaScript uses `routeUrl('files', {operation:'get_content', id:path})` from `src/Shared/js/routes.js`. The PHP route configuration supplies the names and clean paths to both the dispatcher and browser. The utility selects the rewrite-aware or query form and encodes parameters; callers should not concatenate route query strings.
 
 For signed-in POSTs, include the page's `csrf-token` meta value in the `X-CSRF-Token` header or the `csrf` form field. When updating text or images, send `info.revision` from `get_content` as `revision`. Use the new revision returned on success. A missing revision returns HTTP 428 and a stale one returns 409.
 
 ### 2. Choose the file workspace
 
-The default is [storage/files/](storage/files/). Give PHP read and write access to the managed folder. Set `FILEMAGICIAN_ROOT` to an existing absolute directory to edit another project or website. On shared hosting, you can instead put that path in the private `state/workspace.txt` file. See [deployment setup](DEPLOY.md#host-requirements-and-troubleshooting). Keep private state separate from the workspace and on the same filesystem.
+`make dev` opens the local document root in [public/](public/). The breadcrumb shows `/` for the currently managed root. Set `FILEMAGICIAN_ROOT` to an existing absolute directory to edit a different project or to use the private [storage/files/](storage/files/) folder. Give PHP read and write access. Keep private state separate from the workspace and on the same filesystem. See [deployment setup](DEPLOY.md#where-files-live) for the hosted default and path overrides.
+
+In local development, open **Settings → Workspace** to switch to the site document root, your home folder, or a subfolder under your home folder. The choice is saved in private state and applies immediately. To manage the entire home folder, place your private state outside it on the same filesystem.
+
+To set the initial workspace or change the private state directory, create `storage/dev.json` with absolute paths and restart `make dev`. A workspace already saved through Settings takes precedence over the initial workspace in this file. The environment variables `FILEMAGICIAN_ROOT` and `FILEMAGICIAN_STATE` override these settings. Git ignores this local configuration.
+
+```json
+{
+  "workspace": "/absolute/path/to/folder",
+  "state": "/absolute/path/to/private-state"
+}
+```
 
 ```sh
 mkdir -p storage/files/scratch
+export FILEMAGICIAN_ROOT="$PWD/storage/files"
 ```
 
-For a different workspace, create a test folder there instead. Use a dedicated folder with disposable files during development. The application retains deleted items and revisions under `storage/state/` by default. To list recovery records locally, run `php public/index.php`. For deployed installations follow [the recovery instructions](DEPLOY.md#optional-command-line-recovery).
+For a different workspace, create a test folder there instead. Use a dedicated folder with disposable files during development. The application retains deleted items and revisions under `storage/state/` by default. To list recovery records for the default development root, run `FILEMAGICIAN_ROOT="$PWD/public" php public/index.php`. For deployed installations follow [the recovery instructions](DEPLOY.md#optional-command-line-recovery).
 
 ### 3. Optionally configure a reusable local login
 
 Skip this step for a temporary login with `make dev`. To reuse credentials across restarts or start PHP directly, set both environment variables in the same terminal.
 
 ```sh
-export FILEMAGICIAN_EMAIL='dev@example.test'
+export FILEMAGICIAN_EMAIL='dev@filemagician.com'
 export FILEMAGICIAN_PASSWORD_HASH="$(php -r '
     $password = bin2hex(random_bytes(16));
     fwrite(STDERR, "Local password: " . $password . PHP_EOL);
@@ -302,9 +321,9 @@ Without Make, configure the login in step 3 and run `npm run build && php -S 127
 3. Select **scratch** and use **Add files** to upload a small test file. To try extraction, select a trusted ZIP in the folder listing and click **Extract**.
 4. Sign out and press **Ctrl+C** in the terminal to stop the server.
 
-## Audit and maintenance
+## Maintenance
 
-See the [security and reliability review](AUDIT.md) for migration changes, remaining risks, and test coverage.
+See [DEPLOY.md](DEPLOY.md) for hosting requirements, backups, and upgrades.
 
 ### Tests
 
@@ -345,7 +364,7 @@ Review version constraints and release notes before upgrading. Check the full de
 - [x] Update dependencies and replace the committed vendor tree with lock files.
 - [x] Build assets with Vite and use a TypeScript explorer, right-side panels and inline confirmations.
 - [x] Exercise keyboard file actions, drag-and-drop and phone-width navigation in Chromium.
-- [x] Separate the public document root from the managed workspace.
+- [x] Choose the site's document root or a site subfolder during setup and switch workspaces in Settings.
 - [x] Require authenticated POST requests and CSRF checks for file changes.
 - [x] Reject duplicate creation and move collisions, and support empty saves.
 - [x] Add archive expansion limits and regression tests for extraction conflicts.

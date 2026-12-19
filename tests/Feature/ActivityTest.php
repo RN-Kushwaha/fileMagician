@@ -66,7 +66,7 @@ final class ActivityTest extends SiteTest
         self::assertCount(1, $this->read($site,'versions')['rows']);
         self::assertSame($deleted['recovery'], $this->read($site,'trash')['rows'][0]['id']);
         $site->request('?route=activity', ['action'=>'restore','id'=>$deleted['recovery']]);
-        self::assertSame('saved', file_get_contents(dirname($state) . '/files/notes.txt'));
+        self::assertSame('saved', file_get_contents($this->root . '/notes.txt'));
         $client->files('delete_node', ['id'=>'notes.txt']);
         self::assertCount(1, $this->read($site,'trash')['rows']);
         $new = bin2hex(random_bytes(12));

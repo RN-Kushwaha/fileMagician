@@ -54,8 +54,8 @@
 
 /* Compact image-editor chrome and inspector controls. */
 .studio .studioBar { flex-wrap: nowrap; gap: 4px; padding: 5px 10px; min-width: 0; }
-.studioBrand { display: flex; align-items: center; flex: none; margin-right: 8px; }
-.studioBrand img { display: block; height: 28px; width: auto; max-width: 25vw; object-fit: contain; }
+.studioBrand { display: flex; align-items: center; flex: none; gap: 5px; margin-right: 8px; color: var(--ink); }
+.studioBrand img { width: 28px; height: 28px; }
 .studioBar #imageName { flex: 1; min-width: 50px; font-size: 13px; font-weight: 600; }
 .studioBar button:not(.primary) { border: 0; background: transparent; min-height: 32px; padding: 5px; }
 .studioBar button:not(.primary):hover { color: var(--accent); background: var(--wash); }

@@ -1,0 +1,194 @@
+/* Action menus and non-modal panels. */
+.drawer, .inlinePanel {
+    color: inherit;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 24px;
+    box-shadow: 0 14px 45px #17234a1a;
+}
+.drawer header { margin-bottom: 16px; }
+[data-close] { font-size: 20px; }
+.options, #nameDialog form, .login form { display: grid; gap: 10px; }
+.options label:not([for]) { display: flex; align-items: center; gap: 8px; }
+#nameDialog .toolbar { justify-content: end; }
+:is(.menu, #settingsDrawer) {
+    --menu-surface: color-mix(in srgb, var(--surface) 52%, var(--paper));
+    color: var(--ink);
+    background: var(--menu-surface);
+    box-shadow: 0 3px 8px #08112514, 0 18px 48px #08112528;
+}
+[data-mode=dark] :is(.menu, #settingsDrawer) { box-shadow: 0 3px 10px #0004, 0 18px 48px #0006; }
+.menu {
+    position: fixed;
+    inset: auto;
+    box-sizing: border-box;
+    margin: 0;
+    min-width: min(150px, calc(100vw - 16px));
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    font-size: 13px;
+}
+.menu :is(a, button):not([data-skin]) {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 30px;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--ink);
+    text-align: start;
+    white-space: normal;
+    text-decoration: none;
+    --menu-highlight: var(--accent);
+    svg { width: 16px; height: 16px; color: var(--muted); }
+    &.danger { --menu-highlight: var(--danger); color: var(--danger); }
+    &.danger svg { color: inherit; }
+    &:is([aria-pressed=true], [aria-selected=true], [aria-current]:not([aria-current=false])) {
+        background: color-mix(in srgb, var(--menu-highlight) 14%, var(--menu-surface));
+        color: var(--menu-highlight);
+        svg { color: inherit; }
+    }
+    &:not(:disabled):is(:hover, :focus-visible) {
+        background: color-mix(in srgb, var(--menu-highlight) 19%, var(--menu-surface));
+        color: var(--menu-highlight);
+        svg { color: inherit; }
+    }
+    &:focus-visible { outline: 2px solid var(--menu-highlight); outline-offset: -2px; }
+    &:not(:disabled):active { background: color-mix(in srgb, var(--menu-highlight) 26%, var(--menu-surface)); }
+}
+.menu :is(.menuSectionStart:not(:first-child), .menuFields + :is(button, a)) {
+    position: relative;
+    margin-block-start: 7px;
+    &::before {
+        content: '';
+        position: absolute;
+        inset: -4px 3px auto;
+        border-top: 1px solid var(--line);
+        pointer-events: none;
+    }
+}
+.menuFields {
+    padding: 3px 5px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+}
+
+/* Draw a slim divider inside the existing resize target. Only the grip highlights. */
+.resizeGrip {
+    position: relative;
+    touch-action: none;
+    &::before, &::after {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        translate: -50% -50%;
+        pointer-events: none;
+    }
+    &::before { background: var(--line); }
+    &::after {
+        border-radius: 4px;
+        background: color-mix(in srgb, var(--muted) 72%, var(--surface));
+    }
+    &[aria-orientation=vertical] {
+        cursor: col-resize;
+        &::before { width: 1px; height: 100%; }
+        &::after { width: 4px; height: min(24px, 100%); }
+    }
+    &[aria-orientation=horizontal] {
+        cursor: row-resize;
+        &::before { width: 100%; height: 1px; }
+        &::after { width: min(24px, 100%); height: 4px; }
+    }
+    &:is(:hover, :active, :focus-visible)::after { background: var(--accent); }
+    &:focus-visible {
+        outline: none;
+        &::after { outline: 2px solid var(--accent); outline-offset: 2px; }
+    }
+    @media (forced-colors: active) {
+        &::before { background: GrayText; }
+        &::after { background: ButtonText; }
+        &:is(:hover, :active, :focus-visible)::after { background: Highlight; }
+        &:focus-visible::after { outline-color: Highlight; }
+    }
+}
+
+/* Reusable right-hand panels and compact, anchored decisions. */
+.drawer, .inlinePanel {
+    position: fixed; box-sizing: border-box; z-index: 40; margin: 0;
+    max-width: calc(100vw - 16px); overflow: auto; overflow-wrap: anywhere;
+}
+.drawer {
+    inset: 0 0 0 auto; width: 390px; border-radius: 0; border-width: 0 0 0 1px;
+}
+.drawer:focus, .inlinePanel:focus { outline: none; }
+.drawer input, .inlinePanel input { min-width: 0; }
+.inlinePanel { width: 320px; padding: 16px; max-height: calc(100dvh - 16px); }
+.decision { width: 260px; padding: 10px 12px; color: var(--ink); z-index: 110; text-align: right; }
+.studio .decision button:not(.primary) { background: var(--surface); border-color: var(--line); }
+.decision p { margin: 0 0 8px; text-align: left; font-size: 13px; }
+.decision button { width: 30px; height: 30px; min-height: 30px; padding: 5px; margin-left: 4px; }
+.decision button svg { width: 16px; height: 16px; }
+#info td { word-break: break-word; }
+
+.serverInfo p { color: var(--muted); }
+.serverInfo section + section, #serverReport section { margin-top: 18px; }
+.serverInfo h2 { font-size: 16px; }
+.serverInfo h2 small { color: var(--muted); font-size: 12px; }
+.serverInfoSearch { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+.serverInfoSearch label { flex: 1 0 100%; font-size: 12px; color: var(--muted); }
+.serverInfoSearch input { flex: 1 1 180px; }
+.serverInfoTable { overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; margin-top: 10px; }
+.serverInfo table { font-size: 12px; }
+.serverInfo :is(th,td) { padding: 7px 10px; vertical-align: top; overflow-wrap: anywhere; }
+.serverInfo th { text-align: left; }
+.serverInfo em, .serverInfoFootnote { color: var(--muted); }
+.serverExtensions { display: grid; grid-template-columns: repeat(auto-fill,minmax(150px,1fr)); gap: 8px; margin-top: 10px; }
+.serverExtensions div { display: grid; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 9px; overflow-wrap: anywhere; }
+.serverExtensions small { color: var(--muted); }
+.serverInfoWarning, .serverInfoNotice { padding: 10px 12px; border-radius: 6px; background: var(--wash); }
+.serverInfoWarning { border-left: 3px solid var(--danger); color: var(--ink) !important; }
+.serverInfoNotice { border-left: 3px solid var(--accent); color: var(--ink) !important; }
+.serverSetting { display: flex; flex-wrap: wrap; gap: 4px; min-width: 230px; }
+.serverSetting input { min-width: 100px; flex: 1; }
+.serverSetting button { padding: 4px 8px; }
+.serverSetting small { flex-basis: 100%; color: var(--muted); overflow-wrap: anywhere; }
+
+/* Compact file action prompt with consistent icon controls. */
+#nameDialog { width: min(310px, calc(100vw - 16px)); padding: 12px; border-radius: 10px; }
+#nameDialog form { gap: 9px; }
+#nameDialog h2 { margin: 0; font-size: 14px; line-height: 1.35; }
+#nameDialog input { min-height: 32px; padding: 5px 8px; font-size: 13px; }
+#nameDialog .toolbar { display: flex; gap: 5px; }
+#nameDialog .toolbar button { width: 30px; height: 30px; min-height: 30px; padding: 5px; }
+#nameDialog .toolbar svg { width: 16px; height: 16px; }
+
+/* Use the same compact icon treatment for naming and confirmation prompts. */
+:is(#nameDialog .toolbar, .decision) button {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    min-height: 30px;
+    padding: 5px;
+    border: 0;
+    border-radius: 6px;
+}
+:is(#nameDialog .toolbar, .decision) button svg { width: 16px; height: 16px; }
+:is(#nameDialog .toolbar, .decision) button:not(.primary) { background: transparent; }
+:is(#nameDialog .toolbar, .decision) button:not(.primary):hover { background: var(--hover); }
+:is(#nameDialog .toolbar, .decision) button.primary { background: var(--solid); color: white; }
+:is(#nameDialog .toolbar, .decision) button.primary:hover { background: color-mix(in srgb, var(--solid), black 15%); }

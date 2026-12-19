@@ -1,4 +1,4 @@
-import { routeUrl } from '../Shared/routes.js';
+import { routeUrl, withSettingsState } from '../Shared/js/routes.js';
 import { configureFileDrag, highlightFileDropAt, isInternalFileDrag, makeFileDraggable, makeFolderDropTarget, retargetFileDrop } from '../Files/drag.js';
 /** Folder navigation, selection, toolbar actions and external file drops. */
 import {
@@ -6,16 +6,17 @@ import {
     Folder, FolderPlus, FilePlus2, Upload, Copy, FolderInput, Pencil, Trash2, LockKeyhole,
     FileArchive, ArchiveRestore, Link2, ChevronDown, Search, Download, ChevronRight, EllipsisVertical, ListChecks, Scissors, ClipboardPaste, Bookmark, FolderOpen, SquareCheck
 } from 'lucide';
-import { decide } from '../Shared/panels.js';
+import { decide } from '../Shared/js/panels.js';
 import { askName, refreshTree } from '../Files/tree';
-import { byId, csrf, fail, fileEvents, metadata, mutate, notify, numericPermission, placeRefreshButton, request, show } from '../Shared/api.js';
-import { showSkeleton } from '../Shared/loading.js';
-import { dismissContextMenu } from '../Shared/overlay-motion.js';
+import { byId, csrf, fail, fileEvents, metadata, metadataDates, mutate, notify, numericPermission, placeRefreshButton, request, show } from '../Shared/js/api.js';
+import { showSkeleton } from '../Shared/js/loading.js';
+import { dismissContextMenu } from '../Shared/js/overlay-motion.js';
 import { fileIcon } from '../Files/file-icon.js';
 import { mediaPreview } from '../Files/media-preview.js';
 import { copyLinks, copyPathActions } from '../Files/clipboard.js';
-import { formatDateTime, dateTimeLabel } from '../Shared/datetime.js';
+import { formatDateTime, dateTimeLabel } from '../Shared/js/datetime.js';
 import { addBookmark } from '../Storage/shortcuts.js';
+import { writeLocalPreference } from '../Shared/js/preferences.js';
 
 const list = byId('fileLists'), browser = byId('folderBrowser'), ancestors = byId('folderAncestors');
 const all = byId('selectAll'), search = byId('folderSearch');
@@ -138,11 +139,10 @@ function updateNavigation() {
 }
 
 export function recordLocation(id, type, historyIndex, draft = false) {
-    if (browserHistory.state?.toolPage) return;
     fileEvents.dispatchEvent(new Event('workspaceviewchange'));
     const previous = browserHistory.state?.workspace;
     const linkedPath = draft ? parentOf(id) : id;
-    const url = routeUrl('manager', linkedPath === '/' ? {} : {open:linkedPath});
+    const url = withSettingsState(routeUrl('manager', linkedPath === '/' ? {} : {open:linkedPath}));
     const replace = historyIndex !== undefined || (!browserHistory.state?.review && (!previous || previous.id === id || previous.draft));
     const index = replace ? previous?.index ?? 0 : previous.index + 1;
     browserHistory[replace ? 'replaceState' : 'pushState']({workspace:{trail,index,id,type,draft}}, '', url);
@@ -232,8 +232,7 @@ function selectedDetails(chosen) {
     }
     const item = chosen[0], info = item.metadata;
     if (!info) return item.name + ' · ' + itemType(item);
-    return [item.name, itemType(item), item.folder ? null : info.size, numericPermission(info),
-        'Created ' + (info.createdAt != null ? formatDateTime(info.createdAt) : info.created), 'Modified ' + (info.modifiedAt != null ? formatDateTime(info.modifiedAt) : info.modified)].filter(Boolean).join(' · ');
+    return [item.name, itemType(item), item.folder ? null : info.size, numericPermission(info), ...metadataDates(info)].filter(Boolean).join(' · ');
 }
 
 function updateSelection() {
@@ -597,14 +596,14 @@ async function prepareColumns(id, refresh = false) {
 }
 
 /** Keep every ancestor, including the workspace root, visible as a drop destination. */
-function renderFolderPath(id) {
+export function renderFolderPath(id) {
     const heading = byId('folderName');
     heading.replaceChildren();
     heading.title = id;
-    const root = control('Workspace', FolderOpen, () => visit('/'));
+    const root = control('Open root directory', FolderOpen, () => visit('/'));
     root.className = 'folderCrumb rootCrumb';
     root.dataset.directory = '/';
-    if (id === '/') root.append(document.createTextNode('Workspace'));
+    if (id === '/') root.append(document.createTextNode('/'));
     makeFolderDropTarget(root, () => '/');
     heading.append(root);
     if (id === '/') return;
@@ -627,8 +626,8 @@ function renderFolderPath(id) {
 }
 
 function columnHeader(parent) {
-    const label = parent === '/' ? 'Workspace' : parent.split('/').at(-1);
-    const header = control('Open ' + (parent === '/' ? 'Workspace' : parent), FolderOpen, () => visit(parent));
+    const label = parent === '/' ? '/' : parent.split('/').at(-1);
+    const header = control(parent === '/' ? 'Open root directory' : 'Open ' + parent, FolderOpen, () => visit(parent));
     header.className = 'ancestorHeader';
     header.dataset.directory = parent;
     const caption = document.createElement('span');
@@ -977,12 +976,7 @@ export function startFolders(select, getDirectory) {
     updateTypeOptions();
     const hidden = byId('folderHidden');
     hidden.checked = hiddenFiles;
-    hidden.onchange = () => {
-        hiddenFiles = hidden.checked;
-        localStorage.setItem('folderHidden',String(hiddenFiles));
-        render();
-        renderColumns(true);
-    };
+    hidden.onchange = () => writeLocalPreference('folderHidden', hidden.checked);
     window.addEventListener('storage', event => {
         if (event.key === 'folderView' && Object.hasOwn(views, event.newValue)) setView(event.newValue);
         if (event.key === 'folderHidden') {

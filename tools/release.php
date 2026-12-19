@@ -13,15 +13,18 @@ if (!extension_loaded('zip')) throw new RuntimeException('Builds require PHP ZIP
 if (!is_dir('dist') && !mkdir('dist', 0755)) throw new RuntimeException('Cannot create dist.');
 $output = 'dist/fileMagician.zip';
 $files = [
-    'LICENSE.txt', 'public/.htaccess', 'public/favicon.ico', 'public/assets/images/logo.png',
+    'LICENSE.txt', 'public/.htaccess', 'public/favicon.ico', 'public/favicon-32x32.png',
+    'public/favicon-512x512.png', 'public/apple-touch-icon.png', 'public/images/logo.png',
     'public/assets/css/style.css', 'public/assets/js/manager.js', 'public/assets/js/image.js',
 ];
-foreach (['appearance', 'icons', 'shared', 'system', 'api', 'activity', 'settings', 'editor-preferences', 'preferences', 'panels', 'preload-helper', 'loading', 'screen', 'sidebar-width', 'not-found', 'office-worker', 'overlay-motion', 'ace', 'ace-web', 'ace-code', 'ace-php', 'ext-prompt',
-          'worker-css', 'worker-html', 'worker-javascript', 'worker-json', 'worker-php', 'worker-xml', 'worker-yaml'] as $script) {
+foreach (['appearance', 'icons', 'shared', 'system', 'systemView', 'api', 'activity', 'settings', 'editor-preferences', 'preferences', 'keybindings', 'panels', 'loading', 'screen', 'sidebar-width', 'not-found', 'office-worker', 'overlay-motion', 'ace', 'ace-web', 'ace-code', 'ace-php', 'ext-prompt',
+          'worker-css', 'worker-html', 'worker-javascript', 'worker-json', 'worker-php', 'worker-xml', 'worker-yaml', 'workspace-picker'] as $script) {
     $files[] = "public/assets/js/$script.js";
 }
 
 // Include the full notices for the pinned browser dependencies only in the ZIP.
+$assetHeaders = file_get_contents(__DIR__ . '/static-assets.htaccess');
+if ($assetHeaders === false) throw new RuntimeException('Cannot read static asset cache rules.');
 $manifest = json_decode(file_get_contents('package.json'), true, flags: JSON_THROW_ON_ERROR);
 $notices = "fileMagician third-party licenses\n";
 foreach ($manifest['dependencies'] as $name => $version) {
@@ -42,6 +45,7 @@ foreach ($files as $file) {
     if (!is_file($file) || ($fileHash = hash_file('sha256', $file, true)) === false) throw new RuntimeException("Cannot identify release input $file");
     hash_update($digest, "\0" . $file . "\0" . $fileHash);
 }
+hash_update($digest, $assetHeaders);
 hash_update($digest, $notices);
 $buildId = substr(hash_final($digest), 0, 12);
 $gitVersion = releaseGitVersion(getcwd());
@@ -73,10 +77,19 @@ try {
         || !$zip->addFromString('THIRD-PARTY-LICENSES.txt', $notices)) {
         throw new RuntimeException('Cannot create release.');
     }
+    $assetDirectory = 'assets/' . $buildId . '/';
+    if (!$zip->addFromString($assetDirectory . '.htaccess', $assetHeaders)) {
+        throw new RuntimeException('Could not include static asset cache rules.');
+    }
     foreach ($files as $file) {
         $name = str_starts_with($file, 'public/') ? substr($file, 7) : $file;
         if (!is_file($file) || realpath($file) !== getcwd() . '/' . $file) {
             throw new RuntimeException("Invalid release input $file");
+        }
+        if (str_starts_with($name, 'assets/')) {
+            $name = $assetDirectory . substr($name, 7);
+        } elseif (str_ends_with($name, '.png') && !$zip->addFile($file, $assetDirectory . $name)) {
+            throw new RuntimeException("Could not include the versioned copy of $file");
         }
         if (!$zip->addFile($file, $name)) throw new RuntimeException("Could not include $file");
     }

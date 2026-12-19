@@ -1,6 +1,6 @@
 /** Share internal drag state between the explorer and folder views. */
-import { decide } from '../Shared/panels.js';
-import { fail, mutate, notify } from '../Shared/api.js';
+import { decide } from '../Shared/js/panels.js';
+import { fail, mutate, notify } from '../Shared/js/api.js';
 
 let dragged;
 const highlighted = new Set();

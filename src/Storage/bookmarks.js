@@ -1,8 +1,8 @@
 /** Load the workspace's bookmark sidebar on demand. */
 import { createElement, X } from 'lucide';
-import { routeUrl } from '../Shared/routes.js';
-import { byId, fail, notify, request } from '../Shared/api.js';
-import { showSkeleton } from '../Shared/loading.js';
+import { routeUrl } from '../Shared/js/routes.js';
+import { byId, fail, notify, request } from '../Shared/js/api.js';
+import { showSkeleton } from '../Shared/js/loading.js';
 import { shortcutKey, browseShortcuts, changeShortcut } from './shortcuts.js';
 import { fileIcon } from '../Files/file-icon.js';
 

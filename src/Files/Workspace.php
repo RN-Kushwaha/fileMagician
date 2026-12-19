@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Resolve relative file IDs inside one private workspace. Validate each path component
+ * Resolve relative file IDs inside one workspace. Validate each path component
  * and coordinate reads, staged writes and history through Storage.
  */
 namespace FileMagician\Files;
@@ -24,15 +24,18 @@ final class Workspace
     private const FOLDER_LIMIT = 5000;
     private array $directoryCounts = [];
     private readonly string $root;
+    private readonly array $applicationPaths;
     public readonly Storage $storage;
 
     public static function configured(): self
     {
-        return new self(State::workspace());
+        $root = State::workspace();
+        State::assertWorkspaceSelection($root);
+        return new self($root);
     }
 
     private const TEXT = [
-        'txt','text','svg','md','markdown','ts','js','json','css','scss','sass','less','html','htm','xml','yml',
+        'txt','text','svg','md','markdown','ts','js','mjs','json','css','scss','sass','less','html','htm','xml','yml',
         'yaml','c','cpp','h','sql','pgsql','log','py','rb','pl','asp','aspx','java','htaccess',
         'sh','php','blade','tmpl','twig','env','csv',
     ];
@@ -40,11 +43,11 @@ final class Workspace
     public function __construct(string $root)
     {
         $path = realpath($root);
-        $project = State::project();
         if (!$path || !is_dir($path)) {
-            throw new RuntimeException('Configure a separate, existing workspace.');
+            throw new RuntimeException('Configure an existing workspace directory.');
         }
         $this->root = $path;
+        $this->applicationPaths = self::applicationPaths($path);
         $write = PHP_SAPI === 'cli' || $_SERVER['REQUEST_METHOD'] !== 'GET';
         $this->storage = new Storage($path, $write);
         if (is_file($this->storage->journal())) {
@@ -56,6 +59,44 @@ final class Workspace
     private static function inside(string $path, string $dir): bool
     {
         return $path === $dir || str_starts_with($path, rtrim($dir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR);
+    }
+
+    /** Exclude the installed app while leaving its neighboring website files editable. */
+    private static function applicationPaths(string $root): array
+    {
+        if (!defined('FM_PACKAGED')) return [];
+        $app = State::project();
+        if ($app !== $root) return self::inside($app, $root) ? [$app] : [];
+        return array_map(static fn(string $item): string => $app . '/' . $item, [
+            'index.php', '.htaccess', 'LICENSE.txt', 'THIRD-PARTY-LICENSES.txt',
+            'favicon.ico', 'favicon-32x32.png', 'favicon-512x512.png', 'apple-touch-icon.png',
+            'images/logo.png', 'assets/' . FM_BUILD_ID,
+        ]);
+    }
+
+    public static function isSiteWorkspace(string $path, string $site): bool
+    {
+        if (!self::inside($path, $site)) return false;
+        foreach (self::applicationPaths($site) as $protected) {
+            if (self::inside(strtolower($path), strtolower($protected))) return false;
+        }
+        return true;
+    }
+
+    private function isApplicationPath(string $path, bool $includeParents = false): bool
+    {
+        foreach ($this->applicationPaths as $protected) {
+            if (self::inside(strtolower($path), strtolower($protected))
+                || ($includeParents && self::inside(strtolower($protected), strtolower($path)))) return true;
+        }
+        return false;
+    }
+
+    private function protectApplication(string $path, bool $includeParents = false): void
+    {
+        if ($this->isApplicationPath($path, $includeParents)) {
+            throw new RuntimeException('This item is part of the fileMagician installation.', 403);
+        }
     }
 
     public static function checkName(string $name): void
@@ -87,6 +128,7 @@ final class Workspace
         if (!$real || !self::inside($real, $this->root)) {
             throw new RuntimeException('Item not found.', 404);
         }
+        $this->protectApplication($real);
         return $real;
     }
 
@@ -117,6 +159,7 @@ final class Workspace
         foreach (new \FilesystemIterator($dir) as $entry) {
             $name = $entry->getFilename();
             if ($entry->isLink() || in_array(strtolower($name), ['.git', '.gitkeep'], true)
+                || $this->isApplicationPath($entry->getPathname())
                 || (!$entry->isFile() && !$entry->isDir())) {
                 continue;
             }
@@ -207,6 +250,7 @@ final class Workspace
             throw new RuntimeException('Expected a folder.', 400);
         }
         $path = $dir . DIRECTORY_SEPARATOR . $name;
+        $this->protectApplication($path);
         if (is_link($path) || file_exists($path)) {
             throw new RuntimeException('That name already exists.', 409);
         }
@@ -299,6 +343,7 @@ final class Workspace
         $target = $this->destination($parent, $name, $copy || self::parent($id) !== $parent);
         $newId = $this->child($parent, $name);
         if (!$copy) {
+            $this->protectApplication($source, true);
             if (is_dir($source)) $this->checkMove($id, $newId);
             if (!rename($source, $target)) {
                 throw new RuntimeException('Move failed.');
@@ -346,6 +391,7 @@ final class Workspace
         if ($path === $this->root || (!is_dir($path) && !is_file($path)) || !preg_match('/^[0-7]{3}$/D', $mode)) {
             throw new RuntimeException('Choose a file or folder and enter three octal digits.', 400);
         }
+        $this->protectApplication($path, true);
         if (is_file($path) && stat($path)['nlink'] !== 1) {
             throw new RuntimeException('Cannot change permissions on a hard-linked file.', 409);
         }
@@ -360,6 +406,7 @@ final class Workspace
     {
         $path = $this->path($id);
         if ($path === $this->root) throw new RuntimeException('Cannot remove workspace.', 400);
+        $this->protectApplication($path, true);
         return ['status' => 'OK', 'recovery' => $this->storage->retain($id, $path, true)];
     }
 }

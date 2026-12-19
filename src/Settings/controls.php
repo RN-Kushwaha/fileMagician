@@ -4,7 +4,35 @@ declare(strict_types=1);
 /** Render controls for the requested settings section. */
 if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
 ?>
-<?php if ($section === 'appearance'): ?>
+<?php if ($section === 'workspace'): ?>
+    <?php
+    $currentWorkspace = FileMagician\Storage\State::workspace();
+    $canChooseWorkspace = FileMagician\Storage\State::canChooseWorkspace();
+    ?>
+    <p>Current folder <code><?= htmlspecialchars($currentWorkspace) ?></code></p>
+    <?php if ($canChooseWorkspace): ?>
+        <?php
+        $sitePath = FileMagician\Storage\State::siteRoot();
+        $developmentHome = FileMagician\Storage\State::developmentHome();
+        $pickerRoot = $developmentHome ?? $sitePath;
+        $workspaceFolder = str_starts_with($currentWorkspace, $pickerRoot . '/')
+            ? substr($currentWorkspace, strlen($pickerRoot) + 1) : '';
+        $workspaceMode = match (true) {
+            $currentWorkspace === $sitePath => 'site',
+            $workspaceFolder !== '' => 'folder',
+            $developmentHome !== null => 'home',
+            default => 'site',
+        };
+        ?>
+        <form id="workspaceSettings" class="options" inert>
+            <?php require __DIR__ . '/workspaceFields.php'; ?>
+            <button type="submit" class="primary">Save and switch</button>
+            <p role="status" id="workspaceSettingsStatus" hidden></p>
+        </form>
+    <?php else: ?>
+        <p>The workspace folder is managed by the server configuration.</p>
+    <?php endif ?>
+<?php elseif ($section === 'appearance'): ?>
 <div class="options">
     <label for="appearanceMode">Color mode</label>
     <select id="appearanceMode">
@@ -71,7 +99,7 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
 <?php elseif ($section === 'image'): ?>
 <div class="options">
             <label><input type="checkbox" data-pref="image.openTools" checked> Open image tools on desktop</label>
-            <label for="imageZoom">Initial canvas zoom</label><select id="imageZoom" data-pref="image.zoom"><option value="fit">Fit image</option><option value="100">100%</option></select>
+            <label for="imageZoomSetting">Initial canvas zoom</label><select id="imageZoomSetting" data-pref="image.zoom"><option value="fit">Fit image</option><option value="100">100%</option></select>
         </div>
 <?php elseif ($section === 'markdown'): ?>
 <div class="options">
@@ -87,11 +115,21 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
             <label><input type="checkbox" data-pref="source.history"> Open checkpoint history by default</label>
         </div>
 <?php elseif ($section === 'shortcuts'): ?>
-<p>Shortcuts can be intercepted by your browser or operating system.</p>
-            <div class="options"><label><input type="checkbox" data-pref="shortcuts.search" checked> Enable Ctrl+Shift+F to search Explorer</label>
-            <label><input type="checkbox" data-pref="shortcuts.history" checked> Enable Ctrl+Shift+H to open file history</label></div>
-            <dl class="shortcutList"><dt>Ctrl/Cmd+S</dt><dd>Save current file</dd><dt>Ctrl/Cmd+F</dt><dd>Find in editor</dd>
-            <dt>Ctrl/Cmd+,</dt><dd>Open settings in editor</dd><dt>Ctrl+B</dt><dd>Toggle Explorer</dd>
-            <dt>Ctrl+&#96;</dt><dd>Toggle terminal</dd><dt>Ctrl/Cmd+Z</dt><dd>Undo in image editor</dd>
-            <dt>Ctrl/Cmd+Shift+Z</dt><dd>Redo in image editor</dd><dt>Delete</dt><dd>Remove selected image layer</dd></dl>
+<div class="shortcutHeader">
+    <label for="shortcutFilter">Search shortcuts</label>
+    <input type="search" id="shortcutFilter" placeholder="Search actions" autocomplete="off">
+    <div class="shortcutHelp">
+        <button type="button" id="shortcutHelp" aria-label="About keyboard shortcuts" aria-describedby="shortcutHelpText" aria-expanded="false"><i data-lucide="info"></i></button>
+        <div id="shortcutHelpText" class="shortcutHelpText" role="tooltip">Choose Change and press a key combination. Use Disable or Reset to manage bindings. Some browser or operating system shortcuts cannot be captured; try another combination if one does not work. Image tool keys work outside text fields.</div>
+    </div>
+</div>
+<div class="shortcutCategories" role="tablist" aria-label="Shortcut categories">
+    <button type="button" role="tab" id="shortcutTabAll" data-shortcut-scope="all" aria-controls="shortcutSettings" aria-selected="true">All</button>
+    <button type="button" role="tab" id="shortcutTabWorkspace" data-shortcut-scope="workspace" aria-controls="shortcutSettings" aria-selected="false" tabindex="-1">Workspace</button>
+    <button type="button" role="tab" id="shortcutTabEditor" data-shortcut-scope="editor" aria-controls="shortcutSettings" aria-selected="false" tabindex="-1">Code editor</button>
+    <button type="button" role="tab" id="shortcutTabImage" data-shortcut-scope="image" aria-controls="shortcutSettings" aria-selected="false" tabindex="-1">Image editor</button>
+</div>
+<div id="shortcutSettings" class="shortcutList" role="tabpanel" aria-labelledby="shortcutTabAll"></div>
+<p id="shortcutMessage" role="status" aria-live="polite"></p>
+<button type="button" id="shortcutResetAll">Reset all shortcuts</button>
 <?php endif ?>

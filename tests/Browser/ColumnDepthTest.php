@@ -39,13 +39,13 @@ final class ColumnDepthTest extends SiteTest
             // Modified clicks select folders without opening them.
             $folder('level01')->click(['modifiers'=>['Meta']]);
             self::assertSame('true', $folder('level01')->getAttribute('aria-pressed'));
-            self::assertSame('Workspace', $page->locator('#folderName')->textContent());
+            self::assertSame('/', $page->locator('#folderName')->textContent());
             $page->click('#multiSelect');
             $folder('level01')->click();
             self::assertSame('false', $folder('level01')->getAttribute('aria-pressed'));
             $folder('level01')->click();
             self::assertSame('true', $folder('level01')->getAttribute('aria-pressed'));
-            self::assertSame('Workspace', $page->locator('#folderName')->textContent());
+            self::assertSame('/', $page->locator('#folderName')->textContent());
             $page->click('#multiSelect');
             for ($level = 1; $level <= 20; ++$level) {
                 $folder('level' . str_pad((string)$level, 2, '0', STR_PAD_LEFT))->click();

@@ -7,7 +7,7 @@ $profileEmail = fileMagicianCredentials()['email'] ?? 'Account';
 ?>
 <button type="button" id="profileButton" popovertarget="profileMenu" aria-controls="profileMenu"
         aria-expanded="false" aria-label="Profile">
-    <i data-lucide="user-round" aria-hidden="true"></i>
+    <?= titlebarIcon('user-round') ?>
 </button>
 <div id="profileMenu" class="menu" popover aria-label="Profile">
     <div class="profileIdentity">
@@ -17,7 +17,7 @@ $profileEmail = fileMagicianCredentials()['email'] ?? 'Account';
         </div>
     </div>
     <div class="profileAppearance">
-        <?php $inlineAppearance = true; require __DIR__ . '/../Shared/appearance.php'; ?>
+        <?php $inlineAppearance = true; require __DIR__ . '/../Shared/php/appearance.php'; ?>
     </div>
     <div class="profileSection">
         <a id="databaseLink" hidden target="_blank" rel="noopener noreferrer">Database</a>
@@ -25,7 +25,7 @@ $profileEmail = fileMagicianCredentials()['email'] ?? 'Account';
         <button type="button" id="configureTools"><i data-lucide="external-link"></i>Connect hosting tools</button>
     </div>
     <form id="logoutForm" action="<?= htmlspecialchars(authUrl('logout')) ?>" method="post">
-        <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
+        <input type="hidden" name="csrf" value="<?= csrfToken() ?>">
         <button type="submit" class="danger"><i data-lucide="log-out"></i>Log out</button>
     </form>
 </div>

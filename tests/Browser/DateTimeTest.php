@@ -44,7 +44,7 @@ final class DateTimeTest extends SiteTest
             $older->locator('.itemName')->click();
             Expect::locator($page->locator('#details'))->toContainText('Modified 2023-12-31 13:00:00');
             $page->click('#settingsHandler');
-            $tools = $page->frameLocator('#workspacePage');
+            $tools = $page->locator('#settingsDrawer');
             $tools->locator('[data-settings=datetime]')->click();
             $tools->locator('#settings[data-ready=true]')->waitFor();
             self::assertSame(12, $tools->locator('#dateFormat option')->count());
@@ -78,7 +78,7 @@ final class DateTimeTest extends SiteTest
             $page->evaluate('ace.edit(document.querySelector(".editor:not([hidden])")).setValue("unsaved draft")');
             $page->waitForSelector('.tab.unsaved');
             $settings = $page->context()->newPage();
-            $settings->goto($site->url . '?route=settings&section=datetime');
+            $settings->goto($site->url . '?settings=datetime');
             $settings->waitForSelector('#settings[data-ready=true]');
             $settings->locator('#timeFormat')->selectOption('24');
             Expect::locator($page->locator('#details'))->toContainText('Modified 31/12/2023 13:00:00');
@@ -89,12 +89,12 @@ final class DateTimeTest extends SiteTest
             $page->click('#sidebarSource')->click('#sourceHistory');
             $page->waitForSelector('#sourceRecords .checkpointRow small');
             self::assertMatchesRegularExpression('~\\d{2}/\\d{2}/\\d{4} \\d{2}:\\d{2}:\\d{2} [ap]m~i', $page->locator('#sourceRecords .checkpointRow small')->first()->textContent());
-            $page->click('#sidebarServer');
-            $tools->locator('#serverTime')->waitFor();
-            self::assertMatchesRegularExpression('~^\\d{2}/\\d{2}/\\d{4} \\d{2}:\\d{2}:\\d{2} [ap]m Asia/Kolkata$~i', $tools->locator('#serverTime')->textContent());
-            $tools->locator('[data-system-view=history]')->click();
-            $tools->locator('#activityResults .activityRecord .activityTimestamp small')->first()->waitFor();
-            self::assertMatchesRegularExpression('~\\d{2}/\\d{2}/\\d{4} \\d{2}:\\d{2}:\\d{2} [ap]m~i', $tools->locator('#activityResults .activityRecord .activityTimestamp small')->first()->textContent());
+            $server = $page->waitForPopup(fn() => $page->click('#sidebarServer'));
+            $server->locator('#serverTime')->waitFor();
+            self::assertMatchesRegularExpression('~^\\d{2}/\\d{2}/\\d{4} \\d{2}:\\d{2}:\\d{2} [ap]m Asia/Kolkata$~i', $server->locator('#serverTime')->textContent());
+            $server->locator('[data-system-view=history]')->click();
+            $server->locator('#activityResults .activityRecord .activityTimestamp small')->first()->waitFor();
+            self::assertMatchesRegularExpression('~\\d{2}/\\d{2}/\\d{4} \\d{2}:\\d{2}:\\d{2} [ap]m~i', $server->locator('#activityResults .activityRecord .activityTimestamp small')->first()->textContent());
             self::assertSame('dmy', $page->evaluate('localStorage.getItem("fileMagician.datetime.dateFormat")'));
             self::assertSame([], $page->pageErrors());
             $browser->close();

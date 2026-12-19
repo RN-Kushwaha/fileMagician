@@ -111,7 +111,7 @@ final class FilesTest extends SiteTest
         $client->request('scratch/sample.txt', status:404);
         $upload('sample.txt', 'second');
         self::assertSame('second', file_get_contents($this->workspace . '/scratch/sample (1).txt'));
-        $png = file_get_contents($this->root . '/assets/images/logo.png');
+        $png = file_get_contents($this->root . '/images/logo.png');
         $image = $upload('sample.png', $png)['files'][0];
         self::assertStringStartsWith("\x89PNG", $client->request($image['thumbnailUrl']));
         $file = ['id'=>$image['id']];

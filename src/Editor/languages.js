@@ -5,7 +5,7 @@
  */
 export const languages = {
     web: {
-        javascript: ['js'], typescript: ['ts'], json: ['json'],
+        javascript: ['js', 'mjs'], typescript: ['ts'], json: ['json'],
         html: ['html', 'htm'], css: ['css'], scss: ['scss'], sass: ['sass'], less: ['less'],
         xml: ['xml','svg'], markdown: ['md', 'markdown'], razor: ['asp'], twig: ['twig']
     },

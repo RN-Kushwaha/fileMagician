@@ -1,5 +1,5 @@
-import { startSidebarResize } from '../Shared/sidebarResize.js';
-import { byId } from '../Shared/api.js';
+import { startSidebarResize } from '../Shared/js/sidebarResize.js';
+import { byId } from '../Shared/js/api.js';
 
 const aside = byId('explorer');
 const explorer = document.createElement('div');

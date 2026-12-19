@@ -1,6 +1,6 @@
-import { routeUrl } from '../Shared/routes.js';
+import { routeUrl } from '../Shared/js/routes.js';
 /** Resolve commands within one pane's private working directory using the file API. */
-import { request, mutate } from '../Shared/api.js';
+import { request, mutate } from '../Shared/js/api.js';
 import { refreshTree } from '../Files/tree';
 
 function split(id) {

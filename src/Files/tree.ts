@@ -1,17 +1,17 @@
-import { routeUrl } from '../Shared/routes.js';
+import { routeUrl } from '../Shared/js/routes.js';
 import { makeFileDraggable, makeFolderDropTarget } from './drag.js';
 /**
  * Build the file tree on demand and remember expanded folders for this session. Route
  * keyboard, menu and drag actions through the same workspace operations.
  */
-import { showPanel, hidePanel, decide } from '../Shared/panels.js';
+import { showPanel, hidePanel, decide } from '../Shared/js/panels.js';
 import { ChevronRight, Ellipsis, File, Folder, FolderOpen, Bookmark, FilePlus2, FolderPlus, ClipboardPaste, FileArchive, Pencil, Scissors, Copy, Trash2, Link2, createElement } from 'lucide';
-import { fail, mutate, notify, request } from '../Shared/api.js';
+import { fail, mutate, notify, request } from '../Shared/js/api.js';
 import { addBookmark } from '../Storage/shortcuts.js';
 import { fileIcon } from './file-icon.js';
 import { copyLinks, copyPathActions } from './clipboard.js';
-import { showSkeleton } from '../Shared/loading.js';
-import { dismissContextMenu } from '../Shared/overlay-motion.js';
+import { showSkeleton } from '../Shared/js/loading.js';
+import { dismissContextMenu } from '../Shared/js/overlay-motion.js';
 
 interface Entry {
     id: string;
@@ -33,6 +33,7 @@ const nodes = new Map<string, TreeNode>();
 const pendingLoads = new Map<string, {generation: number; promise: Promise<void>}>();
 let selected = '/';
 let version = 0;
+let showHidden = localStorage.getItem('folderHidden') === 'true';
 let clipboard: { id: string; copy: boolean } | undefined;
 let onSelect: (node: TreeNode) => Promise<void>;
 let onChange: () => void;
@@ -42,6 +43,10 @@ export function hasNode(id: string) {
 }
 
 const collator = new Intl.Collator(undefined, {numeric: true});
+
+function isShown(entry: Entry): boolean {
+    return showHidden || !entry.text.startsWith('.');
+}
 
 async function load(id: string, generation: number) {
     const result = await request(routeUrl('files', {operation:'get_node', id:id === '/' ? '#' : id}));
@@ -211,7 +216,9 @@ function render() {
         const node = nodes.get(id)!;
         const open = expanded.has(id) || (!!query && children.has(id));
         list.append(row(node, depth, !!query && node.text.toLocaleLowerCase().includes(query), open));
-        if (open) for (const child of children.get(id) ?? []) visit(child.id, depth + 1);
+        if (open) for (const child of children.get(id) ?? []) {
+            if (isShown(child)) visit(child.id, depth + 1);
+        }
     }
     if (nodes.size) visit('/', 0);
     tree.replaceChildren(list);
@@ -340,7 +347,7 @@ export async function startTree(open: typeof onSelect, changed: typeof onChange)
                 expanded.add(id);
                 await load(id, generation);
                 if (generation !== version) return;
-                queue.push(...(children.get(id) ?? []).filter(entry => entry.type !== 'file').map(entry => entry.id));
+                queue.push(...(children.get(id) ?? []).filter(entry => entry.type !== 'file' && isShown(entry)).map(entry => entry.id));
                 if (++count >= 500 && queue.length) {
                     notify('Expanded 500 folders. Open remaining folders individually.', 'info');
                     break;
@@ -351,6 +358,11 @@ export async function startTree(open: typeof onSelect, changed: typeof onChange)
     });
     onChange = changed;
     search.oninput = render;
+    window.addEventListener('storage', event => {
+        if (event.key !== 'folderHidden') return;
+        showHidden = event.newValue === 'true';
+        if (nodes.size) render();
+    });
     dismissContextMenu(menu);
     document.querySelector('#logoutForm')!.addEventListener('submit', event => {
         if (event.defaultPrevented) return;

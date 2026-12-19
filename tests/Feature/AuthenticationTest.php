@@ -10,6 +10,13 @@ use Tests\Client;
 
 final class AuthenticationTest extends SiteTest
 {
+    public function testDevelopmentRouterServesPublicLogo(): void
+    {
+        $client = $this->server(router:realpath(self::PROJECT . '/tools/dev-router.php'));
+        self::assertSame(file_get_contents(self::PROJECT . '/public/images/logo.png'), $client->request('images/logo.png'));
+        $client->request('images/missing.png', status:404);
+    }
+
     public function testServerInformationRequiresSignInAndSupportsSearch(): void
     {
         $client = $this->server();
@@ -159,8 +166,10 @@ ROUTER);
         }
         $guest = $client->cookie;
         $login = $client->request('?route=login');
-        self::assertStringContainsString('assets/css/style.css', $login);
-        self::assertMatchesRegularExpression('~href="/?favicon\.ico"~', $login);
+        $assets = $this->assetDirectory($this->root);
+        $icons = $assets === 'assets/' ? '' : $assets;
+        self::assertStringContainsString($assets . 'css/style.css', $login);
+        self::assertMatchesRegularExpression('~href="/?' . preg_quote($icons, '~') . 'favicon-32x32\.png"~', $login);
         self::assertStringNotContainsString('.php', $login);
         foreach ([[self::EMAIL, 'wrong'], ['other@example.test', $this->password]] as [$email, $password]) {
             $result = $client->request('?route=login', ['signin'=>'y','email'=>$email,'password'=>$password]);
@@ -170,12 +179,13 @@ ROUTER);
         $home = $client->login($this->password);
         self::assertNotSame($guest, $client->cookie);
         self::assertStringContainsString('id="fileTree"', $home);
-        self::assertMatchesRegularExpression('~href="/?favicon\.ico"~', $home);
-        self::assertMatchesRegularExpression('~href="/?favicon\.ico"~', $client->request('?route=image'));
+        self::assertMatchesRegularExpression('~href="/?' . preg_quote($icons, '~') . 'favicon-32x32\.png"~', $home);
+        self::assertMatchesRegularExpression('~href="/?' . preg_quote($icons, '~') . 'favicon-32x32\.png"~', $client->request('?route=image'));
         self::assertStringNotContainsString('.php', $home);
         self::assertStringNotContainsString(PHP_VERSION, $home);
         foreach (['assets/css/style.css','assets/js/manager.js','assets/js/image.js','assets/js/ace.js',
-            'assets/js/ace-web.js','assets/js/ace-php.js','assets/js/ace-code.js','favicon.ico','assets/images/logo.png'] as $path) {
+            'assets/js/ace-web.js','assets/js/ace-php.js','assets/js/ace-code.js','favicon.ico','images/logo.png'] as $path) {
+            if (str_starts_with($path, 'assets/')) $path = $assets . substr($path, 7);
             self::assertSame(file_get_contents($this->root . '/' . $path), $client->request($path));
         }
         foreach (['index.php','login.php','git.php','file.php','?route=unknown','?route[]=files','scratch/hello.txt'] as $path) {

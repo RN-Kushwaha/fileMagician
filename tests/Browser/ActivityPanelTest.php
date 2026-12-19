@@ -8,6 +8,41 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 final class ActivityPanelTest extends SiteTest
 {
+    public function testEmptyErrorsAndFilteredResults(): void
+    {
+        if (!extension_loaded('pdo_sqlite')) self::markTestSkipped('Optional SQLite extension absent.');
+        $site = $this->server(['FILEMAGICIAN_SQLITE'=>'1']);
+        $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
+        try {
+            $browser = $driver->chromium()->launch();
+            $page = $browser->newPage();
+            $page->goto($site->url);
+            $page->locator('#inputEmail')->fill(self::EMAIL);
+            $page->locator('#inputPassword')->fill($this->password);
+            $page->click('[name=signin]');
+            $page->goto($site->url . '?route=server&view=errors');
+            $page->waitForSelector('#activityResults .activityEmpty p:has-text("No errors recorded")');
+            self::assertSame('none', $page->locator('.activityEmpty')->evaluate('node => getComputedStyle(node).borderStyle'));
+            self::assertTrue($page->locator('#activityDates input[name=from]')->isVisible());
+            self::assertTrue($page->locator('#activityDates input[name=until]')->isVisible());
+            self::assertTrue($page->evaluate('Math.abs(document.querySelector("#activityDates").getBoundingClientRect().top - document.querySelector(".activityField").getBoundingClientRect().top) < 2'));
+            $page->locator('#activityDates input[name=from]')->fill('2099-01-01');
+            $page->click('#activityFilters button[aria-label="Search records"]');
+            $page->waitForSelector('#activityResults .activityEmpty p:has-text("No matching records")');
+            $page->click('#activityFilters button[aria-label="Reset filters"]');
+            $page->waitForSelector('#activityResults .activityEmpty p:has-text("No errors recorded")');
+            self::assertSame('', $page->locator('#activityDates input[name=from]')->inputValue());
+            $page->setViewportSize(390, 844);
+            self::assertTrue($page->evaluate('document.querySelector("#activity").scrollWidth <= 390'));
+            $page->locator('#activityFilters input[name=q]')->fill('missing');
+            $page->click('#activityFilters button[aria-label="Search records"]');
+            $page->waitForSelector('#activityResults .activityEmpty p:has-text("No matching records")');
+            self::assertStringContainsString('clear the filters', $page->locator('.activityEmpty')->textContent());
+            self::assertSame([], $page->pageErrors());
+            $browser->close();
+        } finally { $driver->close(); }
+    }
+
     public static function modes(): iterable
     {
         yield 'file-only' => [false];
@@ -75,7 +110,6 @@ final class ActivityPanelTest extends SiteTest
             self::assertSame($typeWidth, $typeGrip->evaluate('grip => grip.parentElement.getBoundingClientRect().width'));
             self::assertNull($page->evaluate('localStorage.getItem("fileMagician.activityWidths.history")'));
             $page->locator('#activityFilters input[name=q]')->fill('story');
-            $page->click('#activityDateToggle');
             $page->waitForSelector('#activityDates:visible');
             $page->click('#activityFilters button[aria-label="Search records"]');
             $page->waitForSelector('#activityResults .activityRecord strong:has-text("story.txt")');
@@ -87,7 +121,7 @@ final class ActivityPanelTest extends SiteTest
             $page->click('#activityResults button[aria-label="Restore"]');
             $page->locator('input[aria-label="Restore as"]')->fill('copy.txt');
             $page->click('#activityResults button[aria-label="Restore as"]');
-            $page->waitForSelector('#activityResults p:has-text("No matching records")');
+            $page->waitForSelector('#activityResults p:has-text("No saved versions")');
             self::assertSame('Old text',file_get_contents($this->workspace . '/scratch/copy.txt'));
             $site->files('delete_node', ['id'=>'scratch/copy.txt']);
             $page->click('.systemNav [data-system-view=history]');
@@ -98,11 +132,21 @@ final class ActivityPanelTest extends SiteTest
             self::assertTrue($page->evaluate('document.querySelector("#activity").scrollWidth <= 390'));
             $page->click('#activityResults button[aria-label="Restore"]');
             $page->click('#activityResults button[aria-label="Restore as"]');
-            $page->waitForSelector('#activityResults p:has-text("No matching records")');
+            $page->waitForSelector('#activityResults p:has-text("Trash is empty")');
             self::assertSame('Old text',file_get_contents($this->workspace . '/scratch/copy.txt'));
             if ($indexed) {
                 $page->click('.systemNav [data-system-view=activity]');
                 $page->waitForSelector('#activityResults table tbody .activityRecord');
+                self::assertTrue($page->evaluate(<<<'JS'
+                    () => {
+                        const main = document.querySelector('.systemLayout > main');
+                        const footer = document.querySelector('#metadata');
+                        const pinned = () => Math.abs(footer.getBoundingClientRect().bottom - innerHeight) < 1;
+                        if (!pinned()) return false;
+                        main.scrollTop = main.scrollHeight;
+                        return main.scrollTop > 0 && pinned() && window.scrollY === 0;
+                    }
+                    JS));
                 $page->waitForSelector('#activityPager button[aria-label="Next page"] svg');
                 $page->click('#activityPager button[aria-label="Next page"]');
                 $page->waitForSelector('#activityPager span:text-is("Page 2")');

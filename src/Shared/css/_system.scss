@@ -1,0 +1,249 @@
+/* Navigation and compact content spacing for the standalone workspace pages. */
+.systemPage {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
+    background: var(--surface);
+    > :is(.topbar, #metadata) { flex: none; }
+}
+.systemLayout {
+    display: grid;
+    grid-template-columns: var(--desktop-sidebar-width) 6px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+}
+.systemLayout:has(> .systemNav[hidden]) { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.systemLayout .systemNav {
+    width: 100%;
+    h2 { margin: 3px 8px 5px; }
+    nav {
+        display: grid;
+        gap: 1px;
+        overflow: auto;
+    }
+    span { margin: 12px 8px 2px; color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+    a {
+        position: relative;
+        padding: 5px 8px;
+        color: var(--ink);
+        font-size: 13px;
+        text-decoration: none;
+        &:hover { background: var(--hover); }
+        &[aria-current=page] {
+            background: var(--wash);
+            color: var(--accent);
+            font-weight: 600;
+            &::before {
+                content: '';
+                position: absolute;
+                inset-block: 0;
+                inset-inline-start: 0;
+                width: 2px;
+                background: currentColor;
+                pointer-events: none;
+            }
+        }
+    }
+}
+.systemLayout > main {
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    max-width: 1280px;
+    box-sizing: border-box;
+    overflow: auto;
+    padding: 13px clamp(12px, 2vw, 24px) 22px;
+}
+.topbar .pageHeading {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0 6px;
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+@media (max-width: 520px) {
+    .topbar:has(.pageHeading:not([hidden])) { flex-wrap: wrap; }
+    .topbar .pageHeading { order: 1; flex-basis: 100%; padding-block: 2px; }
+}
+
+.settingsContent { max-width: 570px; }
+.workspaceChoice, .workspaceSubfolder {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+}
+.workspaceChoice { gap: 8px; }
+.workspaceChoice:not(:has(option[value=folder]:checked)) :is(.workspaceSubfolder, [data-browse-folders]) { display: none; }
+[data-settings-panel=workspace] { max-width: none; min-width: 0; }
+[data-settings-panel=workspace] > p { overflow-wrap: anywhere; }
+#workspaceSettings button { justify-self: start; }
+.workspacePickerRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.workspacePickerRow :is(output, span) { min-width: 0; overflow-wrap: anywhere; }
+.workspacePickerControls select { flex: 1 1 150px; min-width: 0; }
+.workspacePickerToolbar {
+    flex-wrap: nowrap;
+    gap: 6px;
+    [data-folder-up] {
+        flex: none;
+        min-height: 28px;
+        padding: 4px 6px;
+        svg { width: 16px; height: 16px; }
+    }
+    [data-folder-location] { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .workspaceHiddenFolders {
+        display: inline-flex;
+        align-items: center;
+        flex: none;
+        gap: 5px;
+        margin: 0;
+        min-height: 0;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+}
+#workspaceFolderBrowser {
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--paper);
+    [role=status]:empty { display: none; }
+    ul {
+        list-style: none;
+        margin: 8px 0;
+        padding: 0;
+        max-height: 170px;
+        overflow-y: auto;
+    }
+    li button {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 8px;
+        width: 100%;
+        min-height: 34px;
+        text-align: start;
+        border-color: transparent;
+        background: transparent;
+        &:hover { background: var(--hover); }
+        svg { width: 15px; flex: none; }
+        span { min-width: 0; overflow-wrap: anywhere; }
+    }
+}
+#settings:has(#workspaceFolderBrowser:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+    :is([data-settings-panel=workspace], #workspaceSettings, .workspaceChoice, .workspaceSubfolder, #workspaceFolderBrowser) {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+    }
+    #workspaceSettings > button[type=submit] { display: none; }
+    #workspaceFolderBrowser {
+        ul { flex: 1 1 0; min-height: min(120px, 22dvh); max-height: none; }
+        > button { align-self: flex-start; }
+    }
+}
+#settingsDrawer {
+    display: flex;
+    flex-direction: column;
+    inset: 0 0 0 auto;
+    width: min(800px, 74vw);
+    max-width: calc(100vw - 8px);
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 0;
+    overflow: hidden;
+    > header {
+        flex: none;
+        justify-content: space-between;
+        gap: 8px;
+        margin: 0;
+        padding: 7px 12px;
+        border-bottom: 1px solid var(--line);
+    }
+    > header h2 { font-size: 16px; }
+    > header button { min-height: 30px; padding: 4px 6px; }
+    .systemLayout { grid-template-columns: minmax(155px, 23%) minmax(0, 1fr); }
+    .systemNav { max-width: none; }
+}
+#settingsDrawerContent {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    > [role=status] { padding: 12px; }
+}
+@media (max-width: 720px) {
+    #settingsDrawer { width: calc(100vw - 8px); }
+}
+.settingsContent .options { gap: 8px; }
+.settingsContent .options label:not([for]) { min-height: 25px; }
+.settingsContent .options :is(select,input:not([type=checkbox])) {
+    min-height: 32px;
+    padding-block: 4px;
+    padding-inline: 8px var(--select-end-space, 8px);
+}
+.settingsNote, .settingsContent p { color: var(--muted); font-size: 12px; margin: 13px 0 0; }
+#settings [data-settings-panel=workspace] > p { margin: 0 0 8px; }
+.shortcutList { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; font-size: 13px; }
+.shortcutList dt { font-weight: 600; }
+.shortcutList dd { margin: 0; color: var(--muted); }
+@media (max-width: 720px) {
+    .systemLayout {
+        display: flex;
+        flex-direction: column;
+        > main { flex: 1; }
+    }
+    .systemLayout .systemNav {
+        flex: none;
+        width: auto;
+        max-width: none;
+        border: 0;
+        border-bottom: 1px solid var(--line);
+        padding-block: 3px;
+        h2, nav span { display: none; }
+        nav { display: flex; position: static; }
+        nav a { white-space: nowrap; }
+    }
+}
+
+.settingsContent #appearanceSwatches {
+    flex-wrap: wrap;
+    margin: 0 0 8px;
+}
+.buildInformation { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.buildInformationHeader { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.buildInformationHeader h2 { margin: 0; }
+.buildInformationHeader button { min-height: 30px; padding: 4px 8px; font-size: 12px; }
+.buildInformationHeader button svg { width: 14px; height: 14px; }
+.buildInformation dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 10px; margin: 10px 0 0; }
+.buildInformation dt { color: var(--muted); font-size: 11px; }
+.buildInformation dd { margin: 2px 0 0; overflow-wrap: anywhere; font-size: 13px; }
+
+.settingsContent:has(#shortcutSettings) { max-width: 1050px; container: shortcuts / inline-size; }
+.shortcutHeader { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-top: 10px; }
+.shortcutHeader label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.shortcutHelp { position: relative; }
+#shortcutHelp { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; min-height: 0; padding: 4px; border: 0; background: transparent; color: var(--muted); }
+#shortcutHelp svg { width: 16px; height: 16px; }
+.shortcutHelpText { position: absolute; z-index: 5; right: 0; top: calc(100% + 4px); width: min(260px, calc(100vw - 36px)); box-sizing: border-box; padding: 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); box-shadow: 0 5px 18px #17234a26; font-size: 11px; line-height: 1.4; visibility: hidden; opacity: 0; }
+.shortcutHelp:is(:hover, :focus-within) .shortcutHelpText, #shortcutHelp[aria-expanded="true"] + .shortcutHelpText { visibility: visible; opacity: 1; }
+.shortcutCategories { display: flex; gap: 3px; overflow-x: auto; margin-top: 12px; border-bottom: 1px solid var(--line); }
+.shortcutCategories button { flex: none; min-height: 30px; padding: 4px 9px; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.shortcutCategories button[aria-selected="true"] { color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
+.shortcutCategories button:hover { background: var(--hover); }
+#shortcutSettings { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 20px; row-gap: 3px; margin-top: 6px; }
+.shortcutGroup { grid-column: 1 / -1; margin: 20px 0 4px; font-size: 13px; color: var(--ink); }
+.shortcutEmpty { grid-column: 1 / -1; }
+@container shortcuts (min-width: 760px) { #shortcutSettings { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.shortcutRow { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(75px, auto) repeat(3, auto); gap: 5px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.shortcutRow kbd { text-align: right; white-space: nowrap; color: var(--muted); }
+.shortcutRow button { min-height: 26px; padding: 2px 6px; font-size: 11px; }
+@media (max-width: 480px) { .shortcutRow { grid-template-columns: minmax(0, 1fr) auto; } .shortcutRow button { grid-row: auto; } }
+#shortcutMessage:empty { display: none; }
+#shortcutFilter { width: 100%; min-width: 0; }
+#shortcutResetAll { margin-top: 12px; }

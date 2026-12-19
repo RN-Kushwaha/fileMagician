@@ -2,10 +2,11 @@
 declare(strict_types=1);
 
 /**
- * Locate private workspace and account state for a checkout or hosted install. Validate
+ * Locate the managed workspace and private state for a checkout or hosted install. Validate
  * separation from the document root and open shared lock files.
  */
 namespace FileMagician\Storage;
+use FileMagician\Files\Workspace;
 use RuntimeException;
 
 if (PHP_SAPI !== 'cli' && !defined('FM_PUBLIC')) {
@@ -27,15 +28,21 @@ final class State
         return 'filemagician-' . substr(hash('sha256', self::project()), 0, 12);
     }
 
-    private static function webRoot(): ?string
+    public static function siteRoot(): ?string
     {
         if (PHP_SAPI === 'cli') return null;
         $root = realpath($_SERVER['DOCUMENT_ROOT'] ?? '');
         if (!$root || $root === '/' || !str_starts_with(FM_PUBLIC . '/', $root . '/')) {
             throw new RuntimeException('Cannot verify the document root.');
         }
-        // An addon domain can itself be a child of the main public_html directory.
-        if (preg_match('~^(.+?/(?:public_html|httpdocs|htdocs))(?:/|$)~i', $root, $match)) {
+        return $root;
+    }
+
+    private static function webRoot(): ?string
+    {
+        $root = self::siteRoot();
+        // State must stay private even if this domain is inside another web root.
+        if ($root && preg_match('~^(.+?/(?:public_html|httpdocs|htdocs))(?:/|$)~i', $root, $match)) {
             return $match[1];
         }
         return $root;
@@ -62,8 +69,9 @@ final class State
 
     public static function workspace(): string
     {
-        $configured = getenv('FILEMAGICIAN_ROOT');
-        if ($configured !== false && $configured !== '') return $configured;
+        if (($configured = self::workspaceOverride()) !== '') return $configured;
+        if ($selection = self::workspaceSelection()) return $selection['path'];
+        if (defined('FM_LOCAL_DEV') && ($configured = getenv('FILEMAGICIAN_DEV_WORKSPACE'))) return $configured;
         $file = self::directory() . '/workspace.txt';
         if (is_link($file)) throw new RuntimeException('Invalid workspace configuration.');
         if (is_file($file)) {
@@ -71,7 +79,146 @@ final class State
             if ($path === '' || !str_starts_with($path, '/')) throw new RuntimeException('Workspace path must be absolute.');
             return $path;
         }
-        return self::base() . '/files';
+        if (defined('FM_LOCAL_DEV')) return self::siteRoot();
+        $legacy = self::base() . '/files';
+        if (!defined('FM_PACKAGED') || is_dir($legacy)) return $legacy;
+        return self::siteRoot();
+    }
+
+    public static function workspaceOverride(): string
+    {
+        return (string) getenv('FILEMAGICIAN_ROOT');
+    }
+
+    public static function canChooseWorkspace(): bool
+    {
+        return self::workspaceOverride() === '' && (defined('FM_PACKAGED') || self::developmentHome() !== null);
+    }
+
+    public static function developmentHome(): ?string
+    {
+        if (!defined('FM_LOCAL_DEV') || defined('FM_PACKAGED')) return null;
+        $configured = getenv('FILEMAGICIAN_DEV_HOME');
+        $path = $configured ? realpath($configured) : false;
+        return $path && $path !== '/' && is_dir($path) ? $path : null;
+    }
+
+    private static function workspaceSelection(): ?array
+    {
+        $file = self::directory() . '/workspace.json';
+        clearstatcache(true, $file);
+        if (is_link($file)) throw new RuntimeException('Invalid workspace selection.');
+        if (!is_file($file)) return null;
+        $selection = json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
+        if (!is_string($selection['path'] ?? null) || !str_starts_with($selection['path'], '/')
+            || !is_string($selection['version'] ?? null)) {
+            throw new RuntimeException('Invalid workspace selection.');
+        }
+        return $selection;
+    }
+
+    /** Change the token namespace after each switch, including a switch back. */
+    public static function workspaceVersion(): string
+    {
+        if (self::canChooseWorkspace() && ($selection = self::workspaceSelection())) return $selection['version'];
+        if (defined('FM_LOCAL_DEV') && self::workspaceOverride() === '') return self::workspace();
+        return '';
+    }
+
+    /** Refuse to follow filesystem changes that redirect a saved selection. */
+    public static function assertWorkspaceSelection(string $path): void
+    {
+        if (self::canChooseWorkspace() && self::workspaceSelection() !== null && realpath($path) !== $path) {
+            throw new RuntimeException('The saved workspace folder is no longer available. Choose a folder in Settings.', 400);
+        }
+    }
+
+    /** Validate a workspace selection before publishing it. */
+    public static function chooseWorkspace(mixed $mode, mixed $folder): string
+    {
+        if (!self::canChooseWorkspace()) throw new RuntimeException('The workspace is managed by the server configuration.', 403);
+        $home = self::developmentHome();
+        $site = self::siteRoot();
+        $path = match ($mode) {
+            'site' => self::browseFolder($site, ''),
+            'home' => $home ? self::browseFolder($home, '') : throw new RuntimeException('The home folder is available only in local development.', 400),
+            'folder' => is_string($folder) && $folder !== '' ? self::browseFolder($home ?? $site, $folder) : null,
+            default => null,
+        };
+        if (!$path || !is_writable($path)) {
+            throw new RuntimeException('Choose an existing readable and writable folder.', 400);
+        }
+        $state = self::directory();
+        if (stat($path)['dev'] !== stat($state)['dev']
+            || str_starts_with($state . '/', $path . '/') || str_starts_with($path . '/', $state . '/')) {
+            throw new RuntimeException('The workspace and private state must be separate and on the same filesystem.', 400);
+        }
+        return $path;
+    }
+
+    private static function browseFolder(string $root, mixed $relative): string
+    {
+        if (!is_string($relative) || strlen($relative) > 2048 || substr_count($relative, '/') >= 32) {
+            throw new RuntimeException('Choose a folder within the browser root.', 400);
+        }
+        $path = $root;
+        foreach ($relative === '' ? [] : explode('/', $relative) as $name) {
+            Workspace::checkName($name);
+            $path .= '/' . $name;
+            if (is_link($path)) throw new RuntimeException('Choose a folder without symbolic links.', 400);
+        }
+        $resolved = realpath($path);
+        if (!$resolved || !is_dir($resolved) || !is_readable($resolved) || !is_executable($resolved)
+            || !self::isBrowsableFolder($resolved, $root, self::directory())) {
+            throw new RuntimeException('Choose an existing accessible folder.', 400);
+        }
+        return $resolved;
+    }
+
+    /** Show immediate subfolders only. Never return absolute paths or files. */
+    public static function workspaceFolders(mixed $relative): array
+    {
+        if (!self::canChooseWorkspace()) throw new RuntimeException('The workspace is managed by the server configuration.', 403);
+        $root = self::developmentHome() ?? self::siteRoot();
+        $path = self::browseFolder($root, $relative);
+        $state = self::directory();
+        $folders = [];
+        foreach (new \FilesystemIterator($path) as $entry) {
+            $name = $entry->getFilename();
+            if ($entry->isLink() || !$entry->isDir() || !$entry->isReadable()
+                || !is_executable($entry->getPathname()) || !self::isBrowsableFolder($entry->getPathname(), $root, $state)) continue;
+            try {
+                Workspace::checkName($name);
+            } catch (RuntimeException) {
+                continue;
+            }
+            $folders[] = $name;
+            if (count($folders) >= 5000) throw new RuntimeException('This folder has too many subfolders to list.', 413);
+        }
+        natcasesort($folders);
+        return ['folders'=>array_values($folders)];
+    }
+
+    private static function isBrowsableFolder(string $path, string $root, string $state): bool
+    {
+        return Workspace::isSiteWorkspace($path, $root)
+            && !str_starts_with(strtolower($path) . '/', strtolower($state) . '/');
+    }
+
+    /** Atomically save the selection while the caller holds the configuration lock. */
+    public static function saveWorkspace(string $path): void
+    {
+        $state = self::directory();
+        $version = bin2hex(random_bytes(16));
+        $stage = $state . '/workspace-' . $version;
+        $data = json_encode(compact('path', 'version'), JSON_THROW_ON_ERROR);
+        try {
+            if (file_put_contents($stage, $data) !== strlen($data) || !rename($stage, $state . '/workspace.json')) {
+                throw new RuntimeException('Could not save the workspace.');
+            }
+        } finally {
+            if (is_file($stage)) unlink($stage);
+        }
     }
 
     public static function directory(): string

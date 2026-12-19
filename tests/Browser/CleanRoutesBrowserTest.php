@@ -16,7 +16,7 @@ final class CleanRoutesBrowserTest extends SiteTest
     {
         file_put_contents($this->workspace . '/example #%.php', '<?php echo 42;');
         $app = $this->unpack($folder . '/');
-        copy($app . 'assets/images/logo.png', $this->workspace . '/logo #.png');
+        copy($app . 'images/logo.png', $this->workspace . '/logo #.png');
         $clean = $this->server(['FM_TEST_ROOT'=>$app, 'FM_TEST_PREFIX'=>'/' . $prefix], prefix:$prefix . '/',
             router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'));
         $fallback = $this->server(prefix:$prefix . '/');
