@@ -51,6 +51,25 @@ button:hover { background: var(--paper); }
 button:disabled { opacity: .55; cursor: default; }
 .primary { background: var(--solid); color: white; border-color: transparent; }
 .primary:hover { background: color-mix(in srgb, var(--solid), black 15%); text-decoration: none; }
+.iconButton {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    &:hover:enabled { color: var(--ink); background: var(--hover); }
+    &[aria-pressed=true], &[aria-expanded=true] { color: var(--accent); background: var(--wash); }
+    &.danger { color: var(--danger); }
+    svg { width: 15px; height: 15px; }
+}
+.compactButton { min-height: 28px; padding: 3px 8px; border-radius: 6px; font-size: 12px; gap: 5px; }
+.compactButton svg { width: 15px; height: 15px; }
 input[type=checkbox] {
     appearance: none;
     box-sizing: border-box;

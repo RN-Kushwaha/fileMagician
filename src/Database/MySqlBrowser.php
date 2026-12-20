@@ -1,0 +1,455 @@
+<?php
+declare(strict_types=1);
+
+namespace FileMagician\Database;
+
+use PDO;
+use PDOException;
+use RuntimeException;
+
+/** Read one configured schema with bounded, parameterized requests. */
+final class MySqlBrowser
+{
+    private const PAGE_SIZE = 25;
+    private const MAX_OFFSET = 100000;
+    public const BINARY = ['binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob', 'bit',
+        'geometry', 'point', 'linestring', 'polygon', 'multipoint', 'multilinestring', 'multipolygon', 'geometrycollection'];
+    private const TEXT = ['char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext', 'enum', 'set', 'json'];
+
+    public static function requireDriver(): void
+    {
+        if (!class_exists(PDO::class) || !in_array('mysql', PDO::getAvailableDrivers(), true)) {
+            throw new RuntimeException('Enable the pdo_mysql PHP extension to browse databases.', 503);
+        }
+    }
+
+    public static function environmentProfiles(): array
+    {
+        $setting = getenv('FILEMAGICIAN_DATABASES');
+        if ($setting === false || trim($setting) === '') return [];
+        $profiles = json_decode($setting, true, 16);
+        if (!is_array($profiles) || !array_is_list($profiles) || count($profiles) > 32) self::invalidConfig();
+        $connections = [];
+        foreach ($profiles as $index => $profile) {
+            if (!is_array($profile)) self::invalidConfig();
+            try {
+                $connections['env-' . $index] = self::profile($profile, true);
+            } catch (RuntimeException) {
+                self::invalidConfig();
+            }
+        }
+        return $connections;
+    }
+
+    public static function profile(#[\SensitiveParameter] array $input, bool $environment = false): array
+    {
+        $name = $input['name'] ?? null;
+        $schema = $input['schema'] ?? null;
+        $user = $input['user'] ?? null;
+        $password = $input['password'] ?? null;
+        $host = $input['host'] ?? 'localhost';
+        $rawPort = $input['port'] ?? 3306;
+        $port = filter_var($rawPort, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1, 'max_range'=>65535]]);
+        $ca = $environment ? ($input['sslCa'] ?? null) : null;
+        if (!self::validIdentifier($name) || trim($name) === '' || strlen($name) > 120 || !self::validIdentifier($schema)
+            || !self::validIdentifier($user) || trim($user) === '' || !is_string($password) || str_contains($password, "\0")
+            || (!$environment && (strlen($password) > 1024 || preg_match('//u', $password) !== 1))
+            || !is_string($host) || !preg_match('/^[a-z0-9][a-z0-9.-]{0,252}$/iD', $host)
+            || (!is_string($rawPort) && !is_int($rawPort)) || $port === false
+            || ($ca !== null && (!is_string($ca) || !str_starts_with($ca, '/')))) {
+            throw new RuntimeException('Enter a valid connection name, database, host, port, username and password.', 400);
+        }
+        if (in_array(strtolower($schema), ['mysql', 'sys', 'information_schema', 'performance_schema'], true)) {
+            throw new RuntimeException('Choose an application database.', 400);
+        }
+        $name = trim($name);
+        return compact('name', 'schema', 'user', 'password', 'host', 'port', 'ca');
+    }
+
+    public static function browse(#[\SensitiveParameter] array $profile, string $operation, array $input = []): array
+    {
+        if ($operation === 'query') {
+            $statement = SelectQuery::parse($input['sql'] ?? null);
+            if ($statement['schema'] !== null && $statement['schema'] !== $profile['schema']) {
+                throw new RuntimeException('Select a table in the connection’s database.', 400);
+            }
+        }
+        try {
+            $options = [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES=>false,
+                PDO::ATTR_STRINGIFY_FETCHES=>true, PDO::ATTR_TIMEOUT=>4, \Pdo\Mysql::ATTR_LOCAL_INFILE=>false];
+            if ($operation === 'rowWrite') $options[\Pdo\Mysql::ATTR_FOUND_ROWS] = true;
+            $ca = $profile['ca'];
+            if ($ca === null && !in_array(strtolower($profile['host']), ['localhost', '127.0.0.1'], true)) {
+                $locations = function_exists('openssl_get_cert_locations') ? openssl_get_cert_locations() : [];
+                foreach (['ini_cafile', 'default_cert_file'] as $setting) {
+                    $candidate = $locations[$setting] ?? '';
+                    if ($candidate !== '' && is_file($candidate) && is_readable($candidate)) { $ca = $candidate; break; }
+                }
+                if ($ca === null) throw new RuntimeException('The PHP host needs a trusted CA bundle to connect to a remote database.', 503);
+            }
+            if ($ca !== null) {
+                if (!defined(\Pdo\Mysql::class . '::ATTR_SSL_VERIFY_SERVER_CERT')) {
+                    throw new RuntimeException('This PDO MySQL build cannot verify the remote database certificate.', 503);
+                }
+                $options[\Pdo\Mysql::ATTR_SSL_CA] = $ca;
+                $options[\Pdo\Mysql::ATTR_SSL_VERIFY_SERVER_CERT] = true;
+            }
+            $pdo = new PDO('mysql:host=' . $profile['host'] . ';port=' . $profile['port'] . ';charset=utf8mb4',
+                $profile['user'], $profile['password'], $options);
+            if ($ca !== null && !$pdo->query("SHOW SESSION STATUS LIKE 'Ssl_cipher'")->fetchColumn(1)) {
+                throw new RuntimeException('The database did not negotiate TLS.', 503);
+            }
+            if (stripos((string) $pdo->getAttribute(PDO::ATTR_SERVER_VERSION), 'MariaDB') !== false) {
+                $pdo->exec('SET SESSION max_statement_time = 5');
+            } else {
+                $pdo->exec('SET SESSION max_execution_time = 5000');
+            }
+            if ($operation === 'rowWrite') {
+                $pdo->exec("SET SESSION sql_mode = IF(FIND_IN_SET('STRICT_ALL_TABLES', @@sql_mode), @@sql_mode,
+                    CONCAT_WS(',', NULLIF(@@sql_mode, ''), 'STRICT_ALL_TABLES'))");
+                return self::rowAction($pdo, $profile['schema'], $input, true);
+            }
+            $pdo->exec('START TRANSACTION READ ONLY');
+            try {
+                $schema = $profile['schema'];
+                return match ($operation) {
+                    'test' => self::testSchema($pdo, $schema),
+                    'tables' => self::tables($pdo, $schema),
+                    'schema' => self::schemaDiagram($pdo, $schema),
+                    'structure' => self::structure($pdo, $schema, $input['table'] ?? null),
+                    'rowForm' => self::rowAction($pdo, $schema, $input, false),
+                    'rows' => self::rows($pdo, $schema, $input),
+                    'query' => self::rows($pdo, $schema, ['table'=>$statement['table']], $statement),
+                };
+            } finally {
+                $pdo->exec('ROLLBACK');
+            }
+        } catch (PDOException $error) {
+            $code = (int) ($error->errorInfo[1] ?? 0);
+            if ($operation === 'rowWrite') {
+                $message = match ($code) {
+                    1048, 1364 => 'Enter values for all required fields.',
+                    1062 => 'A row with that primary or unique key already exists.',
+                    1142, 1143 => 'This database account lacks permission for this row action.',
+                    1264, 1265, 1292, 1366, 1406, 3140, 3819, 4025 => 'A value does not match its column type, length or constraint.',
+                    1451, 1452 => 'A foreign-key constraint prevents this change.',
+                    1205, 1213 => 'The table is busy. Try again.',
+                    default => null
+                };
+                if ($message !== null) throw new RuntimeException($message, match ($code) {
+                    1142, 1143 => 403, 1062, 1205, 1213, 1451, 1452 => 409, default => 400
+                });
+            }
+            if (in_array($code, [1969, 3024], true)) throw new RuntimeException('The database query timed out. Try a narrower filter.', 503);
+            if (in_array($code, [1142, 1143], true)) throw new RuntimeException('This account cannot read the table. Check its SELECT permissions.', 403);
+            if ($code === 1146) throw new RuntimeException('The table no longer exists. Refresh the database sidebar.', 404);
+            throw new RuntimeException('The database request failed. Check the connection settings and account privileges.', 503);
+        }
+    }
+
+    private static function testSchema(PDO $pdo, string $schema): array
+    {
+        $query = $pdo->prepare('SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE ' . self::catalogName('SCHEMA_NAME'));
+        $query->execute([$schema, $schema]);
+        if ($query->fetchColumn() === false) {
+            throw new RuntimeException('The database is missing or this account cannot access it.', 404);
+        }
+        return ['tested'=>true];
+    }
+
+    private static function tables(PDO $pdo, string $schema): array
+    {
+        return ['tables'=>array_column(self::baseTables($pdo, $schema), 'TABLE_NAME')];
+    }
+
+    private static function catalogName(string $column): string
+    {
+        return "(BINARY $column = BINARY ? OR (@@lower_case_table_names <> 0 AND BINARY LOWER($column) = BINARY LOWER(?)))";
+    }
+
+    private static function baseTables(PDO $pdo, string $schema, ?string $table = null, ?int $limit = null): array
+    {
+        $sql = "SELECT TABLE_SCHEMA, TABLE_NAME, ENGINE FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE' AND "
+            . self::catalogName('TABLE_SCHEMA');
+        $values = [$schema, $schema];
+        if ($table !== null) {
+            $sql .= ' AND ' . self::catalogName('TABLE_NAME');
+            array_push($values, $table, $table);
+        }
+        $query = $pdo->prepare($sql . ' ORDER BY TABLE_NAME' . ($limit === null ? '' : ' LIMIT ' . $limit));
+        $query->execute($values);
+        return $query->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    private static function schemaDiagram(PDO $pdo, string $schema): array
+    {
+        $tableLimit = 120;
+        $columnLimit = 6000;
+        $foreignColumnLimit = 3000;
+        $catalog = self::baseTables($pdo, $schema, limit:$tableLimit + 1);
+        $truncated = count($catalog) > $tableLimit;
+        $relationships = $tables = [];
+        if (!$catalog) return compact('schema', 'tables', 'relationships', 'truncated');
+        $schema = $catalog[0]['TABLE_SCHEMA'];
+        $fold = (int) $pdo->query('SELECT @@lower_case_table_names')->fetchColumn() !== 0;
+        $keyFor = static function (string $name) use ($fold): string {
+            if (!$fold) return $name;
+            return function_exists('mb_strtolower') ? mb_strtolower($name, 'UTF-8') : strtolower($name);
+        };
+        foreach (array_slice($catalog, 0, $tableLimit) as $item) {
+            $name = $item['TABLE_NAME'];
+            $tables[$keyFor($name)] = ['name'=>$name, 'columns'=>[]];
+        }
+        $names = array_map(static fn(array $table) => $table['name'], array_values($tables));
+        $placeholders = implode(', ', array_fill(0, count($names), '?'));
+        $condition = self::catalogName('TABLE_SCHEMA') . " AND TABLE_NAME IN ($placeholders)";
+        $query = $pdo->prepare("SELECT TABLE_NAME, COLUMN_NAME, LEFT(COLUMN_TYPE, 160) AS type, COLUMN_KEY, IS_NULLABLE
+            FROM INFORMATION_SCHEMA.COLUMNS WHERE $condition ORDER BY TABLE_NAME, ORDINAL_POSITION LIMIT " . ($columnLimit + 1));
+        $query->execute([$schema, $schema, ...$names]);
+        $columns = $query->fetchAll(PDO::FETCH_ASSOC);
+        $truncated = $truncated || count($columns) > $columnLimit;
+        foreach (array_slice($columns, 0, $columnLimit) as $column) {
+            $key = $keyFor($column['TABLE_NAME']);
+            if (!isset($tables[$key])) continue;
+            $tables[$key]['columns'][$column['COLUMN_NAME']] = ['name'=>$column['COLUMN_NAME'], 'type'=>$column['type'],
+                'primary'=>$column['COLUMN_KEY'] === 'PRI', 'nullable'=>$column['IS_NULLABLE'] === 'YES'];
+        }
+        $reference = self::catalogName('REFERENCED_TABLE_SCHEMA');
+        $query = $pdo->prepare("SELECT TABLE_NAME, CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME
+            FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE WHERE $condition AND $reference
+            ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION LIMIT " . ($foreignColumnLimit + 1));
+        $query->execute([$schema, $schema, ...$names, $schema, $schema]);
+        $keys = $query->fetchAll(PDO::FETCH_ASSOC);
+        $truncated = $truncated || count($keys) > $foreignColumnLimit;
+        foreach (array_slice($keys, 0, $foreignColumnLimit) as $key) {
+            $from = $keyFor($key['TABLE_NAME']);
+            $to = $keyFor($key['REFERENCED_TABLE_NAME']);
+            $column = $key['COLUMN_NAME'];
+            $target = $key['REFERENCED_COLUMN_NAME'];
+            if (!isset($tables[$from]['columns'][$column], $tables[$to]['columns'][$target])) continue;
+            $name = $key['CONSTRAINT_NAME'];
+            $id = $from . "\0" . $name;
+            $relationships[$id] ??= ['name'=>$name, 'from'=>$tables[$from]['name'], 'to'=>$tables[$to]['name'], 'columns'=>[]];
+            $relationships[$id]['columns'][] = [$column, $target];
+        }
+        foreach ($tables as &$table) $table['columns'] = array_values($table['columns']);
+        unset($table);
+        $tables = array_values($tables);
+        $relationships = array_values($relationships);
+        return compact('schema', 'tables', 'relationships', 'truncated');
+    }
+
+    private static function resolveTable(PDO $pdo, string $schema, string $table): array
+    {
+        $matches = self::baseTables($pdo, $schema, $table);
+        if (count($matches) !== 1) throw new RuntimeException('This base table is no longer listed. Refresh the database sidebar.', 404);
+        return [$matches[0]['TABLE_SCHEMA'], $matches[0]['TABLE_NAME'], $matches[0]['ENGINE']];
+    }
+
+    private static function rowAction(PDO $pdo, string $schema, array $input, bool $write): array
+    {
+        $table = $input['table'] ?? null;
+        if (!self::validIdentifier($table)) throw new RuntimeException('Invalid table.', 400);
+        [$schema, $table, $engine] = self::resolveTable($pdo, $schema, $table);
+        return TableRows::action($pdo, self::quote($schema) . '.' . self::quote($table), $engine, $input, $write);
+    }
+
+    public static function primaryColumns(PDO $pdo, string $qualified): array
+    {
+        $primary = [];
+        foreach ($pdo->query("SHOW INDEX FROM $qualified WHERE Key_name = 'PRIMARY'") as $key) {
+            $primary[(int) $key['Seq_in_index']] = $key['Column_name'];
+        }
+        ksort($primary, SORT_NUMERIC);
+        return array_values($primary);
+    }
+
+    private static function structure(PDO $pdo, string $schema, mixed $table): array
+    {
+        if (!self::validIdentifier($table)) throw new RuntimeException('Invalid table.', 400);
+        [$schema, $table, $engine] = self::resolveTable($pdo, $schema, $table);
+        $qualified = self::quote($schema) . '.' . self::quote($table);
+        $fields = $pdo->query('SHOW FULL COLUMNS FROM ' . $qualified)->fetchAll(PDO::FETCH_ASSOC);
+        if (!$fields) throw new RuntimeException('This account cannot read the table columns. Check its SELECT permissions.', 403);
+        $columns = array_map(static fn(array $field): array => ['name'=>$field['Field'], 'label'=>$field['Type'],
+            'nullable'=>$field['Null'] === 'YES', 'key'=>$field['Key'], 'default'=>$field['Default'],
+            'extra'=>$field['Extra'], 'collation'=>$field['Collation'], 'comment'=>$field['Comment']], $fields);
+
+        $indexes = $indexParts = [];
+        foreach ($pdo->query('SHOW INDEX FROM ' . $qualified) as $entry) {
+            $name = $entry['Key_name'];
+            $indexes[$name] ??= ['name'=>$name, 'unique'=>(int) $entry['Non_unique'] === 0, 'type'=>$entry['Index_type']];
+            $indexParts[$name][(int) $entry['Seq_in_index']] = ['name'=>$entry['Column_name'] ?? $entry['Expression'] ?? 'Expression',
+                'prefix'=>$entry['Sub_part'], 'descending'=>$entry['Collation'] === 'D'];
+        }
+        foreach ($indexes as $name => &$index) {
+            ksort($indexParts[$name], SORT_NUMERIC);
+            $index['columns'] = array_values($indexParts[$name]);
+        }
+        unset($index);
+
+        $query = $pdo->prepare('SELECT CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_TABLE_SCHEMA, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME
+            FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE WHERE ' . self::catalogName('TABLE_SCHEMA') . ' AND '
+            . self::catalogName('TABLE_NAME') . ' AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY CONSTRAINT_NAME, ORDINAL_POSITION');
+        $query->execute([$schema, $schema, $table, $table]);
+        $foreignKeys = [];
+        foreach ($query as $entry) {
+            $name = $entry['CONSTRAINT_NAME'];
+            $foreignKeys[$name] ??= ['name'=>$name, 'schema'=>$entry['REFERENCED_TABLE_SCHEMA'], 'table'=>$entry['REFERENCED_TABLE_NAME'], 'columns'=>[]];
+            $foreignKeys[$name]['columns'][] = [$entry['COLUMN_NAME'], $entry['REFERENCED_COLUMN_NAME']];
+        }
+        $ddl = null;
+        // External storage engines can include remote connection strings in their table definitions.
+        if (in_array(strtoupper((string) $engine), ['INNODB', 'MYISAM', 'ARIA', 'MEMORY', 'ARCHIVE', 'CSV', 'BLACKHOLE'], true)) {
+            $definition = (string) $pdo->query('SHOW CREATE TABLE ' . $qualified)->fetchColumn(1);
+            if (strlen($definition) <= 262144 && !preg_match('/\bCONNECTION\s*=/i', $definition)) $ddl = $definition;
+        }
+        return ['schema'=>$schema, 'table'=>$table, 'columns'=>$columns, 'indexes'=>array_values($indexes),
+            'foreignKeys'=>array_values($foreignKeys), 'ddl'=>$ddl];
+    }
+
+    private static function rows(PDO $pdo, string $schema, array $input, ?array $statement = null): array
+    {
+        $table = $input['table'] ?? null;
+        $page = filter_var($input['page'] ?? 1, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,
+            'max_range'=>intdiv(self::MAX_OFFSET, self::PAGE_SIZE) + 1]]);
+        $direction = $input['direction'] ?? 'asc';
+        if (!self::validIdentifier($table) || $page === false || !in_array($direction, ['asc', 'desc'], true)) {
+            throw new RuntimeException('Invalid table, page or sort direction.', 400);
+        }
+        [$schema, $table, $engine] = self::resolveTable($pdo, $schema, $table);
+        $qualified = self::quote($schema) . '.' . self::quote($table);
+        // Resolve the same catalog entry as the sidebar, then let the server open it for column metadata.
+        $columns = $pdo->query('SHOW FULL COLUMNS FROM ' . $qualified)->fetchAll(PDO::FETCH_ASSOC);
+        if (!$columns) throw new RuntimeException('This account cannot read the table columns. Check its SELECT permissions.', 403);
+        if (count($columns) > 128) throw new RuntimeException('The preview supports tables with up to 128 columns.', 413);
+        $primary = $statement === null ? self::primaryColumns($pdo, $qualified) : [];
+
+        $select = $orderable = $operators = $textColumns = $columnMap = $display = [];
+        foreach ($columns as $metadata) {
+            $name = $metadata['Field'];
+            $label = substr($metadata['Type'], 0, 160);
+            $type = strtolower(substr($label, 0, strcspn($label, '( ')));
+            // Preserve the type label within a UTF-8 character boundary.
+            if (preg_match('//u', $label) !== 1) $label = $type;
+            $column = compact('name', 'type', 'label');
+            $column['nullable'] = $metadata['Null'] === 'YES';
+            $column['key'] = $metadata['Key'];
+            $identifier = self::quote($name);
+            $binary = in_array($type, self::BINARY, true);
+            $text = $metadata['Collation'] !== null || in_array($type, self::TEXT, true);
+            $select[$name] = $binary ? "CONCAT('[', OCTET_LENGTH($identifier), ' bytes]')" : ($text
+                ? "IF(CHAR_LENGTH($identifier) > 256, CONCAT(LEFT($identifier, 256), '…'), $identifier)" : $identifier);
+            $column['sortable'] = !$binary && $column['type'] !== 'json';
+            $column['operators'] = $binary || $column['type'] === 'json' ? ['null', 'not-null']
+                : ($text ? ['equals', 'contains', 'null', 'not-null'] : ['equals', 'null', 'not-null']);
+            $operators[$name] = $column['operators'];
+            $textColumns[$name] = $text;
+            if ($column['sortable']) $orderable[$name] = $identifier;
+            $columnMap[$name] = $column;
+            $display[] = $column;
+        }
+        if ($statement !== null) {
+            return self::queryRows($pdo, $schema, $table, $statement, $columnMap, $select, $orderable);
+        }
+        $order = [];
+        $sort = $input['sort'] ?? null;
+        if ($sort !== null) {
+            if (!is_string($sort) || !isset($orderable[$sort])) throw new RuntimeException('Column cannot be sorted.', 400);
+            $order[] = $orderable[$sort] . ' ' . strtoupper($direction);
+        }
+        $keys = array_values(array_intersect($primary, array_keys($select)));
+        foreach ($keys ?: array_keys($orderable) as $name) {
+            if ($sort !== (string) $name) $order[] = self::quote((string) $name) . ' ASC';
+        }
+        [$where, $values] = self::filters($input['filters'] ?? '[]', $operators, $textColumns);
+        $offset = ($page - 1) * self::PAGE_SIZE;
+        $insertable = TableRows::supportsEngine($engine);
+        $identity = $insertable ? TableRows::identityColumns($primary, $display) : [];
+        $projection = [...$select, ...array_map(static fn(string $name) => 'CAST(' . self::quote($name) . ' AS CHAR)', $identity)];
+        $rows = $pdo->prepare('SELECT ' . implode(', ', $projection) . ' FROM ' . $qualified
+            . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ($order ? ' ORDER BY ' . implode(', ', $order) : '')
+            . ' LIMIT ' . (self::PAGE_SIZE + 1) . ' OFFSET ' . $offset);
+        $rows->execute($values);
+        $result = $rows->fetchAll(PDO::FETCH_NUM);
+        $more = count($result) > self::PAGE_SIZE;
+        $result = array_slice($result, 0, self::PAGE_SIZE);
+        $rowIds = [];
+        if ($identity) {
+            foreach ($result as &$row) $rowIds[] = TableRows::encodeIdentity(array_splice($row, count($display)));
+            unset($row);
+        }
+        return ['columns'=>$display, 'rows'=>$result, 'rowIds'=>$rowIds, 'insertable'=>$insertable, 'page'=>$page, 'offset'=>$offset,
+            'hasNext'=>$more && $offset < self::MAX_OFFSET, 'limitReached'=>$more && $offset >= self::MAX_OFFSET];
+    }
+
+    private static function queryRows(PDO $pdo, string $schema, string $table, array $statement, array $columns,
+        array $preview, array $orderable): array
+    {
+        $names = $statement['columns'] ?: array_keys($columns);
+        $display = $select = $conditions = $values = $order = [];
+        foreach ($names as $name) {
+            if (!isset($columns[$name])) throw new RuntimeException('A selected column does not exist.', 400);
+            $display[] = ['name'=>$columns[$name]['name'], 'label'=>$columns[$name]['label'], 'sortable'=>false];
+            $select[] = $preview[$name];
+        }
+        foreach ($statement['conditions'] as [$name, $operator, $value, $scale]) {
+            if (!isset($columns[$name]) || ($value !== null && !isset($orderable[$name]))) {
+                throw new RuntimeException('A column in WHERE cannot be used with that comparison.', 400);
+            }
+            $operand = $scale === null ? '?' : "CAST(? AS DECIMAL(65, $scale))";
+            $conditions[] = self::quote($name) . ' ' . $operator . ($value === null ? '' : ' ' . $operand);
+            if ($value !== null) $values[] = $value;
+        }
+        foreach ($statement['order'] as [$name, $direction]) {
+            if (!isset($orderable[$name])) throw new RuntimeException('A column in ORDER BY cannot be sorted.', 400);
+            $order[] = $orderable[$name] . ' ' . $direction;
+        }
+        $limit = $statement['limit'];
+        $sql = 'SELECT ' . implode(', ', $select) . ' FROM ' . self::quote($schema) . '.' . self::quote($table)
+            . ($conditions ? ' WHERE ' . implode(' AND ', $conditions) : '')
+            . ($order ? ' ORDER BY ' . implode(', ', $order) : '') . ' LIMIT ' . ($limit + 1);
+        $query = $pdo->prepare($sql);
+        $query->execute($values);
+        $rows = $query->fetchAll(PDO::FETCH_NUM);
+        return ['columns'=>$display, 'rows'=>array_slice($rows, 0, $limit), 'hasMore'=>count($rows) > $limit];
+    }
+
+    private static function filters(mixed $encoded, array $allowed, array $textColumns): array
+    {
+        $filters = is_string($encoded) && strlen($encoded) <= 24000 ? json_decode($encoded, true, 8) : null;
+        if (!is_array($filters) || !array_is_list($filters) || count($filters) > 5) throw new RuntimeException('Invalid column filters.', 400);
+        $conditions = $values = [];
+        foreach ($filters as $filter) {
+            $name = $filter['column'] ?? null;
+            $operator = $filter['operator'] ?? null;
+            $value = $filter['value'] ?? '';
+            if (!is_string($name) || !isset($allowed[$name]) || !in_array($operator, $allowed[$name], true)
+                || !is_string($value) || strlen($value) > 1024) throw new RuntimeException('Invalid column filter.', 400);
+            $identifier = self::quote($name);
+            // Compare scalar values in their displayed form, including integers larger than JS or SQL floating-point precision.
+            $operand = $operator === 'equals' && !$textColumns[$name] ? "CAST($identifier AS CHAR)" : $identifier;
+            $conditions[] = $operand . match ($operator) {
+                'null' => ' IS NULL', 'not-null' => ' IS NOT NULL', 'contains' => " LIKE ? ESCAPE '!'", 'equals' => ' = ?',
+            };
+            if ($operator === 'contains') $values[] = '%' . strtr($value, ['!'=>'!!', '%'=>'!%', '_'=>'!_']) . '%';
+            if ($operator === 'equals') $values[] = $value;
+        }
+        return [$conditions, $values];
+    }
+
+    private static function validIdentifier(mixed $value): bool
+    {
+        return is_string($value) && $value !== '' && strlen($value) <= 256 && preg_match('/^[^\x00-\x1f\x7f]+$/uD', $value) === 1;
+    }
+
+    public static function quote(string $identifier): string
+    {
+        return '`' . str_replace('`', '``', $identifier) . '`';
+    }
+
+    private static function invalidConfig(): never
+    {
+        throw new RuntimeException('Check the server’s FILEMAGICIAN_DATABASES configuration.', 503);
+    }
+}

@@ -46,7 +46,7 @@ function routeConfig(): array
     return [
         'paths' => ['manager'=>'', 'login'=>'login', 'recover'=>'forgot-password', 'logout'=>'logout',
             'settings'=>'api/settings', 'server'=>'server', 'image'=>'image', 'files'=>'api/files', 'uploads'=>'api/uploads',
-            'download'=>'api/download', 'activity'=>'api/activity', 'source'=>'api/source'],
+            'download'=>'api/download', 'activity'=>'api/activity', 'source'=>'api/source', 'database'=>'database', 'databaseApi'=>'api/database'],
         'fileReads' => ['get_node'=>'node', 'get_content'=>'content'],
         'workspaceItems' => 'files',
         'assets' => assetDirectory(),
@@ -85,6 +85,10 @@ function routeUrl(string $route, array $params = []): string
     if ($route === 'manager' && isset($params['review']) && is_string($params['review'])) {
         $path = $config['reviewItems'] . '/' . implode('/', array_map('rawurlencode', explode('/', $params['review'])));
         unset($params['review']);
+    }
+    if ($route === 'image' && isset($params['image']) && validWorkspaceItem($params['image'])) {
+        $path .= '/' . implode('/', array_map('rawurlencode', explode('/', $params['image'])));
+        unset($params['image']);
     }
     if ($route === 'files' && isset($params['operation'])) {
         $operation = $params['operation'];
@@ -172,6 +176,28 @@ function pageReturnUrl(array $query): ?string
         if (isset($params['from']) !== isset($params['to']) || (isset($params['checkpoint']) && isset($params['from']))) return null;
         return (cleanRoutes() ? '' : './') . routeUrl('manager', $params + $drawer);
     }
+    if ($route === 'database' || ($route === 'manager' && ($query['panel'] ?? '') === 'database')) {
+        $params = [];
+        foreach (['db', 'table', 'sort', 'entity'] as $key) {
+            $value = $query[$key] ?? null;
+            if (is_string($value) && strlen($value) <= 256 && preg_match('/^[^\x00-\x1f\x7f]+$/uD', $value)) $params[$key] = $value;
+        }
+        foreach (['connection'=>'/^(env-\d{1,2}|saved-[a-f0-9]{32})$/D', 'page'=>'/^[1-9]\d{0,3}$/D',
+            'query'=>'/^[1-9]\d{0,5}$/D'] as $key => $pattern) {
+            $value = $query[$key] ?? null;
+            if (is_string($value) && preg_match($pattern, $value)) $params[$key] = $value;
+        }
+        $id = $query['id'] ?? null;
+        if (isset($params['table']) && is_string($id) && strlen($id) <= 512 && preg_match('/^[^\x00-\x1f\x7f]*$/uD', $id)) {
+            $params['id'] = $id;
+        }
+        foreach (['view'=>['columns', 'schema', 'query'], 'dir'=>['desc'],
+            'action'=>['add-connection', 'edit-connection', 'insert', 'edit', 'duplicate', 'delete']] as $key => $choices) {
+            $value = $query[$key] ?? null;
+            if (in_array($value, $choices, true)) $params[$key] = $value;
+        }
+        return (cleanRoutes() ? '' : './') . routeUrl('database', $params + $drawer);
+    }
     if ($route === 'manager' && !isset($query['open'])) {
         return $drawer ? (cleanRoutes() ? '' : './') . routeUrl('manager', $drawer) : './';
     }
@@ -187,7 +213,7 @@ function pageReturnUrl(array $query): ?string
     $key = $route === 'manager' ? 'open' : 'image';
     $path = $query[$key] ?? null;
     if (!validWorkspaceItem($path)) return null;
-    return (cleanRoutes() ? '' : './') . routeUrl($route, [$key=>$path] + ($route === 'manager' ? $drawer : []));
+    return (cleanRoutes() ? '' : './') . routeUrl($route, [$key=>$path] + $drawer);
 }
 
 /**
@@ -201,8 +227,28 @@ function validateAuthBack(mixed $back): ?string
 
     [$path, $query] = array_pad(explode('?', $back, 2), 2, '');
     $root = appBase();
+    // The same installation path may use different percent-encoding case.
+    if (str_starts_with($path, '/') && $root !== '/') {
+        $segments = explode('/', substr($path, 1));
+        $baseSegments = explode('/', trim($root, '/'));
+        $matchesBase = count($segments) > count($baseSegments);
+        foreach ($baseSegments as $index => $segment) {
+            if (!isset($segments[$index]) || rawurldecode($segments[$index]) !== rawurldecode($segment)) {
+                $matchesBase = false;
+                break;
+            }
+        }
+        if ($matchesBase) $path = $root . implode('/', array_slice($segments, count($baseSegments)));
+    }
     $items = $root . routeConfig()['workspaceItems'] . '/';
     $reviews = $root . routeConfig()['reviewItems'] . '/';
+    $images = $root . routeConfig()['paths']['image'] . '/';
+    if (str_starts_with($path, $images)) {
+        $item = decodeWorkspaceItem(substr($path, strlen($images)));
+        if ($item === null || substr_count($query, '&') + substr_count($query, ';') > 8) return null;
+        parse_str($query, $params);
+        return pageReturnUrl(['route'=>'image', 'image'=>$item, 'settings'=>$params['settings'] ?? null]);
+    }
     if (str_starts_with($path, $reviews)) {
         $item = decodeReviewItem(substr($path, strlen($reviews)));
         if ($item === null || substr_count($query, '&') + substr_count($query, ';') > 8) return null;
@@ -222,11 +268,13 @@ function validateAuthBack(mixed $back): ?string
     if ($section !== null) {
         [$route, $key, $value] = $section;
         $query .= '&route=' . $route . '&' . $key . '=' . $value;
-    } elseif (in_array($path, [$root . 'image', $root . 'server'], true)) {
+    } elseif (in_array($path, [$root . 'image', $root . 'server', $root . 'database'], true)) {
         $query .= '&route=' . substr($path, strlen($root));
     } elseif ($path !== '' && $path !== './' && $path !== $root) return null;
-    if (substr_count($query, '&') + substr_count($query, ';') > 8) return null;
+    $separators = substr_count($query, '&') + substr_count($query, ';');
+    if ($separators > 10) return null;
     parse_str($query, $params);
+    if ($separators > 8 && ($params['route'] ?? null) !== 'database') return null;
     return pageReturnUrl($params);
 }
 

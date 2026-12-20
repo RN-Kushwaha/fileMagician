@@ -62,6 +62,30 @@ Existing installs retain their current folder until you use **Settings → Works
 - Five failed sign-ins in five minutes temporarily block the account. Sessions expire after 15 minutes of inactivity or eight hours total. Selecting **Remember me** enables a 24-hour persistent session, subject to the host’s PHP session retention. Use this option on a trusted device. Use the host's access controls and request limits for additional protection.
 - Check the host's PHP upload, POST, memory and execution limits. The default application budget is 1 GiB including recovery history and 10,000 entries. Monitor disk space. The host can change the byte budget through `FILEMAGICIAN_QUOTA_BYTES`.
 
+## Optional Database workspace
+
+For a new connection, you can fill in the fields manually or paste a `mysql://user:password@host:port/database` or `mariadb://user@host/database` URL and choose **Fill fields**. Review the fields before saving. The port defaults to `3306`, and accounts without a password can leave it blank. URL credentials can use percent encoding for reserved characters. The importer accepts the connection details in the URL authority and path.
+
+Enable PHP's `pdo_mysql` and `sodium` extensions. Open **Database → Add connection**, enter the database details from your hosting panel, then choose **Test connection** or **Save connection**. Use an account with `SELECT` access limited to the application database. The host defaults to `localhost` and the port to `3306`. Remote database connections require TLS with a certificate trusted by the PHP server.
+
+Use the sidebar picker to switch connections. The table list and search apply to the selected connection. Open the **Connection actions** menu to pin a connection or to edit, test, or delete a saved connection.
+
+Saved profiles are encrypted in `database-connections.enc` in your private fileMagician state directory. Keep it and `database-connections.key` together in private backups. The state directory must be outside the managed workspace and web root. In the **Connections** sidebar, use **+** to add a profile or expand one to pin, edit, test or delete it. Pins are stored in the current browser. In the edit form, leave the password blank to retain it. Changes to the host, port or username require a password. Deleting a connection removes the saved profile from fileMagician.
+
+Existing `FILEMAGICIAN_DATABASES` profiles still appear in the sidebar and are managed through server configuration. Server-managed profiles can set `sslCa` to an absolute path for private CAs.
+
+Browsing uses read-only transactions and serves 25 rows per page. **Find on this page** searches the displayed results, while **Filters** applies up to five column filters across the table. Switch to **Columns** to inspect types, nullability and keys. Long text previews are capped at 256 characters and binary values are shown by byte size. Tables without a primary key, or tables modified between requests, may have rows shift between pages.
+
+Row actions in the Data grid use the database account's `INSERT`, `UPDATE`, or `DELETE` privileges on the active application table. Row editing supports InnoDB, MyISAM, and Aria. Select a row by its number, then choose **Edit**, **Duplicate**, or **Delete**. These actions require a supported primary key, including composite keys. **Insert** is also available on tables without one. Auto-increment and generated columns are managed by the database. Binary data can be retained or duplicated with the row, while ordinary values, `NULL`, and defaults can be set in the form.
+
+Table tabs show the SQL editor above the results. Use **Editor** to collapse it or **Table rows** to return to the paginated preview after running SQL. The plus button opens a standalone query tab. Table and query tabs keep their SQL drafts, results, and query history for the current page session. Open **History** from the titlebar and drag the top edge or use the arrow keys on the resize handle. The editor accepts one read-only `SELECT` from a base table in the selected connection. It supports column lists, `WHERE` comparisons joined by `AND`, `ORDER BY`, and `LIMIT` up to 100.
+
+Use **Schema** in the Database toolbar to open a read-only ER diagram. Select a connection, search tables or columns, and open a table by clicking its name. Foreign-key lines represent constraints within the configured database. Large diagrams show up to 120 tables and report when metadata is truncated.
+
+Open **Structure** on a table or **Details** on an ER diagram card to inspect columns, defaults, indexes, foreign keys, and the table definition when available. Structure links use `view=columns`, and a diagram's open inspector uses `view=schema&entity=table_name`.
+
+Database links restore the selected connection, table, view, page, and sort, for example `/database?db=shop&table=orders&page=2`. Row action links such as `/database?db=shop&table=orders&action=edit&id=23` open the form. Mutations run only when the form is submitted. A row changed since the form opened must be reopened before it can be saved or deleted. Use browser Back and Forward to revisit views. Credentials, SQL drafts, query results, and filter values stay out of the address bar. Opening a query link in a fresh page opens the editor without running SQL.
+
 ## Optional activity storage
 
 Enable `pdo_sqlite` for the PHP version serving this site. On first use, fileMagician creates `state/database.sqlite` outside the web root with the current schema. The same private directory holds the account, sign-in throttle and recovery files in either mode. Keep these files together. Changing modes requires signing in again.

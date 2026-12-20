@@ -94,7 +94,7 @@ final class ReleaseTest extends SiteTest
             self::assertFileEquals(self::PROJECT . '/public/' . $icon, $app . $icon);
         }
         self::assertSame([
-            'ace-code.js','ace-php.js','ace-web.js','ace.js','activity.js','api.js','appearance.js','editor-preferences.js','ext-prompt.js','icons.js','image.js','keybindings.js','loading.js','manager.js','not-found.js','office-worker.js','overlay-motion.js','panels.js','preferences.js','screen.js','settings.js','shared.js','sidebar-width.js','system.js','systemView.js',
+            'ace-code.js','ace-php.js','ace-web.js','ace.js','activity.js','api.js','appearance.js','database-workspace.js','editor-preferences.js','ext-prompt.js','icons.js','image.js','keybindings.js','loading.js','manager.js','not-found.js','office-worker.js','overlay-motion.js','panels.js','preferences.js','screen.js','settings.js','shared.js','sidebar-width.js','sidebarResize.js','system.js','systemView.js',
             'worker-css.js','worker-html.js','worker-javascript.js','worker-json.js','worker-php.js','worker-xml.js','worker-yaml.js','workspace-picker.js',
         ], array_map('basename', glob($assets . 'js/*')));
         foreach (['css','js'] as $dir) {

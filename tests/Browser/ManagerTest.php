@@ -48,7 +48,7 @@ final class ManagerTest extends SiteTest
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:15000, env:$env));
         try {
             $browser = $driver->$engine()->launch();
-            $page = $this->page = $browser->newPage();
+            $page = $this->page = $browser->newContext(['deviceScaleFactor'=>2])->newPage();
             $this->monitor($page);
             $page->setViewportSize(390, 844)->goto($site->url);
             $code = $this->home . '/' . $page->locator('code')->textContent();
@@ -101,6 +101,12 @@ final class ManagerTest extends SiteTest
             $page->click('#toggleExplorer');
             Expect::locator($page->locator('#explorer'))->toBeVisible();
             $page->locator('#profileButton')->hover();
+            self::assertSame(0, $page->locator('#profileMenu:popover-open')->count());
+            $page->click('#profileButton');
+            $page->waitForSelector('#profileMenu:popover-open');
+            $page->click('#profileButton');
+            self::assertSame(0, $page->locator('#profileMenu:popover-open')->count());
+            $page->click('#profileButton');
             $page->waitForSelector('#profileMenu:popover-open');
             self::assertSame(self::EMAIL, $page->locator('.profileIdentity strong')->textContent());
             $page->locator('#profileMenu #modeSwitch')->hover();
@@ -317,15 +323,95 @@ JS));
         $this->monitor($editor);
         $editor->waitForSelector('html[data-mode=light][data-skin=green]');
         $editor->waitForSelector('.libraryItem');
-        self::assertGreaterThanOrEqual(100, $editor->locator('.libraryItem')->count());
+        self::assertSame(0, $editor->locator('[data-library="all"], .libraryLabel')->count());
+        self::assertSame('true', $editor->locator('[data-library="shapes"]')->getAttribute('aria-pressed'));
+        Expect::locator($editor->locator('#libraryResults [data-shape]'))->toHaveCount(5);
+        Expect::locator($editor->locator('#libraryResults [aria-label="Add Triangle"]'))->toHaveCount(1);
+        Expect::locator($editor->locator('#tools .libraryFilters > button'))->toHaveCount(1);
+        self::assertSame(['shapes','icons','text','components'], $editor->locator('.libraryTabs')->evaluate(
+            'nav => [...nav.querySelectorAll("button")].map(button => button.dataset.library)'
+        ));
+        self::assertTrue($editor->locator('.libraryItem')->first()->evaluate(<<<'JS'
+button => {
+    const style = getComputedStyle(button);
+    return style.borderTopWidth === '0px'
+        && (style.backgroundColor === 'rgba(0, 0, 0, 0)' || style.backgroundColor === 'transparent')
+        && button.textContent.trim() === ''
+        && getComputedStyle(button.parentElement).gridTemplateColumns.split(' ').length >= 5;
+}
+JS));
+        $sidebar = $editor->locator('#tools');
+        $columns = fn() => $editor->locator('#libraryResults')->evaluate(
+            'grid => getComputedStyle(grid).gridTemplateColumns.split(" ").length'
+        );
+        $sidebar->evaluate('sidebar => sidebar.style.setProperty("--sidebar-width","240px")');
+        foreach (['shapes','icons'] as $tab) {
+            $editor->click('[data-library="' . $tab . '"]');
+            self::assertContains($columns(), [5,6]);
+        }
+        $sidebar->evaluate('sidebar => sidebar.style.removeProperty("--sidebar-width")');
+        $editor->click('[data-library="shapes"]');
+        $width = $sidebar->boundingBox()['width'];
+        $editor->locator('#sidebarResize')->press('ArrowRight');
+        self::assertSame($width + 20, $sidebar->boundingBox()['width']);
+        self::assertSame((string)($width + 20), $editor->evaluate('localStorage.getItem("fileMagician.sidebarWidth")'));
+        $editor->locator('#sidebarResize')->press('ArrowLeft');
+        self::assertSame($width, $sidebar->boundingBox()['width']);
+        self::assertTrue($editor->evaluate(<<<'JS'
+() => {
+    const tools = document.querySelector('#tools').getBoundingClientRect();
+    const grid = document.querySelector('#libraryResults');
+    const canvas = document.querySelector('#canvasArea').getBoundingClientRect();
+    const status = document.querySelector('#metadata').getBoundingClientRect();
+    return tools.left === 0 && tools.right <= canvas.left && canvas.bottom <= status.top
+        && grid.clientHeight > tools.height * .6
+        && grid.getBoundingClientRect().bottom <= tools.bottom && tools.bottom - grid.getBoundingClientRect().bottom < 24
+        && canvas.right <= document.querySelector('#inspector').getBoundingClientRect().left
+        && !!document.querySelector('#inspector #layers')
+        && !document.querySelector('#tools h2') && document.querySelector('.footerBrand img').naturalWidth > 0;
+}
+JS));
+        self::assertGreaterThanOrEqual(80, $editor->locator('.libraryItem')->count());
+        $editor->locator('#libraryFamily')->selectOption('Arrows');
+        Expect::locator($editor->locator('.libraryItem'))->toHaveCount(31);
+        $editor->locator('#libraryFamily')->selectOption('');
+        $editor->locator('#librarySearch')->fill('bar chart');
+        Expect::locator($editor->locator('.libraryGroup h4'))->toHaveText('Components');
+        Expect::locator($editor->locator('[aria-label="Add Bar chart"]'))->toBeVisible();
+        $editor->locator('#librarySearch')->fill('circle plus');
+        $editor->click('[aria-label="Add Circle Plus"]');
+        Expect::locator($editor->locator('#layers > div'))->toHaveCount(2);
+        Expect::locator($editor->locator('#layers .selected'))->toHaveText('Circle Plus');
+        Expect::locator($editor->locator('#layerPropertiesTitle'))->toHaveText('Circle Plus');
+        Expect::locator($editor->locator('#layerCount'))->toHaveText('2');
+        Expect::locator($editor->locator('#layerText'))->toBeHidden();
+        $editor->locator('#layerX')->fill('24');
+        $editor->locator('#layerX')->press('Tab');
+        $editor->click('#undo');
+        $editor->click('#layers button[aria-label="Circle Plus"]');
+        self::assertNotSame('24', $editor->locator('#layerX')->inputValue());
+        self::assertTrue($editor->locator('#canvas .upper-canvas')->evaluate(<<<'JS'
+canvas => devicePixelRatio === 2 && canvas.width === canvas.clientWidth * 2
+    && canvas.height === canvas.clientHeight * 2
+JS));
+        Expect::locator($editor->locator('#ungroup'))->toBeVisible();
+        Expect::locator($editor->locator('#filter'))->toBeHidden();
+        $editor->click('#undo');
+        Expect::locator($editor->locator('#layers > div'))->toHaveCount(1);
         $editor->locator('#librarySearch')->fill('star');
         $editor->click('[aria-label="Add Star"]');
         Expect::locator($editor->locator('#msg'))->toContainText('Star added');
+        $editor->click('#settingsHandler');
+        $editor->waitForSelector('#settingsDrawer #settings[data-ready=true]');
+        $editor->click('#settingsDrawer [data-close]');
+        $editor->waitForSelector('#settingsDrawer', ['state'=>'hidden']);
+        Expect::locator($editor->locator('#layers'))->toContainText('Star');
         $editor->click('#undo');
         $editor->waitForSelector('#redo:not([disabled])');
         $editor->click('#redo');
         self::assertStringContainsString('Star', $editor->locator('#layers')->textContent(), $editor->locator('#msg')->textContent());
         $editor->click('#undo');
+        $editor->click('[data-library="text"]');
         $editor->locator('#librarySearch')->fill('heading');
         $editor->click('[aria-label="Add Heading"]');
         $editor->click('#undo');
@@ -333,34 +419,92 @@ JS));
         $editor->click('#redo');
         Expect::locator($editor->locator('#layers'))->toContainText('Heading');
         $editor->click('#undo');
+        $editor->locator('#librarySearch')->fill('');
+        $editor->click('[data-library="components"]');
+        $editor->locator('#libraryFamily')->selectOption('Typography');
+        Expect::locator($editor->locator('.libraryItem'))->toHaveCount(8);
+        $editor->click('[aria-label="Add Editorial headline"]');
+        Expect::locator($editor->locator('#layers .selected'))->toHaveText('Editorial headline');
+        $editor->click('#undo');
+        $editor->click('[data-library="components"]');
+        $editor->locator('#librarySearch')->fill('');
+        self::assertSame(3, $columns());
+        $sidebar->evaluate('sidebar => sidebar.style.setProperty("--sidebar-width","240px")');
+        self::assertSame(2, $columns());
+        self::assertTrue($editor->locator('#libraryResults')->evaluate(<<<'JS'
+grid => {
+    const items = [...grid.querySelectorAll(':scope > .libraryItem')];
+    const previews = items.map(item => item.querySelector('.libraryPreview').getBoundingClientRect());
+    return items.length > 16 && previews.every((preview, index) => {
+        const button = items[index].getBoundingClientRect();
+        return preview.height > 0 && preview.top >= button.top && preview.bottom <= button.bottom
+            && (index < 2 || previews[index - 2].bottom <= preview.top);
+    });
+}
+JS));
+        $sidebar->evaluate('sidebar => sidebar.style.removeProperty("--sidebar-width")');
+        $resize = $editor->locator('#sidebarResize');
+        for ($step = 0; $step < 5; $step++) $resize->press('ArrowRight');
+        self::assertSame(4, $columns());
+        for ($step = 0; $step < 5; $step++) $resize->press('ArrowLeft');
+        self::assertTrue($editor->locator('[aria-label="Add Info callout"] .libraryPreview span')->evaluate(
+            'label => getComputedStyle(label).textOverflow !== "ellipsis" && label.scrollWidth <= label.clientWidth'
+        ));
+        $editor->locator('#libraryFamily')->selectOption('Web UI');
+        Expect::locator($editor->locator('[aria-label="Add Pricing card"]'))->toBeVisible();
+        $editor->locator('#libraryFamily')->selectOption('Reports');
+        Expect::locator($editor->locator('.libraryItem'))->toHaveCount(4);
+        $editor->click('[aria-label="Add Bar chart"]');
+        Expect::locator($editor->locator('#layers .selected'))->toHaveText('Bar chart');
+        $editor->click('#ungroup');
+        Expect::locator($editor->locator('#layers'))->toContainText('Fourth bar');
+        $editor->click('#undo');
+        $editor->click('#undo');
+        $editor->locator('#libraryFamily')->selectOption('');
         $editor->locator('#librarySearch')->fill('sale badge');
+        $layers = $editor->locator('#layers > div');
+        $beforeGroup = $layers->count();
         $editor->click('[aria-label="Add Sale badge"]');
         Expect::locator($editor->locator('#msg'))->toContainText('Sale badge added');
+        Expect::locator($layers)->toHaveCount($beforeGroup + 1);
+        Expect::locator($editor->locator('#layers .selected'))->toHaveText('Sale badge');
         $editor->click('#undo');
         $editor->waitForSelector('#redo:not([disabled])');
         $editor->click('#redo');
         Expect::locator($editor->locator('#layers'))->toContainText('Sale badge');
+        $editor->click('#layers button[aria-label="Sale badge"]')->click('#ungroup');
+        Expect::locator($layers)->toHaveCount($beforeGroup + 2);
+        Expect::locator($editor->locator('#layers'))->toContainText('Sale badge text');
+        $editor->click('#undo');
+        Expect::locator($layers)->toHaveCount($beforeGroup + 1);
         $editor->click('#undo');
         $editor->locator('#librarySearch')->fill('');
-        $editor->click('#crop');
+        $editor->click('[data-inspector="tools"]')->click('#crop');
         $box = $editor->locator('#canvas canvas')->first()->boundingBox();
         $mouse = $editor->mouse();
         $mouse->move($box['x'] + 8, $box['y'] + 8);
         $mouse->down();
         $mouse->move($box['x'] + $box['width']/2, $box['y'] + $box['height']/2, ['steps'=>6]);
         $mouse->up();
-        $hint = Expect::locator($editor->locator('#hint'));
+        $hint = Expect::locator($editor->locator('#metadata #details'));
         $hint->toContainText('111 × 14');
         foreach (['undo','rotate','undo','redo'] as $button) {
+            if ($button === 'rotate') $editor->click('[data-inspector="size"]');
             $editor->click('#' . $button);
             $hint->toContainText($button === 'undo' ? '230 × 36' : '36 × 230');
         }
+        $editor->click('[data-inspector="size"]');
+        Expect::locator($editor->locator('#canvasDimensions'))->toHaveText('36 × 230 px');
+        $editor->click('[data-inspector="grade"]');
         $editor->locator('#filter')->selectOption('Grayscale');
+        $editor->click('[data-library="text"]');
+        $editor->click('#libraryAdd');
+        self::assertSame('caption', $editor->evaluate('document.activeElement.id'));
         $editor->locator('#caption')->fill('Test');
         $editor->click('#addText')->click('#saveImage');
         Expect::locator($editor->locator('#msg .toastMessage')->last())->toHaveText('Image saved.');
         self::assertSame([36,230], array_slice(getimagesize($this->folder . '/sample.png'), 0, 2));
-        $editor->click('#optimize');
+        $editor->click('[data-inspector="export"]')->click('#optimize');
         $editor->locator('#exportFormat')->selectOption('png');
         $editor->locator('#exportWidth')->fill('18');
         Expect::locator($editor->locator('#exportSize'))->toContainText('18 × 115');
@@ -368,6 +512,106 @@ JS));
         Expect::locator($editor->locator('#msg'))->toContainText('sample-optimized.png');
         self::assertSame([18,115], array_slice(getimagesize($this->folder . '/sample-optimized.png'), 0, 2));
         $this->imageLayers($editor);
+        $editor->setViewportSize(1280,800);
+        $editor->click('[data-library="icons"]');
+        self::assertGreaterThanOrEqual(100, $editor->locator('.libraryItem')->count());
+        self::assertTrue($editor->locator('#libraryResults')->evaluate('grid => grid.scrollHeight > grid.clientHeight'));
+        $icon = $this->home . '/Project mark.png';
+        copy($this->folder . '/sample.png', $icon);
+        $editor->locator('#libraryIconFile')->setInputFiles([$icon]);
+        Expect::locator($editor->locator('[aria-label="Add Project mark"]'))->toBeVisible();
+        $vector = $this->home . '/Vector mark.svg';
+        file_put_contents($vector, <<<'SVG'
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="36">
+  <path fill="#345678" fill-rule="evenodd" d="M 1 1 H 19 V 19 H 1 Z M 5 5 H 15 V 15 H 5 Z"/>
+  <rect x="23" y="1" width="15" height="18" fill="#228855"/>
+  <text x="1" y="32" font-size="9" font-weight="700">Mark</text>
+</svg>
+SVG);
+        $editor->locator('#libraryIconFile')->setInputFiles([$vector]);
+        Expect::locator($editor->locator('#msg .toastMessage')->last())->toHaveText('Icon added to your library.');
+        Expect::locator($editor->locator('[aria-label="Add Vector mark"]'))->toBeVisible();
+        $single = $this->home . '/Single dot.svg';
+        file_put_contents($single, '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" stroke="#123456"><circle cx="10" cy="10" r="8"/></svg>');
+        $editor->locator('#libraryIconFile')->setInputFiles([$single]);
+        Expect::locator($editor->locator('[aria-label="Add Single dot"]'))->toBeVisible();
+        $editor->reload();
+        $editor->locator('#librarySearch')->fill('project mark');
+        Expect::locator($editor->locator('.libraryGroup h4'))->toHaveText('Custom icons');
+        $editor->click('[aria-label="Add Project mark"]');
+        Expect::locator($editor->locator('#layers .selected'))->toHaveText('Project mark');
+        $editor->locator('[aria-label="Add Project mark"]')->hover();
+        $editor->click('[aria-label="Remove Project mark from library"]');
+        Expect::locator($editor->locator('[aria-label="Add Project mark"]'))->toHaveCount(0);
+        Expect::locator($editor->locator('#layers .selected'))->toHaveText('Project mark');
+        $secondImage = $editor->evaluate(<<<'JS'
+() => {
+    const url = new URL(location.href);
+    url.searchParams.set('image','scratch/sample-optimized.png');
+    return url.href;
+}
+JS);
+        $editor->goto($secondImage);
+        $editor->locator('#librarySearch')->fill('vector mark');
+        $editor->click('[aria-label="Add Vector mark"]');
+        Expect::locator($editor->locator('#layers .selected'))->toHaveText('Vector mark');
+        Expect::locator($editor->locator('#layers > div'))->toHaveCount(2);
+        $editor->locator('#librarySearch')->fill('single dot');
+        $editor->click('[aria-label="Add Single dot"]');
+        Expect::locator($editor->locator('#layers .selected'))->toHaveText('Single dot');
+        $editor->click('[data-inspector="export"]')->click('#saveProject');
+        Expect::locator($editor->locator('#msg'))->toContainText('sample-optimized.fm.json');
+        $project = json_decode(file_get_contents($this->folder . '/sample-optimized.fm.json'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(['Image','Group','Group'], array_column($project['layers'], 'type'));
+        self::assertSame(['Path','Rect','IText'], array_column($project['layers'][1]['objects'], 'type'));
+        self::assertSame('evenodd', $project['layers'][1]['objects'][0]['fillRule']);
+        self::assertSame(['Circle'], array_column($project['layers'][2]['objects'], 'type'));
+        $editor->click('[data-inspector="properties"]')->click('#ungroup');
+        Expect::locator($editor->locator('#layers button[aria-label="SVG circle"]'))->toBeVisible();
+        $editor->click('#undo');
+        Expect::locator($editor->locator('#layers'))->toContainText('Single dot');
+        $editor->click('#layers button[aria-label="Vector mark"]')->click('#ungroup');
+        Expect::locator($editor->locator('#layers > div'))->toHaveCount(5);
+        copy($this->folder . '/sample.png', $this->folder . '/preset-target.png');
+        $target = $editor->context()->newPage();
+        $this->monitor($target);
+        $target->goto(str_replace('sample-optimized.png','preset-target.png',$secondImage));
+        $target->waitForSelector('#tools:not([disabled])');
+        $editor->click('#layers button[aria-label$=" · Mark"]')->click('#saveTextPreset');
+        $editor->locator('#libraryPresetName')->fill('Studio caption');
+        $editor->click('#libraryPresetForm button[type="submit"]');
+        Expect::locator($editor->locator('[aria-label="Add Studio caption"]'))->toBeVisible();
+        $editor->click('#layers button[aria-label="SVG rect"]');
+        $primary = $editor->evaluate('/Mac|iPhone|iPad/.test(navigator.platform) ? "Meta" : "Control"');
+        $editor->click('#layers button[aria-label="Single dot"]', ['modifiers'=>[$primary]]);
+        $editor->click('#saveComponentPreset');
+        $editor->locator('#libraryPresetName')->fill('Studio artwork');
+        $editor->click('#libraryPresetForm button[type="submit"]');
+        Expect::locator($editor->locator('[aria-label="Add Studio artwork"]'))->toBeVisible();
+        Expect::locator($editor->locator('#layers > div'))->toHaveCount(5);
+        self::assertSame([], $editor->pageErrors());
+        $editor->close();
+        $editor = $target;
+        $editor->click('[data-library="text"]');
+        $editor->locator('#librarySearch')->fill('studio caption');
+        $editor->click('[aria-label="Add Studio caption"]');
+        Expect::locator($editor->locator('#layerText'))->toHaveValue('Your text here');
+        $editor->locator('#layerText')->fill('Edited after reuse');
+        $editor->locator('#layerText')->press('Tab');
+        $editor->locator('#librarySearch')->fill('studio artwork');
+        $editor->click('[aria-label="Add Studio artwork"]');
+        Expect::locator($editor->locator('#layers .selected'))->toHaveText('Studio artwork');
+        $editor->click('[data-inspector="export"]')->click('#saveProject');
+        Expect::locator($editor->locator('#msg'))->toContainText('preset-target.fm.json');
+        $reused = json_decode(file_get_contents($this->folder . '/preset-target.fm.json'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(['Image','IText','Group'], array_column($reused['layers'], 'type'));
+        self::assertSame('Edited after reuse', $reused['layers'][1]['text']);
+        self::assertSame(700, $reused['layers'][1]['fontWeight']);
+        self::assertSame(['Rect','Group'], array_column($reused['layers'][2]['objects'], 'type'));
+        self::assertSame(['Circle'], array_column($reused['layers'][2]['objects'][1]['objects'], 'type'));
+        $editor->click('[data-inspector="properties"]')->click('#ungroup');
+        Expect::locator($editor->locator('#layers button[aria-label="SVG rect"]'))->toBeVisible();
+        Expect::locator($editor->locator('#layers button[aria-label="Single dot"]'))->toBeVisible();
         self::assertSame([], $editor->pageErrors());
         $editor->close();
     }

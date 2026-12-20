@@ -53,11 +53,18 @@ JS));
 }
 JS));
             $page->goto($site->url . '?route=image&image=sample.png');
-            $page->waitForSelector('.studioBrand img:visible');
-            $dark = $page->locator('.studioBrand span')->evaluate('label => getComputedStyle(label).color');
-            $page->click('#modeSwitch');
-            self::assertNotSame($dark, $page->locator('.studioBrand span')->evaluate('label => getComputedStyle(label).color'));
-            self::assertTrue($page->evaluate('document.querySelector(".studioBrand img").naturalWidth > 0'));
+            $page->waitForSelector('.topbar #profileButton:visible');
+            $page->waitForSelector('#metadata .footerBrand img:visible');
+            self::assertSame(88, $logo->boundingBox()['width']);
+            self::assertSame(20, $page->locator('#metadata')->boundingBox()['height']);
+            self::assertStringEndsWith('/images/logo.png', $logo->getAttribute('src'));
+            $dark = $page->locator('#imageName')->evaluate('label => getComputedStyle(label).color');
+            $page->click('#profileButton')->click('#profileMenu #modeSwitch');
+            self::assertNotSame($dark, $page->locator('#imageName')->evaluate('label => getComputedStyle(label).color'));
+            $page->keyboard()->press('Escape');
+            $page->click('#sidebarMore')->click('#sidebarOverflow #settingsHandler');
+            $page->waitForSelector('#settingsDrawer #settings[data-ready=true]');
+            self::assertTrue($page->locator('#canvas:visible')->isVisible());
             self::assertSame([], $page->pageErrors());
             $browser->close();
         } finally { $driver->close(); }

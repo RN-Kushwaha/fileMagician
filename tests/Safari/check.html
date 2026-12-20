@@ -50,8 +50,10 @@ try {
     await wait('#transcript', el => el.textContent.includes('example.png'));
     app.src = find('#editImage').href;
     await wait('#tools', el => el && !el.disabled);
+    find('[data-inspector="size"]').click();
     find('#rotate').click();
-    await wait('#hint', el => el.textContent.includes('36 × 230'));
+    await wait('#metadata #details', el => el.textContent.includes('36 × 230'));
+    find('[data-library="text"]').click();
     find('#caption').value = 'Safari';
     find('#addText').click();
     find('#saveProject').click();

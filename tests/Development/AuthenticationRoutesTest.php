@@ -65,8 +65,8 @@ final class AuthenticationRoutesTest extends SiteTest
         file_put_contents($session,
             preg_replace('/last\|i:\d+;/', 'last|i:1;', file_get_contents($session)));
 
-        $image = '?route=image&image=' . rawurlencode('scratch/Edited + copy.png');
-        $back = '/image?image=' . rawurlencode('scratch/Edited + copy.png');
+        $image = '?route=image&image=' . rawurlencode('scratch/Edited + copy.png') . '&settings=image';
+        $back = '/image/scratch/Edited%20%2B%20copy.png?settings=image';
         $site->request($image . '&extra=discard', status: 302);
         self::assertSame('/login?back=' . rawurlencode($back), $site->headers['location']);
         $form = $site->request(ltrim($site->headers['location'], '/'));
@@ -74,6 +74,7 @@ final class AuthenticationRoutesTest extends SiteTest
         $site->request('login', ['signin'=>'y', 'email'=>self::EMAIL, 'password'=>$this->password, 'back'=>$back], 302);
         self::assertSame($back, $site->headers['location']);
         self::assertStringContainsString('Image editor', $site->request($image));
+        self::assertStringContainsString('Image editor', $site->request('image/scratch/Edited%20%2B%20copy.png'));
     }
 
     public function testSettingsDrawerKeepsItsDestinationAfterSignIn(): void

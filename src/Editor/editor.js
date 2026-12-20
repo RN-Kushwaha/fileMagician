@@ -8,11 +8,12 @@ import { decide } from '../Shared/js/panels.js';
 import { showDiff } from '../SourceControl/split.js';
 import { askName, hasNode, refreshTree } from '../Files/tree';
 import { copyLinks, copyPathActions } from '../Files/clipboard.js';
-import { byId, fail, fileEvents, metadata, notify, request, show } from '../Shared/js/api.js';
+import { byId, fail, fileEvents, metadata, notify, request, setStatusDetails, show } from '../Shared/js/api.js';
 import { languages, snippets } from './languages.js';
 import { preview } from '../Documents/preview.js';
 import { preference } from '../Shared/js/preferences.js';
 import { editorPreferences } from './editor-preferences.js';
+import { decodeContent, encodeContent, encodings } from './encoding.js';
 import { binding, shortcutAction, shortcutLabel } from '../Shared/js/keybindings.js';
 import { dismissContextMenu } from '../Shared/js/overlay-motion.js';
 
@@ -102,12 +103,14 @@ for (const name of ['text', ...Object.values(languages).flatMap(group => Object.
 languageControl.onchange = () => { const tab = menuTab || active; if (tab) { tab.editor.session.setMode('ace/mode/' + languageControl.value); cursor(tab); } };
 byId('editorLineEndings').onchange = event => {
     const tab = menuTab || active;
-    if (!tab) return;
+    if (tab) setLineEnding(tab, event.target.value);
+};
+function setLineEnding(tab, value) {
     const session = tab.editor.session, before = session.getValue();
-    session.setNewLineMode(event.target.value);
+    session.setNewLineMode(value);
     if (session.getValue() !== before) tab.item.classList.add('unsaved');
     cursor(tab);
-};
+}
 byId('saveTab').onclick = () => { if (active) save(active); };
 byId('findTab').onclick = () => active?.editor.execCommand('find');
 byId('replaceTab').onclick = () => active?.editor.execCommand('replace');
@@ -204,7 +207,7 @@ window.addEventListener('pageshow', event => {
 
 window.addEventListener('datetimechange', () => {
     for (const tab of tabs.values()) if (tab.info) tab.details = metadata(tab.info);
-    if (active && !byId('tabs').hidden) byId('details').textContent = active.details;
+    if (active && !byId('tabs').hidden) setStatusDetails(active.details);
 });
 
 export function activateOpenTab(id, historyIndex) {
@@ -224,36 +227,111 @@ function activate(tab, historyIndex) {
     }
     renderPreview();
     for (const id of ['findTab', 'replaceTab', 'saveTab']) byId(id).disabled = tab.kind === 'diff';
-    if (tab.kind === 'diff') { byId('line').textContent = 'Read-only comparison'; tab.pane.focus({preventScroll:true}); }
+    if (tab.kind === 'diff') { byId('line').textContent = 'Read-only comparison'; byId('line').title = 'This comparison is read-only'; tab.pane.focus({preventScroll:true}); }
     else tab.editor.focus();
     tab.item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (tab.kind !== 'diff') cursor(tab);
+}
+
+function statusMenu(name, choices, change) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'status' + name;
+    button.className = 'statusField status-control';
+    button.setAttribute('aria-haspopup', 'menu');
+    button.setAttribute('aria-expanded', 'false');
+    const menu = document.createElement('div');
+    menu.id = button.id + 'Menu';
+    menu.className = 'menu statusMenu';
+    menu.setAttribute('popover', 'auto');
+    menu.setAttribute('role', 'menu');
+    button.setAttribute('aria-controls', menu.id);
+    for (const [value, label] of choices) {
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.setAttribute('role', 'menuitemradio');
+        option.dataset.value = String(value);
+        option.textContent = label;
+        option.onclick = () => {
+            menu.hidePopover();
+            if (active?.editor) change(active, value);
+            button.focus();
+        };
+        menu.append(option);
+    }
+    button.onclick = () => {
+        if (menu.matches(':popover-open')) return menu.hidePopover();
+        const rect = button.getBoundingClientRect();
+        menu.showPopover();
+        menu.style.left = Math.max(8, Math.min(rect.left, innerWidth - menu.offsetWidth - 8)) + 'px';
+        menu.style.top = Math.max(8, rect.top - menu.offsetHeight - 4) + 'px';
+        (menu.querySelector('[aria-checked="true"]') || menu.firstElementChild)?.focus();
+    };
+    menu.addEventListener('toggle', () => button.setAttribute('aria-expanded', String(menu.matches(':popover-open'))));
+    menu.onkeydown = event => {
+        if (event.key === 'Escape') { event.preventDefault(); menu.hidePopover(); button.focus(); return; }
+        if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const items = [...menu.querySelectorAll('[role=menuitemradio]')];
+        const index = items.indexOf(document.activeElement);
+        items[event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 :
+            (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+    };
+    return [button, menu];
 }
 
 function cursor(tab) {
     if (!tab?.editor || active !== tab || byId('tabs').hidden) return;
     const {row, column} = tab.editor.getCursorPosition();
     const session = tab.editor.session;
-    const range = tab.editor.getSelectionRange();
-    const length = [...session.getTextRange(range)].length;
-    byId('line').textContent = 'Ln ' + (row + 1) + ', Col ' + (column + 1) + (length ? ' · ' + length + ' selected' : '');
-    const status = tab.saving ? 'Saving…' : tab.item.classList.contains('unsaved') ? 'Unsaved' : 'Saved';
     const mode = session.getMode().$id.replace('ace/mode/', '');
     const ending = session.getDocument().getNewLineCharacter() === '\r\n' ? 'windows' : 'unix';
-    byId('line').textContent += ' · ' + status + ' · ' + (mode === 'text' ? 'Plain text' : mode.replace('_', '/')) +
-        ' · ' + (session.getUseSoftTabs() ? 'Spaces: ' : 'Tab size: ') + session.getTabSize() +
-        ' · UTF-8 · ' + (ending === 'windows' ? 'CRLF' : 'LF');
+    const line = byId('line');
+    if (!line.querySelector('#statusIndent')) {
+        const position = document.createElement('span'), language = document.createElement('span');
+        position.className = 'statusField status-position'; language.className = 'statusField status-language';
+        const [indent, indentMenu] = statusMenu('Indent', [1,2,3,4,6].map(n => [n, String(n)]), (current, width) => {
+            current.editor.session.setTabSize(width); cursor(current);
+        });
+        const [encoding, encodingMenu] = statusMenu('Encoding', encodings, (current, value) => {
+            if (current.encoding === value) return;
+            current.encoding = value;
+            current.item.classList.add('unsaved');
+            cursor(current);
+        });
+        const [ending, endingMenu] = statusMenu('Ending', [['unix', 'LF'], ['windows', 'CRLF']], setLineEnding);
+        const charset = document.createElement('span'); charset.className = 'statusField status-encoding';
+        charset.append(encoding, encodingMenu);
+        line.replaceChildren(position, language, indent, indentMenu, charset, ending, endingMenu);
+        line.classList.add('editorStatus');
+    }
+    line.querySelector('.status-position').textContent = 'Ln ' + (row + 1) + ', Col ' + (column + 1);
+    line.querySelector('.status-position').title = 'Cursor position: line ' + (row + 1) + ', column ' + (column + 1);
+    line.querySelector('.status-language').textContent = mode === 'text' ? 'Plain text' : mode.replace('_', '/');
+    line.querySelector('.status-language').title = 'Syntax highlighting: ' + line.querySelector('.status-language').textContent;
+    const indent = line.querySelector('#statusIndent');
+    indent.textContent = (session.getUseSoftTabs() ? 'Spaces: ' : 'Tab size: ') + session.getTabSize();
+    indent.setAttribute('aria-label', 'Indentation width for current file: ' + session.getTabSize());
+    indent.title = 'Change indentation width for this file (' + session.getTabSize() + ')';
+    for (const option of line.querySelectorAll('#statusIndentMenu [role=menuitemradio]')) {
+        const width = Number(option.dataset.value);
+        option.textContent = width + (session.getUseSoftTabs() ? (width === 1 ? ' space' : ' spaces') : (width === 1 ? ' column' : ' columns'));
+    }
+    const encoding = line.querySelector('#statusEncoding');
+    encoding.textContent = encodings.find(([value]) => value === tab.encoding)?.[1] || 'UTF-8';
+    encoding.setAttribute('aria-label', 'Save with encoding: ' + encoding.textContent);
+    encoding.title = 'Change the encoding used when saving (' + encoding.textContent + ')';
+    const endingButton = line.querySelector('#statusEnding');
+    endingButton.textContent = ending === 'windows' ? 'CRLF' : 'LF';
+    endingButton.setAttribute('aria-label', 'Line endings: ' + endingButton.textContent);
+    endingButton.title = 'Change line endings (' + endingButton.textContent + ')';
+    for (const [name, selected] of [['Indent', String(session.getTabSize())], ['Encoding', tab.encoding], ['Ending', ending]]) {
+        for (const option of line.querySelectorAll('#status' + name + 'Menu [role=menuitemradio]')) {
+            option.setAttribute('aria-checked', String(option.dataset.value === selected));
+        }
+    }
     byId('editorLanguage').value = mode;
     byId('editorLineEndings').value = ending;
-}
-
-function encode(text) {
-    const bytes = new TextEncoder().encode(text);
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 8192) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    }
-    return btoa(binary);
 }
 
 async function save(tab) {
@@ -261,9 +339,10 @@ async function save(tab) {
     tab.saving = true;
     cursor(tab);
     const text = tab.editor.getValue();
+    const encoding = tab.encoding;
     try {
         const result = await request(routeUrl('files', {operation:'save_content'}), {
-            id: tab.id, newfile: tab.isNew ? 1 : 0, content: encode(text), revision: tab.revision
+            id: tab.id, newfile: tab.isNew ? 1 : 0, content: encodeContent(text, encoding), revision: tab.revision
         });
         tab.revision = result.revision;
         if (tab.isNew) refreshTree();
@@ -274,7 +353,7 @@ async function save(tab) {
             fileEvents.dispatchEvent(new CustomEvent('draftsaved', {detail:{id:tab.id}}));
         }
         // Edits made while the save was in flight still need their own save.
-        if (tabs.get(tab.id) === tab && tab.editor.getValue() === text) tab.item.classList.remove('unsaved');
+        if (tabs.get(tab.id) === tab && tab.editor.getValue() === text && tab.encoding === encoding) tab.item.classList.remove('unsaved');
         notify('File saved.');
     } catch (error) { fail(error); }
     finally { tab.saving = false; cursor(tab); }
@@ -348,7 +427,7 @@ function duplicateTab(tab) {
             return notify('Enter a file name in the same folder.', true);
         }
         if (tabs.has(id) || hasNode(id)) return notify('That name is already in use.', true);
-        openEditor(id, encode(content), id, true);
+        openEditor(id, encodeContent(content, tab.encoding), id, true);
         tabs.get(id).item.classList.add('unsaved');
     }, tab.open);
 }
@@ -418,9 +497,7 @@ fileEvents.addEventListener('pathchange', ({detail: {from, to}}) => {
     }
 });
 
-function decodeText(content) {
-    return new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(Uint8Array.from(atob(content), ch => ch.charCodeAt(0)));
-}
+function decodeText(content) { return decodeContent(content).text; }
 
 export async function refreshRestoredTab(id) {
     const tab = tabs.get(id);
@@ -428,17 +505,19 @@ export async function refreshRestoredTab(id) {
     if (!canRefresh()) return;
     const data = await request(routeUrl('files', {operation:'get_content', id}));
     if (!canRefresh() || !data.editable) return;
-    tab.editor.setValue(decodeText(data.content), -1);
+    const decoded = decodeContent(data.content);
+    tab.editor.setValue(decoded.text, -1);
+    tab.encoding = decoded.encoding;
     tab.item.classList.remove('unsaved');
     tab.revision = data.info.revision;
     tab.info = data.info;
     tab.details = metadata(data.info);
-    if (active === tab && !byId('tabs').hidden) byId('details').textContent = tab.details;
+    if (active === tab && !byId('tabs').hidden) { setStatusDetails(tab.details); cursor(tab); }
 }
 
 export function openEditor(id, content, details, isNew = false, revision = '', historyIndex, info = null) {
     if (activateOpenTab(id, historyIndex)) return;
-    const text = decodeText(content);
+    const {text, encoding} = decodeContent(content);
     const item = document.createElement('div');
     item.className = 'tab';
     const open = document.createElement('button');
@@ -456,7 +535,7 @@ export function openEditor(id, content, details, isNew = false, revision = '', h
     const extension = id.slice(id.lastIndexOf('.') + 1).toLowerCase();
     const previewDefault = extension === 'md' || extension === 'markdown' ? preference('markdown.preview','true') :
         extension === 'json' ? preference('json.preview','true') : 'true';
-    const tab = {id, editor, item, open, details, info, isNew, revision, sourceOnly:previewDefault !== 'true'};
+    const tab = {id, editor, item, open, details, info, isNew, revision, encoding, sourceOnly:previewDefault !== 'true'};
     item._tab = tab;
     apply(editor);
     setPath(tab, id);

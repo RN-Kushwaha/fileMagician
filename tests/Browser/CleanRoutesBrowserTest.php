@@ -9,14 +9,16 @@ use Tests\SiteTest;
 
 final class CleanRoutesBrowserTest extends SiteTest
 {
-    public static function folders(): array { return [['manager', 'manager'], ['manager space', 'manager%20space']]; }
+    public static function folders(): array { return [['manager', 'manager'], ['manager space', 'manager%20space'], ['mé', 'm%c3%a9']]; }
 
     #[DataProvider('folders')]
     public function testBrowserRequestsUseCleanPathsAndFallback(string $folder, string $prefix): void
     {
+        $canonicalPrefix = rawurlencode($folder);
         file_put_contents($this->workspace . '/example #%.php', '<?php echo 42;');
         $app = $this->unpack($folder . '/');
         copy($app . 'images/logo.png', $this->workspace . '/logo #.png');
+        copy($app . 'images/logo.png', $this->workspace . '/scratch/图 + %.png');
         $clean = $this->server(['FM_TEST_ROOT'=>$app, 'FM_TEST_PREFIX'=>'/' . $prefix], prefix:$prefix . '/',
             router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'));
         $fallback = $this->server(prefix:$prefix . '/');
@@ -33,9 +35,9 @@ final class CleanRoutesBrowserTest extends SiteTest
                 $page->locator('#fileTree .entry-name[aria-label="example #%.php"]')->click();
                 $page->waitForSelector('.tab.active .open[title="example #%.php"]');
                 $urls = $page->evaluate('performance.getEntriesByType("resource").map(entry => entry.name)');
-                $matching = array_filter($urls, fn($url) => str_contains($url, $pretty ? '/' . $prefix . '/api/files/node' : '?route=files&operation=get_node'));
+                $matching = array_filter($urls, fn($url) => str_contains($url, $pretty ? '/' . $canonicalPrefix . '/api/files/node' : '?route=files&operation=get_node'));
                 self::assertNotEmpty($matching, implode("\n", $urls));
-                $content = array_filter($urls, fn($url) => str_contains($url, $pretty ? '/' . $prefix . '/api/files/content/example%20%23%25.php' : 'operation=get_content&id=example%20%23%25.php'));
+                $content = array_filter($urls, fn($url) => str_contains($url, $pretty ? '/' . $canonicalPrefix . '/api/files/content/example%20%23%25.php' : 'operation=get_content&id=example%20%23%25.php'));
                 self::assertNotEmpty($content, implode("\n", $urls));
                 $page->click('#consoleButton');
                 $page->waitForSelector('#transcript .xterm');
@@ -47,10 +49,21 @@ final class CleanRoutesBrowserTest extends SiteTest
                 $page->locator('#fileTree .entry-name[aria-label="logo #.png"]')->click();
                 $page->waitForSelector('#imageEditor:not([hidden])');
                 $editUrl = $page->evaluate('document.querySelector("#editImage").href');
-                self::assertStringContainsString($pretty ? '/' . $prefix . '/image?image=' : '?route=image&image=', $editUrl);
+                self::assertStringContainsString($pretty ? '/' . $canonicalPrefix . '/image/logo%20%23.png' : '?route=image&image=', $editUrl);
                 $page->goto($editUrl);
                 Expect::locator($page->locator('#imageName'))->toHaveText('logo #.png');
-                self::assertSame($pretty ? '/' . $prefix . '/' : './', $page->locator('.studioBrand')->getAttribute('href'));
+                $page->reload();
+                Expect::locator($page->locator('#imageName'))->toHaveText('logo #.png');
+                if ($pretty && $prefix !== $canonicalPrefix) {
+                    $page->goto(str_replace('/' . $canonicalPrefix . '/', '/' . $prefix . '/', $editUrl));
+                    Expect::locator($page->locator('#imageName'))->toHaveText('logo #.png');
+                }
+                self::assertSame($pretty ? '/' . $canonicalPrefix . '/' : './', $page->locator('.topbar #sidebarExplorer')->getAttribute('href'));
+                $nested = $site->url . ($pretty ? 'image/scratch/%E5%9B%BE%20%2B%20%25.png' : '?route=image&image=scratch%2F%E5%9B%BE%20%2B%20%25.png');
+                $page->goto($nested);
+                Expect::locator($page->locator('#imageName'))->toHaveText('scratch/图 + %.png');
+                $page->reload();
+                Expect::locator($page->locator('#imageName'))->toHaveText('scratch/图 + %.png');
                 $browser->close();
             }
         } finally {

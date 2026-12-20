@@ -31,7 +31,7 @@ export async function mountSystemView(layout, openFile, signal) {
     }
 }
 
-/** Open the same settings drawer from the workspace and Server. */
+/** Open the Settings drawer from any shared titlebar. */
 export function startSettingsDrawer() {
     const settingsDrawer = document.getElementById('settingsDrawer');
     const settingsContent = document.getElementById('settingsDrawerContent');

@@ -9,23 +9,6 @@
         color: var(--muted);
     }
 
-    .iconButton {
-        display: inline-grid;
-        place-items: center;
-        flex: none;
-        width: 28px;
-        height: 28px;
-        min-height: 28px;
-        padding: 0;
-        border: 0;
-        border-radius: 6px;
-        background: transparent;
-        color: var(--muted);
-        &:hover:enabled { color: var(--ink); background: var(--hover); }
-        &[aria-pressed=true], &[aria-expanded=true] { color: var(--accent); background: var(--wash); }
-        &.danger { color: var(--danger); }
-        svg { width: 15px; height: 15px; }
-    }
     #activityFilters {
         display: flex;
         flex-wrap: wrap;

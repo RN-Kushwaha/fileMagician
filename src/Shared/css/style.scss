@@ -14,6 +14,7 @@
 @use '../../Documents/documents';
 @use '../../Images/studio';
 @use '../../Storage/activity';
+@use '../../Database/database';
 @use '../../SourceControl/panel';
 @use '../../Terminal/terminal';
 @use 'loading';

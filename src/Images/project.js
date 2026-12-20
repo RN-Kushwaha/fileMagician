@@ -2,8 +2,10 @@
  * Store image data and independent layers in a portable project. Reconstruct
  * allowlisted shapes and properties instead of loading arbitrary Fabric JSON.
  */
-import { FabricImage, IText, Rect, Path, Triangle, Ellipse, Polygon, Polyline,
+import { FabricImage, Group, LayoutManager, IText, Rect, Path, Triangle, Ellipse, Polygon, Polyline,
     Circle, Line, filters, Canvas2dFilterBackend, setFilterBackend, loadSVGFromString } from 'fabric';
+import { gradeFilters, validGrade } from './grade.js';
+import { ReplaceImageColor, validColorReplacement } from './replaceColor.js';
 
 // CPU filters also work on hosts without WebGL and for large photos.
 setFilterBackend(new Canvas2dFilterBackend());
@@ -17,9 +19,12 @@ export const effects = {
     Pixelate: () => new filters.Pixelate({blocksize:6})
 };
 
-export function applyEffects(image, names) {
+export function applyEffects(image, names, grade = image.grade, replacement = image.colorReplacement) {
     image.effects = [...names];
-    image.filters = names.map(name => effects[name]());
+    image.grade = validGrade(grade);
+    image.colorReplacement = validColorReplacement(replacement);
+    image.filters = [...names.map(name => effects[name]()), ...gradeFilters(image.grade)];
+    if (image.colorReplacement) image.filters.push(new ReplaceImageColor(image.colorReplacement));
     image.applyFilters();
     image.set('dirty', true);
 }
@@ -59,14 +64,48 @@ async function imageFromPng(src) {
 const numeric = ['left','top','angle','scaleX','scaleY','skewX','skewY','width','height',
     'opacity','strokeWidth','rx','ry','radius','fontSize','x1','x2','y1','y2'];
 const flags = ['flipX','flipY','visible','underline','locked'];
-const text = ['label','fontFamily','fontWeight','fontStyle','text','strokeLineCap','strokeLineJoin'];
-const fields = [...numeric, ...flags, ...text, 'fill','stroke','strokeDashArray','points','path','effects','src'];
+const text = ['fontFamily','fontWeight','fontStyle','text','strokeLineCap','strokeLineJoin'];
+const fields = [...numeric, ...flags, ...text, 'label','originX','originY','fill','fillRule','stroke','strokeDashArray','points','path','effects','src'];
+
+export function groupAsset(parts, label) {
+    return parts.length === 1 ? parts[0] : new Group(parts, {label});
+}
+
+export const PROJECT_LAYER_LIMIT = 500;
+export const PROJECT_GROUP_DEPTH = 8;
+
+export function sceneUsage(objects) {
+    let layers = 0, pixels = 0, depth = 0;
+    for (const object of objects) {
+        layers++;
+        if (object instanceof FabricImage) pixels += object.width * object.height;
+        if (object instanceof Group) {
+            const children = sceneUsage(object.getObjects());
+            layers += children.layers;
+            pixels += children.pixels;
+            depth = Math.max(depth, children.depth + 1);
+        }
+    }
+    return {layers,pixels,depth};
+}
+
+/** Retain saved group-local coordinates during initialization. */
+class SavedGroupLayout extends LayoutManager {
+    getLayoutResult(context) {
+        if (context.type !== 'initialization') return super.getLayoutResult(context);
+    }
+}
 
 export function serialize(object) {
     const data = object.toObject(['label','locked','effects']);
     const layer = {type:data.type};
     for (const key of fields) if (data[key] != null) layer[key] = data[key];
-    if (object instanceof FabricImage) layer.effects = [...(object.effects || [])];
+    if (object instanceof FabricImage) {
+        layer.effects = [...(object.effects || [])];
+        if (Object.keys(object.grade ?? {}).length) layer.grade = {...object.grade};
+        if (object.colorReplacement) layer.colorReplacement = {...object.colorReplacement};
+    }
+    if (object instanceof Group) layer.objects = object.getObjects().map(serialize);
     return layer;
 }
 
@@ -117,20 +156,38 @@ export function lock(object, locked) {
 }
 
 export async function restoreProject(project) {
-    check(project?.format === 'fileMagician-1' && Array.isArray(project.layers) && project.layers.length <= 500);
+    check(project?.format === 'fileMagician-1' && Array.isArray(project.layers) && project.layers.length <= PROJECT_LAYER_LIMIT);
     dimensions(project.width, project.height);
-    let pixels = 0;
-    const objects = [];
-    for (const layer of project.layers) {
+    let pixels = 0, layers = 0;
+    async function restoreLayer(layer, depth) {
+        check(layer && typeof layer === 'object' && ++layers <= PROJECT_LAYER_LIMIT && depth <= PROJECT_GROUP_DEPTH);
         const opts = {fill:null, stroke:null};
         for (const key of numeric) if (layer[key] != null) opts[key] = number(layer[key]);
         for (const key of flags) if (layer[key] != null) opts[key] = !!layer[key];
         for (const key of text) {
             if (key === 'text' || layer[key] == null) continue;
+            if (key === 'fontWeight' && Number.isFinite(layer[key])) {
+                check(layer[key] >= 1 && layer[key] <= 1000);
+                opts[key] = layer[key];
+                continue;
+            }
             check(typeof layer[key] === 'string' && /^[\w .-]{0,80}$/.test(layer[key]));
             opts[key] = layer[key];
         }
-        for (const key of ['fill','stroke']) if (layer[key] != null) opts[key] = color(layer[key]);
+        for (const key of ['fill','stroke']) {
+            const paint = layer[key];
+            if (paint != null && paint !== '' && paint !== 'none') opts[key] = color(paint);
+        }
+        if (layer.label != null) {
+            check(typeof layer.label === 'string' && layer.label.length <= 100);
+            opts.label = layer.label;
+        }
+        for (const [key, values] of [['originX',['left','center','right']], ['originY',['top','center','bottom']],
+            ['fillRule',['nonzero','evenodd']]]) {
+            if (layer[key] == null) continue;
+            check(values.includes(layer[key]));
+            opts[key] = layer[key];
+        }
         if (layer.strokeDashArray) {
             check(Array.isArray(layer.strokeDashArray) && layer.strokeDashArray.length <= 32);
             opts.strokeDashArray = layer.strokeDashArray.map(number);
@@ -149,13 +206,22 @@ export async function restoreProject(project) {
             object = await imageFromPng(src);
             check(object.width === w && object.height === h);
             object.set({...opts, width:w, height:h});
-            if (names.length) applyEffects(object,names);
+            if (names.length || layer.grade !== undefined || layer.colorReplacement !== undefined) {
+                applyEffects(object,names,layer.grade,layer.colorReplacement);
+            }
+        } else if (layer.type === 'Group') {
+            check(Array.isArray(layer.objects) && layer.objects.length >= 1 && layer.objects.length <= PROJECT_LAYER_LIMIT);
+            const parts = [];
+            for (const part of layer.objects) parts.push(await restoreLayer(part, depth + 1));
+            object = new Group(parts, {...opts, layoutManager:new SavedGroupLayout()});
         } else {
             object = shape(layer, layer.type, opts);
         }
         lock(object, !!layer.locked);
-        objects.push(object);
+        return object;
     }
+    const objects = [];
+    for (const layer of project.layers) objects.push(await restoreLayer(layer, 0));
     return objects;
 }
 
@@ -184,8 +250,8 @@ export async function readSvg(source) {
     const {objects,options} = await loadSVGFromString(new XMLSerializer().serializeToString(root));
     const layers = objects.filter(Boolean).map(object => {
         if (object.type === 'text') {
-            const data = object.toObject();
-            object = new IText(object.text,{...data,styles:{},fontFamily:'Arial'});
+            const {type, ...options} = object.toObject();
+            object = new IText(object.text,{...options,styles:{},fontFamily:'Arial'});
         }
         object.setPositionByOrigin(object.getCenterPoint(),'center','center');
         const point = object.getCenterPoint();

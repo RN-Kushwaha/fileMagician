@@ -53,28 +53,75 @@ Edit the documented modules under `src/` and rebuild. The web server serves the 
 
 ## Features
 
-| Area | What you can do |
-| --- | --- |
-| Sign-in | Create one account on the first visit or provide credentials through the PHP environment. Five failed attempts in five minutes trigger throttling. Sessions expire after 15 idle minutes or eight hours total. **Remember me** keeps the browser signed in for up to 24 hours. Changing either credential invalidates existing sessions. |
-| File browser | Search loaded folders, create files and folders, rename, copy, move, and delete. Drag one or more selected items onto a folder in the explorer or folder views, or onto a path segment, ancestor column header, or the parent button, then confirm the move. |
-| Code editor | Edit PHP, HTML, CSS, JavaScript, TypeScript, JSON, Markdown, SQL, and other text formats in Ace tabs. Open tabs follow moves and renames made in the explorer. Right-click a tab for **Copy link**, **Copy relative path**, and **Copy full path**. New files get a link after their first save. Customize the theme, font size, wrapping, and indentation. |
-| Settings | Configure the code editor, image editor, Markdown, JSON, source control and selected keyboard shortcuts from the settings panel. |
-| Recovery | Saves keep the previous revision. Deleted items go to private trash. Restore either from **Server → History** or with [the recovery command](DEPLOY.md#optional-command-line-recovery). |
-| Concurrent edits | Text and image saves check the file revision. When another session saves first, copy your pending edits before reopening the file. |
-| File details | Inspect sizes, permissions, modification times, folder counts, and image dimensions. |
-| Folder views | Switch between list, grid and columns. Click to select, Command/Ctrl-click to toggle items, Shift-click for a range, and double-click or press Enter to open. In column view, a single click opens a folder. On touch devices, enable **Select multiple** to toggle items by tapping. Right-click an item for actions; the folder view supports copy, cut and paste within the app. Drag a column divider or focus it and use the arrow keys to resize. List view and wider column panes show size, last modified time, type and permissions; select a heading to sort, or use Sort and filter in any view to choose an order and show folders, files, or a specific extension. Folders stay above files; the type filter resets when you change folders. The bottom ribbon describes the selection. Search filters the current folder. Right-click a file, folder, or breadcrumb segment and choose **Copy link** for its URL, **Copy relative path** for its workspace-relative path, or **Copy full path** for its absolute server path. Move accepts a workspace folder path or `/` for the root. Permissions accepts three octal digits for a single item. |
-| Uploads | Use Upload files or drag files onto the right pane. The drop overlay shows the destination folder, including when an editor is open. |
-| Markdown | Edit `.md` and `.markdown` files alongside a live preview. Toggle **Source only** to use the full editor. |
-| CSV | Edit cells in a paginated grid, add rows and columns, or work in the synchronized source view. |
-| Word and Excel | Open DOC, DOCX, XLS and XLSX locally. Browse worksheets, edit displayed values or document text and export a new copy. |
-| Images | Edit layers, add watermarks, text, shapes and images, import SVG artwork, draw, filter, crop, rotate, flip and optimize. |
-| Media previews | Image thumbnails load as you approach them in a listing. Choose **Play preview** to load an audio or video file. Use the **Preview actions** menu for **Copy link**, **Copy relative path**, and **Copy full path** on images, media, and documents that open outside editor tabs. |
-| Hosting tools | Connect an existing Adminer or database panel and a provider terminal through saved links. |
-| Profile and appearance | Hover over or select the avatar in the title bar to see the signed-in account, switch between light and dark, change the accent color or log out. With SQLite enabled, the menu also links to active sessions and account settings. Appearance preferences persist in this browser. |
-| Loading and motion | The explorer, listings and previews show placeholders while data loads. Page and panel transitions honor the operating system’s reduced-motion setting. |
-| Workspace terminal | Type directly into xterm.js, rename tabs, split and resize panes, and switch to fullscreen. Each pane tracks its own directory, draft, scrollback and history. |
-| System terminal | Open a local shell in development. Hosted installations can opt in to an external browser terminal. |
-| Archives | Select files and choose **Create ZIP**, or use the explorer menu on a folder. Extract ZIP and TAR files, decompress TAR.GZ archives, and unpack SQL.GZ dumps. |
+### Files and folders
+
+- Browse the site's document root or a selected subfolder. Pick a workspace during setup or switch folders later in **Settings → Workspace**.
+- Use the collapsible, resizable explorer alongside list, grid, and column views. Expand and collapse folder branches, and show or hide hidden items across the file browser.
+- Search loaded folders from the explorer or filter the current folder. Sort by name, size, modification time, or type, and filter by file type or extension.
+- Select files with clicks, keyboard shortcuts, or touch. Select all, toggle individual items, or select a range. Inspect the current selection in the bottom bar.
+- Create, rename, copy, cut, paste, move, and delete files and folders. Download individual files or package selected items into a ZIP. Drag selected items onto folders, breadcrumbs, or parent navigation to move them after confirmation.
+- Upload batches with the file picker or drop files onto the current destination, including while an editor is open.
+- Inspect file sizes, types, modification times, permissions, folder counts, and image dimensions. Resize columns or reset their widths.
+- Change permissions on a single file or folder using a three-digit octal mode when the host permits it.
+- Open files and folders through clean URLs on hosts with rewriting. Refresh in place and use browser Back and Forward to revisit locations.
+- Copy a browser link, workspace-relative path, or absolute server path from the explorer, breadcrumbs, editor tabs, and supported preview menus.
+- Bookmark files and folders in the sidebar, or reopen recently viewed items from **Server → Recent files**.
+- Create ZIP archives from selected files and folders. Extract ZIP and TAR, decompress TAR.GZ, and unpack SQL.GZ dumps.
+
+### Code, documents, and media
+
+- Edit PHP, HTML, CSS, JavaScript, TypeScript, SQL, JSON, Markdown, and other text formats in Ace tabs with syntax highlighting and language-specific validation where supported.
+- Keep open tabs and pending edits when files move or change names. Find and replace text, undo and redo changes, and customize the editor theme, font size, wrapping, indentation, and line display.
+- Use the editor status bar to change the current tab's indentation width, line endings, or save encoding. UTF-8 and BOM-marked UTF-16 LE/BE files are detected when opened; other legacy encodings are not supported. Changing encoding takes effect when the file is saved.
+- Protect text and image saves with revision checks so competing edits do not silently overwrite each other.
+- Edit Markdown with a live side-by-side preview or switch to the full-width source editor. Preview formatted JSON and filter its lines without changing the source.
+- Edit CSV in a paginated grid or synchronized source view. Add rows and columns directly in the grid.
+- Preview DOC, DOCX, XLS, and XLSX locally. Browse worksheets and save or download editable copies of document text or spreadsheet values. See [Office format limits](#preview-and-integration-limits).
+- Preview supported PDFs, images, audio, and video in the browser. Load image thumbnails as they approach the viewport and start audio or video on demand.
+
+### Image editor and reusable assets
+
+- Open a photo, simple SVG, or editable project in the Fabric.js editor. Use the left asset library, canvas, and right inspector with **Properties**, **Image**, and **Export** panels.
+- Zoom and fit the canvas, crop while retaining the editable scene, rotate or flip the image, and apply filters such as grayscale, sepia, invert, and blur.
+- Draw with pen, dashed, or highlighter brushes. Add text, watermarks, image overlays, and vector shapes. Edit text on the canvas or in the inspector.
+- Move, resize, rotate, recolor, and change layer opacity. Reorder, duplicate, hide, lock, or delete layers. Group and ungroup layers from the context menu or with keyboard shortcuts.
+- Search and filter over 500 icons and 300 shape presets, along with single-layer text styles and editable components. Browse shape finishes together or switch to outline, tinted, solid, or bold. Components include multi-layer typography layouts, banners, cards, mockups, diagrams, charts, and social graphics.
+- Grade raster images with live tone sliders and preset looks. Adjust brightness, contrast, saturation, warmth, blur, grayscale, sepia, and hue. Editable project copies keep the tone settings.
+- In **Image → Replace image color**, use the eyedropper to sample the raster layer or choose the source swatch directly. Choose a replacement, adjust tolerance, and apply it. Zero tolerance matches the exact source color. Editable project copies retain the adjustment for later edits, removal, or undo during a session.
+- Import PNGs and simple SVGs into the reusable **Icons** library. SVGs insert as editable vector groups.
+- Save text styles with editable placeholder text, or save selected layers and groups as components with their artwork and arrangement intact. Find both under **Saved** in the library.
+- Undo and redo edits, save to supported PNG, JPEG, and WebP files, download a PNG, or export SVG. Save, download, and reopen layered `.fm.json` project copies.
+- Resize and optimize a separate PNG, JPEG, or WebP copy with proportional sizing, quality controls where supported, and an encoded-size preview.
+
+### Source control, recovery, and activity
+
+- Track workspace changes, review text diffs, and save checkpoints for selected files. Browse checkpoint history, compare two checkpoints, and restore files from saved revisions.
+- Store checkpoints in a private Git repository when supported or use private, deduplicated file history on hosts without Git.
+- Recover overwritten revisions or deleted items from **History**, **Versions**, and **Trash**. Search by path, filter by date, compare text revisions, restore a copy, or purge it. The [recovery command](DEPLOY.md#optional-command-line-recovery) is also available.
+- With optional SQLite, search application activity, errors, and sign-ins. Review recent devices, revoke sessions, inspect storage usage, and configure log retention.
+- Use file-based recovery without SQLite. In that mode, bookmarks and recent files stay in the current browser.
+
+### Database, server, and terminal
+
+- Manage MySQL and MariaDB connection profiles in the optional **Database** workspace. Test, search, pin, edit, and remove saved connections. See [database setup](DEPLOY.md#optional-database-workspace) for host requirements.
+- Browse tables in tabs with pagination, column sorting, and filters. Run read-only `SELECT` queries against one base table and review results and query activity in the console.
+- Insert, edit, duplicate, and delete rows from the Data grid using the database account's write privileges. Row links reopen the form for a primary key.
+- Open the **Server** page to inspect PHP configuration, extensions, server time, and hosting limits. Edit supported per-directory PHP directives on compatible CGI and FastCGI hosts.
+- Link an existing Adminer installation or hosting database panel and a separately authenticated browser terminal from the profile menu.
+- Use the workspace terminal for file navigation and operations. Use the optional **System** terminal for a local development shell or a configured hosting provider.
+- Type directly into the terminal, rename tabs, split or resize panes, toggle fullscreen, and adjust font size. Workspace panes keep their own working directory, input, and command history, with completion and keyboard shortcuts.
+
+### Setup, account, and interface
+
+- Deploy a release ZIP to compatible shared hosting and create the installation account through a one-time web setup. Credentials can also be managed through the PHP environment.
+- Sign in with **Remember me**, reveal the password while typing, or reset a setup-managed password with a one-time code from the private recovery file.
+- Protect account sessions with HTTPS on hosted installs, login throttling, idle and absolute expiry, and session revocation after credential changes. File-changing requests require sign-in and CSRF checks.
+- Open profile and account controls from the title bar. Switch light or dark mode, pick an accent color, and choose date and time formats.
+- Configure the workspace, code editor, image editor, Markdown, JSON, source control, and keyboard shortcuts in the Settings slide panel. Open directly to a Settings section through its URL.
+- Use responsive views, keyboard-accessible controls, inline confirmations, loading placeholders, and stacked notifications with individual dismiss controls and progress indicators. Transitions respect reduced-motion settings.
+- Build the production ZIP and checksum with `make release`. The ZIP contains one bundled PHP entry point, compiled browser assets, and license notices.
+
+## Feature guides
 
 ### Password recovery
 
@@ -104,9 +151,11 @@ Without SQLite, recovery reads private metadata files directly. **Recent files**
 
 Select a photo and choose **Edit Image**. For a saved SVG or `.fm.json` project, choose **Image editor** from its source tab. Save any source changes first. The studio reads the file on disk.
 
-- Use **Tools** to toggle the right-hand inspector. Drag an object to move it, use its handles to resize or rotate it, and Shift-click for multiple selection. Double-click a text object to edit it. Change its font, size, color, weight, italics and underline in the inspector.
+- Search across shapes, typography, icons and components in the left sidebar. The **+** beside the category filter imports an SVG shape on **Shapes**, opens the icon and image import menu on **Icons**, opens the text composer on **Text**, or saves the selection on **Components**. Use **Icons → + → Import reusable icon** to reuse PNGs or simple SVGs across images in this browser. PNGs are resized to fit within 512 × 512. SVG icons are placed as one vector group. Choose **Ungroup** to edit the individual shapes or text.
+- The right inspector keeps the layer stack above **Properties**, **Image**, and **Export**. Use **Properties** for position, rotation, opacity, and layer text, **Image** for filters and optimization, and **Export** for SVG and editable project files. The **Text** library also provides custom text and watermarks. Drag an object to move it, use its handles to resize or rotate it, and Shift-click for multiple selection.
+- Use **Text → +** to compose text or a watermark in the left sidebar. To reuse an existing layer's formatting, choose **Save text style** on that layer and name the preset in the library. Use **Save as component** on one or more layers to keep the original artwork and text together. Find your presets under **Saved** in the **Text** and **Components** library tabs. Presets are stored in this browser and can be added to other images.
 - Add a watermark, an image overlay, rectangles, ellipses, triangles, lines or arrows. Choose **Pen**, **Dashed** or **Highlighter**, set a width and select **Draw**. Escape returns to selection.
-- Under **Layers**, choose an object to reorder, duplicate or remove it. Lock layers to avoid accidental movement, hide them or change opacity. The original image starts locked. Filters affect a selected raster image or the first image layer. Choose **Reset** to clear its filters.
+- Multi-part shapes, components and SVGs appear as one layer. In **Layers**, Shift-click a range or Ctrl-click (Cmd-click on Mac) individual layers, then right-click and choose **Group**. Choose **Ungroup** on a grouped layer to edit its parts. Use Ctrl+Alt+G to group and Ctrl+Alt+Shift+G to ungroup, with Cmd in place of Ctrl on Mac. Groups are saved with projects and support Undo.
 - **Crop**, **Rotate** and **Flip** preserve the editable scene. Undo and redo cover up to 20 changes. **Save** replaces a supported raster file with a flattened image. **Save project copy** creates a separate layered `.fm.json` file. Use **Download project** and **Open project** for local copies.
 - **Add SVG** accepts simple paths, shapes and plain text. Scripts, links, embedded images, stylesheets and complex SVG features are unsupported. **Export SVG** can include raster layers. Keep a project copy for reliable re-editing.
 
@@ -401,7 +450,7 @@ Review version constraints and release notes before upgrading. Check the full de
 - [ ] Preserve document styling, spreadsheet formulas and cell types in Office edits.
 - [ ] Add a visual HTML editor.
 - [ ] Show an outline of functions and variables in the active file.
-- [ ] Allow users to change file and folder permissions.
+- [x] Allow users to change permissions on a single file or folder.
 - [x] Create ZIP archives from selected files or folders.
 - [ ] Create TAR archives from selected items.
 

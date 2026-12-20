@@ -69,7 +69,7 @@ final class Bundle
         $entry = $this->inline('public/index.php');
         $program = '<?php declare(strict_types=1);namespace {const FM_PACKAGED=true;'
             . implode('', $this->constants) . '}';
-        foreach (['Archives/ArchiveExtractor', 'Archives/ZipCreator', 'Auth/Setup', 'Files/Workspace', 'Images/Images',
+        foreach (['Archives/ArchiveExtractor', 'Archives/ZipCreator', 'Auth/Setup', 'Database/MySqlBrowser', 'Database/ConnectionStore', 'Database/SelectQuery', 'Database/TableRows', 'Files/Workspace', 'Images/Images',
                   'SourceControl/Git', 'SourceControl/Snapshots', 'SourceControl/Checkpoints',
                   'Server/IniSettings', 'Server/BuildInfo', 'Storage/Database', 'Storage/Activity', 'Storage/State', 'Storage/Storage', 'Uploads/Uploads'] as $module) {
             $body = $this->source("src/$module.php");

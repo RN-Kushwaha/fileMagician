@@ -43,7 +43,7 @@ if ($path !== '/_dev/terminal-auth') {
         && str_starts_with($file, $public . '/assets/') && is_file($file)
         && preg_match('/\.(css|js|png|ico|svg|woff2)$/iD', $file))) return false;
     // Missing assets get plain 404s; all application routes use the dispatcher.
-    if (!str_starts_with($path, '/api/') && !str_starts_with($path, '/files/') && !str_starts_with($path, '/review/') && ($decodedPath === '/assets'
+    if (!str_starts_with($path, '/api/') && !str_starts_with($path, '/files/') && !str_starts_with($path, '/review/') && !str_starts_with($path, '/image/') && ($decodedPath === '/assets'
         || str_starts_with($decodedPath, '/assets/')
         || preg_match('~\.(?:avif|bmp|css|gif|ico|jpe?g|js|json|map|mjs|mp[34]|ogg|otf|pdf|png|svg|ttf|wasm|webm|webp|woff2?)$~iD', $decodedPath))) {
         header_remove('X-Powered-By');

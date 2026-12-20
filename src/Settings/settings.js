@@ -18,7 +18,7 @@ export function startSettings(signal) {
             if (event.defaultPrevented) return;
             event.preventDefault();
             status.hidden = false;
-            if (document.querySelector('.tab.unsaved, .officeDraft.dirty, #progress:not([hidden])')) {
+            if (document.querySelector('.tab.unsaved, .officeDraft.dirty, .studio[data-unsaved], #progress:not([hidden])')) {
                 status.textContent = 'Save your edits and finish any upload before switching folders.';
                 return;
             }

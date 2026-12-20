@@ -137,6 +137,7 @@ export async function openOffice(parent, id, directory, size, url) {
         display(panel, data);
         if (data.sheets && panel.isConnected && !parent.hidden) {
             byId('line').textContent = data.sheets.length + (data.sheets.length === 1 ? ' sheet' : ' sheets');
+            byId('line').title = 'Number of sheets: ' + data.sheets.length;
         }
     } catch (error) { status.textContent = error.message; }
     finally {

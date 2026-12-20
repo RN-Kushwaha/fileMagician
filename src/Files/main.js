@@ -6,7 +6,7 @@ import { routeUrl, workspaceItemFromUrl } from '../Shared/js/routes.js';
 import { showPanel, hidePanel, decide } from '../Shared/js/panels.js';
 import { createIcons, FileDiff, FolderPlus, ChevronsUpDown, ChevronsDownUp, FilePlus2, FolderUp, LogOut, Ellipsis, FolderTree, GitBranch, Bookmark, History, Pencil, Columns2, Rows2, Keyboard, Minus, Maximize, X, Check, Info, ExternalLink, PanelLeft, Plus, RefreshCw, Search, Replace, Download, Image as ImageIcon, Settings, Server, Save, Trash2, ArchiveRestore, Sparkles, Terminal, UserRound, Link2 } from 'lucide';
 import { startTree, refreshTree, revealFolder } from './tree';
-import { byId, fail, fileEvents, metadata, request, show } from '../Shared/js/api.js';
+import { byId, fail, fileEvents, metadata, request, setStatusDetails, show, statusSeparator } from '../Shared/js/api.js';
 import { activateOpenTab, loadAce, newTab, openEditor, refreshRestoredTab } from '../Editor/editor.js';
 import { parentOf, recordLocation, renderFolderPath, showFolder, startFolders } from '../Uploads/uploads.js';
 import { switchSidebar } from './sidebar.js';
@@ -29,7 +29,7 @@ let previewMetadata;
 window.addEventListener('datetimechange', () => {
     if (!previewMetadata) return;
     const {info, prefix, panel} = previewMetadata;
-    if (!byId(panel).hidden) byId('details').textContent = prefix + metadata(info);
+    if (!byId(panel).hidden) setStatusDetails(prefix + metadata(info));
 });
 let previewPath;
 const previewToolbar = byId('previewToolbar');
@@ -168,8 +168,8 @@ async function select(node) {
     const format = info.mime ? info.width + ' × ' + info.height : type.toUpperCase();
     byId('previewDetails').textContent = format ? format + ' · ' + info.size : info.size;
     if (info.mime) {
-        previewMetadata = {info, panel:'imageEditor', prefix:info.width + ' × ' + info.height + ' · '};
-        show('imageEditor', info.width + ' × ' + info.height + ' · ' + details);
+        previewMetadata = {info, panel:'imageEditor', prefix:info.width + ' × ' + info.height + statusSeparator};
+        show('imageEditor', info.width + ' × ' + info.height + statusSeparator + details);
         const image = byId('imageEditor').querySelector('img');
         image.width = info.width;
         image.height = info.height;
@@ -184,8 +184,8 @@ async function select(node) {
         byId('imageZoom').title = 'Show image at actual size';
         byId('imageZoom').setAttribute('aria-label', byId('imageZoom').title);
     } else {
-        previewMetadata = {info, panel:'docViewer', prefix:node.text + ' · ' + type.toUpperCase() + ' · '};
-        show('docViewer', node.text + ' · ' + type.toUpperCase() + ' · ' + details);
+        previewMetadata = {info, panel:'docViewer', prefix:node.text + statusSeparator + type.toUpperCase() + statusSeparator};
+        show('docViewer', node.text + statusSeparator + type.toUpperCase() + statusSeparator + details);
         const download = document.createElement('a');
         download.href = routeUrl('download', {id:node.id});
         download.textContent = 'Download ' + node.text;

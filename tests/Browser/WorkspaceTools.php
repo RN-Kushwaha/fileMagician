@@ -96,13 +96,45 @@ JS);
     {
         $image = $this->folder . '/sample.png';
         $hash = hash_file('sha256', $image);
-        $editor->click('#flip')->click('#rotate');
-        $editor->locator('#font')->selectOption('Georgia');
-        $editor->click('#bold')->click('#italic')->click('#underline')->click('#watermark');
+        $editor->click('[data-inspector="size"]')->click('#flip')->click('#rotate');
+        $editor->click('[data-library="text"]');
+        $editor->click('#libraryAdd');
+        $editor->locator('#caption')->fill('Test');
+        $editor->locator('#draftFont')->selectOption('Georgia');
+        $editor->click('#draftBold')->click('#draftItalic')->click('#draftUnderline')->click('#watermark');
+        $editor->click('[data-library="shapes"]');
         foreach (['Rectangle','Triangle','Ellipse','Line','Arrow'] as $shape) {
             $editor->click('[data-shape="' . $shape . '"]');
             Expect::locator($editor->locator('#layers .selected'))->toContainText($shape);
         }
+        $layers = Expect::locator($editor->locator('#layers > div'));
+        $selection = Expect::locator($editor->locator('#layers .selected'));
+        $primary = $editor->evaluate('/Mac|iPhone|iPad/.test(navigator.platform) ? "Meta" : "Control"');
+        $editor->click('#layers button[aria-label="Rectangle"]');
+        $editor->click('#layers button[aria-label="Triangle"]', ['modifiers'=>['Shift']]);
+        $selection->toHaveCount(2);
+        $editor->click('#layers button[aria-label="Triangle"]', ['modifiers'=>[$primary]]);
+        $selection->toHaveCount(1);
+        $editor->click('#layers button[aria-label="Arrow"]', ['modifiers'=>[$primary]]);
+        $editor->click('#layers button[aria-label="Arrow"]', ['button'=>'right']);
+        $editor->click('#layerMenu [data-layer-action="imageGroup"]');
+        $layers->toHaveCount(7);
+        $selection->toHaveText('Group');
+        $editor->click('#layers button[aria-label="Group"]', ['button'=>'right']);
+        $editor->click('#layerMenu [data-layer-action="imageUngroup"]');
+        $layers->toHaveCount(8);
+        $selection->toHaveCount(2);
+        $editor->click('#layers button[aria-label="Rectangle"]');
+        $editor->click('#layers button[aria-label="Arrow"]', ['modifiers'=>[$primary]]);
+        $editor->keyboard()->press($primary . '+Alt+g');
+        $layers->toHaveCount(7);
+        $editor->keyboard()->press($primary . '+Alt+Shift+G');
+        $layers->toHaveCount(8);
+        $editor->click('#undo');
+        $layers->toHaveCount(7);
+        $editor->click('#redo');
+        $layers->toHaveCount(8);
+        $editor->click('#layers button[aria-label="Arrow"]');
         $editor->click('#duplicate');
         Expect::locator($editor->locator('#layers > div'))->toHaveCount(9);
         $editor->click('#lower')->click('#raise')->click('#removeLayer');
@@ -112,14 +144,15 @@ JS);
         $svg = $this->home . '/art.svg';
         file_put_contents($svg, '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="10" height="8" fill="red"/><circle cx="24" cy="16" r="8"/></svg>');
         $editor->locator('#svgFile')->setInputFiles([$svg]);
-        Expect::locator($editor->locator('#layers'))->toContainText('SVG circle');
+        Expect::locator($editor->locator('#layers .selected'))->toHaveText('SVG artwork');
         file_put_contents($svg, '<svg xmlns="http://www.w3.org/2000/svg"><script>throw 1</script></svg>');
         $editor->locator('#svgFile')->setInputFiles([$svg]);
         Expect::locator($editor->locator('#msg'))->toContainText('simple SVG');
         $box = $editor->locator('#canvas canvas')->first()->boundingBox();
+        $editor->click('[data-inspector="tools"]');
         foreach (['Pen','Dashed','Highlighter'] as $brush) {
-            $editor->locator('#brush')->selectOption($brush);
             $editor->click('#draw');
+            $editor->locator('#brush')->selectOption($brush);
             $mouse = $editor->mouse();
             $mouse->move($box['x'] + 16, $box['y'] + 12);
             $mouse->down();
@@ -128,15 +161,17 @@ JS);
             $editor->click('#selectTool');
             Expect::locator($editor->locator('#layers'))->toContainText($brush);
         }
-        $editor->click('#saveProject');
+        $editor->click('[data-inspector="export"]')->click('#saveProject');
         Expect::locator($editor->locator('#msg'))->toContainText('sample.fm.json');
         $project = $this->folder . '/sample.fm.json';
         $data = json_decode(file_get_contents($project),true, flags: JSON_THROW_ON_ERROR);
-        self::assertCount(14,$data['layers']);
+        self::assertCount(13,$data['layers']);
         self::assertSame(['Grayscale'], $data['layers'][0]['effects']);
         self::assertSame('Georgia',$data['layers'][2]['fontFamily']);
         self::assertTrue($data['layers'][2]['underline']);
         self::assertFalse($data['layers'][8]['visible']);
+        self::assertSame('Group', $data['layers'][9]['type']);
+        self::assertSame(['Rect','Circle'], array_column($data['layers'][9]['objects'], 'type'));
         $editor->click('#saveProject');
         Expect::locator($editor->locator('#msg'))->toContainText('sample (1).fm.json');
         self::assertTrue($editor->evaluate(<<<'JS'
@@ -159,19 +194,31 @@ async () => {
 }
 JS));
         $editor->click('#undo');
-        Expect::locator($editor->locator('#layers > div'))->toHaveCount(13);
+        Expect::locator($editor->locator('#layers > div'))->toHaveCount(12);
+        $editor->click('[data-inspector="export"]');
         $editor->locator('#projectFile')->setInputFiles([$project]);
         $editor->click('.decision [aria-label="Open project"]');
-        Expect::locator($editor->locator('#layers > div'))->toHaveCount(14);
+        Expect::locator($editor->locator('#layers > div'))->toHaveCount(13);
         $editor->click('#layers div:first-child button:first-child');
         Expect::locator($editor->locator('#layers .selected'))->toContainText('Highlighter');
         self::assertSame($hash, hash_file('sha256',$image));
         $editor->setViewportSize(390,750);
-        $editor->waitForSelector('#toggleTools[aria-expanded=false]');
-        $editor->click('#toggleTools');
+        $editor->waitForSelector('#toggleExplorer[aria-expanded=false]');
+        Expect::locator($editor->locator('#sidebarResize'))->toBeHidden();
+        $editor->click('#toggleExplorer');
         Expect::locator($editor->locator('#hideTools'))->toBeInViewport();
+        self::assertTrue($editor->evaluate(<<<'JS'
+() => {
+    const tools = document.querySelector('#tools').getBoundingClientRect();
+    const bar = document.querySelector('#metadata').getBoundingClientRect();
+    return tools.left === 0 && tools.bottom <= bar.top && bar.bottom <= innerHeight;
+}
+JS));
         $editor->click('#hideTools');
         Expect::locator($editor->locator('#canvas'))->toBeInViewport();
+        $editor->click('#toggleInspector');
+        Expect::locator($editor->locator('#inspector #layers'))->toBeInViewport();
+        Expect::locator($editor->locator('#tools'))->toBeHidden();
     }
 
     private function documents(): void

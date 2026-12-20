@@ -8,7 +8,7 @@ import {
 } from 'lucide';
 import { decide } from '../Shared/js/panels.js';
 import { askName, refreshTree } from '../Files/tree';
-import { byId, csrf, fail, fileEvents, metadata, metadataDates, mutate, notify, numericPermission, placeRefreshButton, request, show } from '../Shared/js/api.js';
+import { byId, csrf, fail, fileEvents, metadata, metadataDates, mutate, notify, numericPermission, placeRefreshButton, request, setStatusDetails, show, statusSeparator } from '../Shared/js/api.js';
 import { showSkeleton } from '../Shared/js/loading.js';
 import { dismissContextMenu } from '../Shared/js/overlay-motion.js';
 import { fileIcon } from '../Files/file-icon.js';
@@ -35,7 +35,7 @@ let directory = '/', entries = [], visible = [], listing = 0, columnVersion = 0;
 let folderDetails = '', folderInfo;
 function describeFolder(info) {
     const count = (n, label) => n + ' ' + label + (n === 1 ? '' : 's');
-    return [count(info.folderCount, 'folder'), count(info.totalFiles, 'file'), metadata(info)].join(' · ');
+    return [count(info.folderCount, 'folder'), count(info.totalFiles, 'file'), metadata(info)].join(statusSeparator);
 }
 window.addEventListener('datetimechange', () => {
     if (folderInfo) folderDetails = describeFolder(folderInfo);
@@ -228,17 +228,17 @@ function selectedDetails(chosen) {
         const files = chosen.length - folders;
         const bytes = chosen.reduce((total, item) => total + (item.folder ? 0 : item.size || 0), 0);
         return [chosen.length + ' selected', files + (files === 1 ? ' file' : ' files'),
-            folders + (folders === 1 ? ' folder' : ' folders'), bytes.toLocaleString() + ' B in files'].join(' · ');
+            folders + (folders === 1 ? ' folder' : ' folders'), bytes.toLocaleString() + ' B in files'].join(statusSeparator);
     }
     const item = chosen[0], info = item.metadata;
-    if (!info) return item.name + ' · ' + itemType(item);
-    return [item.name, itemType(item), item.folder ? null : info.size, numericPermission(info), ...metadataDates(info)].filter(Boolean).join(' · ');
+    if (!info) return item.name + statusSeparator + itemType(item);
+    return [item.name, itemType(item), numericPermission(info), item.folder ? null : info.size, ...metadataDates(info)].filter(Boolean).join(statusSeparator);
 }
 
 function updateSelection() {
     const chosen = selected();
     const count = chosen.length;
-    if (!byId('uploader').hidden) byId('details').textContent = selectedDetails(chosen);
+    if (!byId('uploader').hidden) setStatusDetails(selectedDetails(chosen));
     all.setAttribute('aria-pressed', count > 0 && count === visible.length ? 'true' : 'false');
     all.title = count > 0 && count === visible.length ? 'Clear selection' : 'Select all';
     all.setAttribute('aria-label', all.title);

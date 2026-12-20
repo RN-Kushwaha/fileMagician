@@ -3,9 +3,8 @@
  * Keep color names on an allowlist and leave the editor theme independently configurable.
  */
 import { createElement, Sun, Moon, Palette, Check, Save, Download, Undo2, Redo2, PanelRight,
-    Trash2, Crop, RotateCw, FlipHorizontal, FlipVertical,
-    Pencil, MousePointer2, Bold, Italic, Underline, ArrowUp, ArrowDown, Copy, ImagePlus, Eye, EyeOff, FolderClosed, FileText, CodeXml, ShieldCheck, Mail, LockKeyhole, GitFork,
-    Square, Circle, Triangle, Minus, ArrowRight, Type, X } from 'lucide';
+    Eye, EyeOff, FolderClosed, FileText, CodeXml, ShieldCheck, Mail, LockKeyhole, GitFork,
+    ArrowRight, X } from 'lucide';
 import { animatePopovers } from './overlay-motion.js';
 import { startTitlebar } from './titlebar.js';
 import { startWorkspacePicker } from '../../Settings/workspace-picker.js';
@@ -107,15 +106,10 @@ function useIcon(button, shape, description) {
 }
 const actions = {
     undo:Undo2, redo:Redo2, saveImage:Save,
-    toggleTools:PanelRight, hideTools:X, crop:Crop, rotate:RotateCw, flip:FlipHorizontal, flipVertical:FlipVertical,
-    draw:Pencil, selectTool:MousePointer2, bold:Bold, italic:Italic, underline:Underline,
-    raise:ArrowUp,lower:ArrowDown,duplicate:Copy,removeLayer:Trash2,overlay:ImagePlus,addText:Type
+    hideTools:X, hideInspector:X, toggleInspector:PanelRight,
 };
 for (const [id,shape] of Object.entries(actions)) useIcon(byId(id),shape);
 useIcon(byId('download'),Download,'Download PNG');
-for (const button of document.querySelectorAll('[data-shape]')) {
-    useIcon(button,({Rectangle:Square,Ellipse:Circle,Triangle,Line:Minus,Arrow:ArrowRight})[button.dataset.shape]);
-}
 
 const authIcons = {folder:FolderClosed, file:FileText, code:CodeXml, shield:ShieldCheck,
     mail:Mail, lock:LockKeyhole, arrow:ArrowRight, github:GitFork};

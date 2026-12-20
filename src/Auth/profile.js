@@ -1,4 +1,4 @@
-/** Provide hover access without taking focus from the current workspace control. */
+/** Position the profile popover and support keyboard navigation. */
 import { byId } from '../Shared/js/api.js';
 
 const button = byId('profileButton');
@@ -10,45 +10,16 @@ export function closeProfile() {
 }
 
 export function startProfile() {
-    let hoverOpened = false;
-    let closeTimer;
-    const stopClosing = () => clearTimeout(closeTimer);
-    function closeWhenOutside() {
-        stopClosing();
-        closeTimer = setTimeout(() => {
-            if (hoverOpened && !button.matches(':hover') && !menu.matches(':hover') &&
-                !menu.contains(document.activeElement)) closeProfile();
-        }, 170);
-    }
-    button.addEventListener('pointerenter', event => {
-        stopClosing();
-        if (event.pointerType !== 'mouse' || menu.matches(':popover-open')) return;
-        hoverOpened = true;
-        menu.showPopover({source:button});
-    });
-    button.addEventListener('pointerleave', closeWhenOutside);
-    menu.addEventListener('pointerenter', stopClosing);
-    menu.addEventListener('pointerleave', closeWhenOutside);
-    menu.addEventListener('focusout', closeWhenOutside);
     button.addEventListener('click', event => {
-        if (hoverOpened) {
-            // Keep a hovered menu open when the avatar is explicitly activated.
-            hoverOpened = false;
-            event.preventDefault();
-        } else if (event.detail === 0 && !menu.matches(':popover-open')) {
-            event.preventDefault();
-            menu.showPopover({source:button});
-        } else return;
-        if (event.detail === 0) menu.querySelector('#modeSwitch').focus({preventScroll:true});
+        if (event.detail !== 0 || menu.matches(':popover-open')) return;
+        event.preventDefault();
+        menu.showPopover({source:button});
+        menu.querySelector('#modeSwitch').focus({preventScroll:true});
     });
     menu.addEventListener('beforetoggle', event => {
         const open = event.newState === 'open';
         button.setAttribute('aria-expanded', String(open));
-        if (!open) {
-            hoverOpened = false;
-            stopClosing();
-            return;
-        }
+        if (!open) return;
         const anchor = button.getBoundingClientRect();
         menu.style.top = anchor.bottom + 8 + 'px';
         menu.style.right = Math.max(8, innerWidth - anchor.right) + 'px';

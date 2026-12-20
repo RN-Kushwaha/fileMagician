@@ -44,6 +44,8 @@ export const shortcutActions = [
     {id:'imageZoomOut', label:'Zoom out on image', scope:'image', default:'Minus'},
     {id:'imageZoomFit', label:'Fit image to canvas', scope:'image', default:'Digit0'},
     {id:'imageDuplicate', label:'Duplicate image layer', scope:'image', default:''},
+    {id:'imageGroup', label:'Group image layers', scope:'image', default:primary+'+Alt+KeyG'},
+    {id:'imageUngroup', label:'Ungroup image layers', scope:'image', default:primary+'+Alt+Shift+KeyG'},
     {id:'imageRaise', label:'Raise image layer', scope:'image', default:''},
     {id:'imageLower', label:'Lower image layer', scope:'image', default:''},
     {id:'imageTools', label:'Toggle image tools', scope:'image', default:''},

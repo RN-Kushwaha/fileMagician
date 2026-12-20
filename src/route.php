@@ -28,7 +28,12 @@ $routes = [
     'server' => [['GET','POST'], static function () { require __DIR__ . '/Shared/php/server.php'; }],
     'source' => [['GET','POST'], static function () { require __DIR__ . '/SourceControl/handle.php'; }],
     'activity' => [['GET','POST'], static function () { require __DIR__ . '/Storage/handle.php'; }],
-    'manager'  => [['GET'], static function () { require __DIR__ . '/Files/manager.php'; }],
+    'database' => [['GET'], static function () { require __DIR__ . '/Database/page.php'; }],
+    'databaseApi' => [['POST'], static function () { require __DIR__ . '/Database/handle.php'; }],
+    'manager'  => [['GET'], static function () {
+        if (($_GET['panel'] ?? '') === 'database') { header('Location: ' . routeUrl('database')); exit; }
+        require __DIR__ . '/Files/manager.php';
+    }],
     'login'    => [['GET', 'POST'], static function () { require __DIR__ . '/Auth/login.php'; }],
     'logout'   => [['POST'], static function () { require __DIR__ . '/Auth/logout.php'; }],
     'files'    => [['GET', 'POST'], static function () { require __DIR__ . '/Files/operations.php'; }],
@@ -59,10 +64,15 @@ if ($path !== '') {
     $readPaths = implode('|', array_map(static fn($value) => preg_quote($value, '~'), array_values($config['fileReads'])));
     $workspacePrefix = $config['workspaceItems'] . '/';
     $reviewPrefix = $config['reviewItems'] . '/';
+    $imagePrefix = $config['paths']['image'] . '/';
     if (str_starts_with($path, $reviewPrefix)) {
         $item = decodeReviewItem(substr($path, strlen($reviewPrefix)));
         $route = $item === null ? null : 'manager';
         if ($item !== null) $_GET['review'] = $item;
+    } elseif (str_starts_with($path, $imagePrefix)) {
+        $item = decodeWorkspaceItem(substr($path, strlen($imagePrefix)));
+        $route = $item === null ? null : 'image';
+        if ($item !== null) $_GET['image'] = $item;
     } elseif (str_starts_with($path, $workspacePrefix)) {
         $item = decodeWorkspaceItem(substr($path, strlen($workspacePrefix)));
         $route = $item === null ? null : 'manager';

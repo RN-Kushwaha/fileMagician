@@ -18,7 +18,8 @@ $files = [
     'public/assets/css/style.css', 'public/assets/js/manager.js', 'public/assets/js/image.js',
 ];
 foreach (['appearance', 'icons', 'shared', 'system', 'systemView', 'api', 'activity', 'settings', 'editor-preferences', 'preferences', 'keybindings', 'panels', 'loading', 'screen', 'sidebar-width', 'not-found', 'office-worker', 'overlay-motion', 'ace', 'ace-web', 'ace-code', 'ace-php', 'ext-prompt',
-          'worker-css', 'worker-html', 'worker-javascript', 'worker-json', 'worker-php', 'worker-xml', 'worker-yaml', 'workspace-picker'] as $script) {
+          'worker-css', 'worker-html', 'worker-javascript', 'worker-json', 'worker-php', 'worker-xml', 'worker-yaml', 'workspace-picker',
+          'database-workspace', 'sidebarResize'] as $script) {
     $files[] = "public/assets/js/$script.js";
 }
 

@@ -62,7 +62,6 @@ mark { background: #ffe488; }
 #right_panel > section { padding: clamp(12px, 3.5cqw, 40px); height: 100%; box-sizing: border-box; }
 
 #metadata { display: flex; align-items: center; min-height: 20px; padding-inline: 10px; overflow: auto; white-space: nowrap; background: #242b40; color: white; font-size: 10px; line-height: 1.3; gap: 12px; }
-#line { margin-left: auto; }
 
 #toggleExplorer { display: inline-flex; }
 @media (max-width: 720px) {
@@ -200,12 +199,27 @@ mark { background: #ffe488; }
     .topbar :is(#folderToolbar, #previewToolbar) { order: 1; flex-basis: 100%; border-right: 0; }
 }
 #metadata { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; height: 20px; flex: none; overflow: visible; }
-.footerStatus { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
+.footerEnd { display: contents; }
+.footerStatus { display: flex; align-items: center; gap: 14px; min-width: 0; overflow: hidden; }
 .footerBrand { display: flex; align-items: center; justify-content: flex-end; gap: 5px; white-space: nowrap; font-size: 9px; }
 .footerBrand a { display: flex; align-items: center; height: 20px; }
 .footerBrand img { width: 119px; height: auto; display: block; }
 #metadata #details { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#metadata #line { margin-left: auto; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#metadata .statusPermission { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
+#metadata .statusPermission svg { width: 11px; height: 11px; flex: none; }
+#metadata #line { margin-left: auto; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+#metadata #line.editorStatus { display: flex; align-items: center; gap: 14px; overflow-x: auto; scrollbar-width: none; }
+#metadata #line.editorStatus::-webkit-scrollbar { display: none; }
+#line .statusField { flex: none; }
+#line .status-position { min-width: 17ch; }
+#line .status-language { min-width: 10ch; }
+#line .status-encoding { min-width: 13ch; }
+#line .status-ending { min-width: 4ch; }
+#metadata .status-control { box-sizing: border-box; width: auto; min-height: 0; height: 19px; padding: 0 3px; border: 0; border-radius: 3px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+#metadata #statusIndent { min-width: 9ch; text-align: left; }
+#metadata #statusEnding { min-width: 4ch; text-align: left; }
+#metadata .status-control:hover, #metadata .status-control:focus-visible { background: #ffffff24; }
+#metadata .statusMenu [aria-checked=true] { color: var(--accent); font-weight: 600; }
 .footerLinks { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .footerLinks a { color: inherit; opacity: .9; }
 .appVersion[data-build-kind="development"], .appVersion[data-build-kind="override"] { color: #ffd57a; }
@@ -216,6 +230,7 @@ mark { background: #ffe488; }
     .footerBrand img { width: 88px; }
     .footerLinks { gap: 6px; font-size: 9px; }
     #metadata #line { font-size: 9px; min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    #metadata #line.editorStatus { gap: 8px; }
     .footerStatus:has(#line:not(:empty)) #details { display: none; }
 }
 .tabMenuSetting { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px; font-size: 12px; }

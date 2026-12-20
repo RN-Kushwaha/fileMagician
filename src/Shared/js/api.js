@@ -4,6 +4,7 @@ import { routeUrl } from './routes.js';
  * open editors when a file or parent folder moves or disappears.
  */
 import { formatDateTime } from './datetime.js';
+import { createElement, KeyRound } from 'lucide';
 import { shortcutKey, changeShortcut, moveShortcuts } from '../../Storage/shortcuts.js';
 
 export const csrf = document.querySelector('meta[name="csrf-token"]').content;
@@ -57,14 +58,44 @@ export function show(panel, details = '') {
     byId('folderToolbar').toggleAttribute('data-folder-active', panel === 'uploader');
     if (panel !== 'uploader') byId('folderToolbar').querySelector(':popover-open')?.hidePopover();
     byId('folderContext').hidePopover();
-    byId('details').textContent = details;
+    setStatusDetails(details);
     byId('line').textContent = '';
+    byId('line').removeAttribute('title');
+    byId('line').classList.remove('editorStatus');
     if (panel !== 'docViewer') byId('docViewer').replaceChildren();
 }
 
 export function numericPermission(info) {
     const mode = String(info?.permission ?? '');
     return /^[0-7]{4}$/.test(mode) && mode[0] === '0' ? mode.slice(1) : mode || '—';
+}
+
+export const statusSeparator = '\u2003';
+
+/** Keep each status item independently understandable, including when truncated. */
+export function setStatusDetails(text) {
+    const details = byId('details');
+    const content = document.createDocumentFragment();
+    const items = String(text).split(statusSeparator);
+    items.forEach((item, index) => {
+        if (index) content.append(document.createTextNode(statusSeparator));
+        const field = document.createElement('span');
+        const permission = /^[0-7]{3,4}$/.test(item) && items.slice(index + 1).some(value => /^Created\s/.test(value)) &&
+            (/^\d[\d,.]*\s*(?:B|KB|MB|GB|TB)(?:\s|$)/i.test(items[index + 1] || '') || /^Created\s/.test(items[index + 1] || ''));
+        if (permission) {
+            field.className = 'statusPermission';
+            field.append(createElement(KeyRound, {'aria-hidden':'true'}));
+        }
+        field.append(document.createTextNode(item));
+        field.title = permission ? 'Permissions (octal): ' + item :
+            /^\d[\d,.]*\s*(?:B|KB|MB|GB|TB)(?:\s|$)/i.test(item) ? 'Size: ' + item :
+            /^Created\s/.test(item) ? 'Created: ' + item.slice(8) :
+            /^Modified\s/.test(item) ? 'Last modified: ' + item.slice(9) :
+            /^\d+\s*×\s*\d+/.test(item) ? 'Image dimensions: ' + item : item;
+        content.append(field);
+    });
+    details.removeAttribute('title');
+    details.replaceChildren(content);
 }
 
 export function metadataDates(info) {
@@ -77,5 +108,5 @@ export function metadataDates(info) {
 }
 
 export function metadata(info) {
-    return [info.size, numericPermission(info), ...metadataDates(info)].join(' · ');
+    return [numericPermission(info), info.size, ...metadataDates(info)].join(statusSeparator);
 }

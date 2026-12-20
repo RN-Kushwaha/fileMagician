@@ -36,6 +36,19 @@ export function workspaceItemFromUrl() {
     return new URLSearchParams(location.search).get('open');
 }
 
+export function imageItemFromUrl() {
+    try {
+        const baseSegments = base.split('/').filter(Boolean);
+        const segments = location.pathname.split('/').slice(1);
+        const matchesBase = baseSegments.every((part, index) => decodeURIComponent(part) === decodeURIComponent(segments[index] || ''));
+        if (matchesBase && segments[baseSegments.length] === config.paths.image && segments.length > baseSegments.length + 1) {
+            const parts = segments.slice(baseSegments.length + 1).map(decodeURIComponent);
+            return parts.every(part => part && part !== '.' && part !== '..' && !part.includes('/') && !part.includes('\\')) ? parts.join('/') : null;
+        }
+        return new URLSearchParams(location.search).get('image');
+    } catch { return null; }
+}
+
 export function settingsSectionFromUrl() {
     return new URLSearchParams(location.search).get('settings');
 }
@@ -78,6 +91,14 @@ export function routeUrl(route, values = {}) {
         const id = params.get('review');
         path = config.reviewItems + '/' + (encodedReviewSlashes ? encodeSegment(id) : id.split('/').map(encodeSegment).join('/'));
         params.delete('review');
+    }
+    if (route === 'image' && params.has('image')) {
+        const id = params.get('image');
+        const parts = id.split('/');
+        if (id && parts.every(part => part && part !== '.' && part !== '..' && !part.includes('\\'))) {
+            path += '/' + parts.map(encodeSegment).join('/');
+            params.delete('image');
+        }
     }
     if (route === 'files' && params.has('operation')) {
         const operation = params.get('operation');
