@@ -67,7 +67,9 @@ final class DatabaseWorkspaceTest extends SiteTest
                         columns:[{name:'Name', label:'varchar(30)', nullable:true, default:'Example', comment:'A fixture label', extra:'', key:'UNI'}],
                         indexes:[{name:'name_unique', type:'BTREE', unique:true, columns:[{name:'Name'}]}],
                         foreignKeys:[{name:'archive_record', schema:'demo', table:'archive', columns:[['Name','record_id']]}],
-                        ddl:'CREATE TABLE records (Name varchar(30))'});
+                        ddl:'CREATE TABLE records (Name varchar(30))', revision:'fixture-schema', columnTypes:['TEXT']});
+                    if (fields.operation === 'schemaPreview') return Response.json({sql:'ALTER TABLE demo.records ADD COLUMN notes TEXT NULL;', token:'fixture-preview'});
+                    if (fields.operation === 'schemaApply') return Response.json({applied:true});
                     if (fields.operation === 'tables') {
                         return Response.json({tables:fields.connection === 'env-1' ? ['invoices'] : ['records', 'archive']});
                     }
@@ -220,6 +222,27 @@ final class DatabaseWorkspaceTest extends SiteTest
                 document.querySelector("#databaseStructureColumns").getBoundingClientRect().right <=
                 document.querySelector("#databaseInspector").getBoundingClientRect().left
             '));
+            $database->click('#databaseSchemaEditor summary');
+            $database->locator('#databaseSchemaName')->fill('notes');
+            $database->click('#databaseStageChange');
+            $database->locator('#databaseSchemaKind')->selectOption('addIndex');
+            $database->locator('#databaseSchemaName')->fill('ix_name');
+            $database->locator('#databaseIndexColumn')->selectOption('Name');
+            $database->click('#databaseAddIndexColumn');
+            $database->click('#databaseStageChange');
+            self::assertFalse($database->locator('#databaseApplySchema')->isVisible());
+            $database->click('#databaseReviewSchema');
+            $database->waitForSelector('#databaseSchemaSql:has-text("ALTER TABLE")');
+            self::assertSame([['kind'=>'addColumn','name'=>'notes','type'=>'TEXT'],
+                ['kind'=>'addIndex','name'=>'ix_name','type'=>'index','columns'=>['Name']]],
+                $database->evaluate('JSON.parse(databaseRequests.findLast(request => request.operation === "schemaPreview").changes)'));
+            $database->click('#databaseSchemaChanges button[aria-label="Remove change 2"]');
+            self::assertFalse($database->locator('#databaseApplySchema')->isVisible());
+            $database->click('#databaseReviewSchema');
+            $database->click('#databaseApplySchema');
+            $database->waitForSelector('#toastStatus :text("Schema changes applied.")');
+            self::assertSame('fixture-preview', $database->evaluate('databaseRequests.findLast(request => request.operation === "schemaApply").preview'));
+            $database->click('.toast:has-text("Schema changes applied.") .dismissToast');
             $database->click('#databaseRowsMode');
             $database->waitForSelector('#databaseGrid td:text-is("First page")');
             self::assertTrue($database->locator('#databaseConsoleToggle')->isVisible());

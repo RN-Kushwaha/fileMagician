@@ -63,7 +63,45 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                 </div>
                 <div class="databaseGrid" id="databaseGrid" role="region" aria-label="Table rows" tabindex="0" hidden></div>
                 <div class="databaseStructure" id="databaseStructure" aria-label="Table structure" hidden>
-                    <div class="databaseGrid" id="databaseStructureColumns" role="region" aria-label="Column definitions" tabindex="0"></div>
+                    <details class="databaseSchemaEditor" id="databaseSchemaEditor" hidden>
+                        <summary>Stage schema changes <output id="databaseSchemaCount"></output></summary>
+                        <form id="databaseSchemaStage" class="databaseSchemaForm">
+                            <label>Change
+                                <select id="databaseSchemaKind">
+                                    <option value="addColumn">Add column</option>
+                                    <option value="renameColumn">Rename column</option>
+                                    <option value="dropColumn">Drop column</option>
+                                    <option value="addIndex">Add index</option>
+                                    <option value="renameIndex">Rename index</option>
+                                    <option value="dropIndex">Drop index</option>
+                                </select>
+                            </label>
+                            <label id="databaseSchemaSourceField"><span>Column or index</span><select id="databaseSchemaSource"></select></label>
+                            <label id="databaseSchemaNameField">Name<input id="databaseSchemaName" maxlength="64" autocomplete="off"></label>
+                            <label id="databaseSchemaTypeField">Type<select id="databaseSchemaType"></select></label>
+                            <fieldset id="databaseIndexColumns" hidden>
+                                <legend>Index columns in order</legend>
+                                <div><select id="databaseIndexColumn" aria-label="Index column"></select>
+                                    <button type="button" id="databaseAddIndexColumn" class="compactButton">Add column</button></div>
+                                <ol id="databaseIndexColumnOrder"></ol>
+                            </fieldset>
+                            <button type="submit" class="compactButton" id="databaseStageChange">Stage change</button>
+                        </form>
+                        <ol id="databaseSchemaChanges"></ol>
+                        <div class="databaseSchemaActions">
+                            <button type="button" id="databaseDiscardSchema" class="compactButton">Discard batch</button>
+                            <button type="button" id="databaseReviewSchema" class="compactButton">Preview SQL</button>
+                        </div>
+                        <div id="databaseSchemaReview" hidden>
+                            <pre id="databaseSchemaSql" tabindex="0" aria-label="SQL preview"></pre>
+                            <p id="databaseSchemaWarning">Applying the batch changes the table immediately.</p>
+                            <button type="button" id="databaseApplySchema" class="compactButton primary">Apply changes</button>
+                        </div>
+                        <p id="databaseSchemaStatus" class="databaseStatus" role="status"></p>
+                    </details>
+                    <div id="databaseStructureBody" class="databaseInspectorLayout">
+                        <div class="databaseGrid" id="databaseStructureColumns" role="region" aria-label="Column definitions" tabindex="0"></div>
+                    </div>
                 </div>
                 <footer class="databasePager" id="databasePager" hidden>
                     <span id="databaseRowCount" role="status"></span>

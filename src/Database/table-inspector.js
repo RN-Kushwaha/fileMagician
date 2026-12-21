@@ -22,7 +22,7 @@ function list(items, empty) {
 
 const keys = {PRI:'Primary', UNI:'Unique', MUL:'Indexed'};
 
-export function startTableInspector(request, openRows, closeDiagramInspector) {
+export function startTableInspector(request, openRows, closeDiagramInspector, schemaEditor) {
     const pane = byId('databaseInspector');
     const heading = byId('databaseInspectorTitle');
     const grid = byId('databaseStructureColumns');
@@ -36,6 +36,7 @@ export function startTableInspector(request, openRows, closeDiagramInspector) {
     let requestController;
 
     function paint(data) {
+        if (!active.diagram) schemaEditor.show(active.profile, active.table, data);
         const columnDetails = element('dl');
         let selected;
         function select(column, control) {
@@ -135,6 +136,7 @@ export function startTableInspector(request, openRows, closeDiagramInspector) {
         status.textContent = '';
         if (data) { paint(data); return; }
         const {signal} = requestController = new AbortController();
+        schemaEditor.hide();
         grid.replaceChildren();
         content.replaceChildren();
         status.textContent = 'Loading table structure…';
@@ -161,7 +163,8 @@ export function startTableInspector(request, openRows, closeDiagramInspector) {
         show(profile, table, diagram = false) {
             if (active?.profile === profile && active.table === table && active.diagram === diagram) return;
             active = {profile, table, diagram};
-            (diagram ? byId('databaseDiagramBody') : byId('databaseStructure')).append(pane);
+            if (diagram) schemaEditor.hide();
+            (diagram ? byId('databaseDiagramBody') : byId('databaseStructureBody')).append(pane);
             pane.hidden = false;
             heading.textContent = table;
             heading.title = profile.schema + '.' + table;
@@ -173,6 +176,11 @@ export function startTableInspector(request, openRows, closeDiagramInspector) {
             requestController?.abort();
             active = undefined;
             pane.hidden = true;
+            schemaEditor.hide();
+        },
+        invalidate(profile, table) {
+            cache.get(profile)?.delete(table);
+            if (active?.profile === profile && active.table === table) load(true);
         },
         refresh: () => load(true)
     };

@@ -76,7 +76,8 @@ final class MySqlBrowser
         }
         try {
             $options = [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES=>false,
-                PDO::ATTR_STRINGIFY_FETCHES=>true, PDO::ATTR_TIMEOUT=>4, \Pdo\Mysql::ATTR_LOCAL_INFILE=>false];
+                PDO::ATTR_STRINGIFY_FETCHES=>true, PDO::ATTR_TIMEOUT=>4, \Pdo\Mysql::ATTR_LOCAL_INFILE=>false,
+                \Pdo\Mysql::ATTR_MULTI_STATEMENTS=>false];
             if ($operation === 'rowWrite') $options[\Pdo\Mysql::ATTR_FOUND_ROWS] = true;
             $ca = $profile['ca'];
             if ($ca === null && !in_array(strtolower($profile['host']), ['localhost', '127.0.0.1'], true)) {
@@ -104,9 +105,13 @@ final class MySqlBrowser
             } else {
                 $pdo->exec('SET SESSION max_execution_time = 5000');
             }
-            if ($operation === 'rowWrite') {
+            if ($operation === 'rowWrite' || $operation === 'schemaApply') {
                 $pdo->exec("SET SESSION sql_mode = IF(FIND_IN_SET('STRICT_ALL_TABLES', @@sql_mode), @@sql_mode,
                     CONCAT_WS(',', NULLIF(@@sql_mode, ''), 'STRICT_ALL_TABLES'))");
+                if ($operation === 'schemaApply') {
+                    $pdo->exec('SET SESSION lock_wait_timeout = 8, foreign_key_checks = 1');
+                    return self::changeStructure($pdo, $profile, $input, true);
+                }
                 return self::rowAction($pdo, $profile['schema'], $input, true);
             }
             $pdo->exec('START TRANSACTION READ ONLY');
@@ -117,6 +122,7 @@ final class MySqlBrowser
                     'tables' => self::tables($pdo, $schema),
                     'schema' => self::schemaDiagram($pdo, $schema),
                     'structure' => self::structure($pdo, $schema, $input['table'] ?? null),
+                    'schemaPreview' => self::changeStructure($pdo, $profile, $input, false),
                     'rowForm' => self::rowAction($pdo, $schema, $input, false),
                     'rows' => self::rows($pdo, $schema, $input),
                     'query' => self::rows($pdo, $schema, ['table'=>$statement['table']], $statement),
@@ -126,6 +132,19 @@ final class MySqlBrowser
             }
         } catch (PDOException $error) {
             $code = (int) ($error->errorInfo[1] ?? 0);
+            if ($operation === 'schemaApply') {
+                [$message, $status] = match ($code) {
+                    1044, 1142, 1143, 1227 => ['This database account lacks permission to alter the table.', 403],
+                    1062 => ['Existing rows violate the proposed unique index or primary key.', 409],
+                    1205, 1213 => ['The table is busy. Review the changes before retrying.', 409],
+                    1025, 1215, 1451, 1452, 150, 1553, 1828, 1829, 1832, 1833, 1846, 3780 =>
+                        ['A table dependency or foreign-key constraint prevents this change.', 409],
+                    1064, 1071, 1072, 1075, 1089, 1101, 1138, 1167, 1170, 1171 =>
+                        ['The database rejected this column or index definition. Review the batch.', 400],
+                    default => ['The database could not apply the changes. Refresh Structure before retrying.', 503],
+                };
+                throw new RuntimeException($message, $status);
+            }
             if ($operation === 'rowWrite') {
                 $message = match ($code) {
                     1048, 1364 => 'Enter values for all required fields.',
@@ -304,8 +323,26 @@ final class MySqlBrowser
             $definition = (string) $pdo->query('SHOW CREATE TABLE ' . $qualified)->fetchColumn(1);
             if (strlen($definition) <= 262144 && !preg_match('/\bCONNECTION\s*=/i', $definition)) $ddl = $definition;
         }
+        $editable = $ddl !== null && SchemaChanges::supports((string) $pdo->getAttribute(PDO::ATTR_SERVER_VERSION), $engine);
         return ['schema'=>$schema, 'table'=>$table, 'columns'=>$columns, 'indexes'=>array_values($indexes),
-            'foreignKeys'=>array_values($foreignKeys), 'ddl'=>$ddl];
+            'foreignKeys'=>array_values($foreignKeys), 'ddl'=>$ddl, 'revision'=>$editable ? SchemaChanges::revision($ddl) : null,
+            'columnTypes'=>$editable ? SchemaChanges::TYPES : []];
+    }
+
+    private static function changeStructure(PDO $pdo, #[\SensitiveParameter] array $profile, array $input, bool $apply): array
+    {
+        $table = $input['table'] ?? null;
+        if (!self::validIdentifier($table)) throw new RuntimeException('Invalid table.', 400);
+        [$schema, $table] = self::resolveTable($pdo, $profile['schema'], $table);
+        if ($apply) SchemaChanges::lock($pdo, $schema, $table);
+        // The non-persistent connection releases the named lock on return or failure.
+        $structure = self::structure($pdo, $schema, $table);
+        $sql = SchemaChanges::plan($structure, $input);
+        $token = hash('sha256', json_encode([$profile['host'], $profile['port'], $profile['user'], $structure['revision'], $sql], JSON_THROW_ON_ERROR));
+        if (!$apply) return ['sql'=>$sql, 'token'=>$token];
+        if (($input['preview'] ?? null) !== $token) throw new RuntimeException('Preview the current batch before applying it.', 409);
+        $pdo->exec($sql);
+        return ['applied'=>true];
     }
 
     private static function rows(PDO $pdo, string $schema, array $input, ?array $statement = null): array

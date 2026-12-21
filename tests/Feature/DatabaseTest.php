@@ -101,6 +101,54 @@ final class DatabaseTest extends SiteTest
         }
     }
 
+    public function testSchemaBatchesRequireReviewAndCurrentStructure(): void
+    {
+        $ports = getenv('FM_DATABASE_SCHEMA_TEST_PORTS');
+        if (!$ports) self::markTestSkipped('Requires disposable schema-editing fixtures.');
+        foreach (explode(',', $ports) as $port) {
+            $profile = ['name'=>'Schema fixture', 'schema'=>'schema_fixture', 'host'=>'127.0.0.1',
+                'port'=>(int) $port, 'password'=>'fixture-pass'];
+            $site = $this->server(['FILEMAGICIAN_DATABASES'=>json_encode([
+                $profile + ['user'=>'fixture_editor'], $profile + ['user'=>'fixture_reader'],
+            ], JSON_THROW_ON_ERROR)]);
+            $site->login($this->password);
+            $api = '?route=databaseApi';
+            $table = ['table'=>'records', 'connection'=>'env-0'];
+            $inspect = ['operation'=>'structure'] + $table;
+            $structure = json_decode($site->request($api, $inspect), true);
+            self::assertNotNull($structure['revision']);
+            $batch = ['revision'=>$structure['revision'], 'changes'=>json_encode([
+                ['kind'=>'addColumn','name'=>'new_col','type'=>'TEXT'],
+                ['kind'=>'renameColumn','name'=>'old_name','target'=>'renamed'],
+                ['kind'=>'dropIndex','name'=>'obsolete_idx'],
+                ['kind'=>'dropColumn','name'=>'obsolete'],
+                ['kind'=>'addIndex','name'=>'renamed_idx','type'=>'unique','columns'=>['renamed','id']],
+            ], JSON_THROW_ON_ERROR)] + $table;
+            $preview = ['operation'=>'schemaPreview'] + $batch;
+            $apply = ['operation'=>'schemaApply'] + $batch;
+            $site->request($api, $apply, 409);
+            $bad = ['changes'=>'[{"kind":"addColumn","name":"test","type":"TEXT; DROP TABLE records"}]'];
+            $site->request($api, $bad + $preview, 400);
+            $site->request($api, ['changes'=>'[{"kind":"dropColumn","name":"obsolete"}]'] + $preview, 400);
+            $plan = json_decode($site->request($api, $preview), true);
+            self::assertStringContainsString('ADD UNIQUE INDEX `renamed_idx` (`renamed`, `id`)', $plan['sql']);
+            self::assertSame($structure, json_decode($site->request($api, $inspect), true));
+            $reviewed = $apply + ['preview'=>$plan['token']];
+            $readonlyPreview = json_decode($site->request($api, ['connection'=>'env-1'] + $preview), true);
+            $site->request($api, ['connection'=>'env-1', 'preview'=>$readonlyPreview['token']] + $apply, 403);
+            $csrf = $site->csrf;
+            $site->csrf = 'invalid';
+            $site->request($api, $reviewed, 403);
+            $site->csrf = $csrf;
+            $site->request($api, $reviewed);
+            $site->request($api, $reviewed, 409);
+            $after = json_decode($site->request($api, $inspect), true);
+            self::assertSame(['id','renamed','new_col'], array_column($after['columns'], 'name'));
+            self::assertContains('renamed_idx', array_column($after['indexes'], 'name'));
+            self::assertSame([['1','original',null]], json_decode($site->request($api, ['operation'=>'rows'] + $table), true)['rows']);
+        }
+    }
+
     public function testRowActionsWithWriteAndReadOnlyAccounts(): void
     {
         $ports = getenv('FM_DATABASE_WRITE_TEST_PORTS');

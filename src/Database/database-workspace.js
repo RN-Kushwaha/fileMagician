@@ -5,6 +5,7 @@ import { routeUrl, withSettingsState } from '../Shared/js/routes.js';
 import { startSidebarResize } from '../Shared/js/sidebarResize.js';
 import { startSchemaDiagram } from './schema-diagram.js';
 import { startTableInspector } from './table-inspector.js';
+import { startSchemaEditor } from './schema-editor.js';
 import { rowActions, startRowEditor } from './row-editor.js';
 
 const operators = {equals:'Equals', contains:'Contains', null:'Is NULL', 'not-null':'Is not NULL'};
@@ -529,7 +530,7 @@ function activateTab(tab, focus = false) {
         if (!same) queryEditor.paint(tab);
     }
     syncInspector();
-    if (selected?.rowsNeedRefresh && !restoringUrl) {
+    if (selected?.rowsNeedRefresh && selected.mode !== 'columns' && !restoringUrl) {
         selected.rowsNeedRefresh = false;
         loadRows(selected.page);
     }
@@ -1362,11 +1363,39 @@ export function startDatabase() {
         byId('toggleExplorer').setAttribute('aria-expanded', 'false');
     }
     queryEditor = startQueryEditor();
+    const schemaEditor = startSchemaEditor(query, (profile, table) => {
+        for (const tab of tabs) {
+            if (tab.connection !== profile.id) continue;
+            if (tab.kind === 'schema') {
+                schemaDiagram.refresh(tab);
+            } else if (tab.kind === 'table' && tab.table === table) {
+                tab.pending?.abort();
+                tab.pending = tab.result = tab.selectedId = tab.sort = tab.requestedPage = undefined;
+                tab.error = '';
+                tab.columns = tab.filters = tab.filterDraft = [];
+                tab.widths.clear();
+                tab.rowsNeedRefresh = true;
+                queryEditor.resetOutput(tab.sql);
+                tab.sql.showResults = false;
+                if (tab === selected) {
+                    filterRows.replaceChildren();
+                    tab.filtersOpen = false;
+                    paintTable(tab);
+                    if (tab.mode !== 'columns') {
+                        tab.rowsNeedRefresh = false;
+                        loadRows(tab.page);
+                    } else writeDatabaseUrl(undefined, true);
+                }
+            }
+        }
+        tableInspector.invalidate(profile, table);
+        notify('Schema changes applied.');
+    });
     tableInspector = startTableInspector((connection, table, signal) => query('structure', {connection, table}, signal),
         (profile, table) => {
             selectTable(profile.id, profile.schema, table);
             byId('databaseRowsMode').click();
-        }, () => inspectEntity());
+        }, () => inspectEntity(), schemaEditor);
     schemaDiagram = startSchemaDiagram(byId, (connection, signal) => query('schema', {connection}, signal),
         (tab, table) => {
             const profile = profiles.get(tab.connection);
@@ -1443,6 +1472,10 @@ export function startDatabase() {
         }
         selected.mode = mode;
         paintTable(selected);
+        if (mode === 'rows' && selected.rowsNeedRefresh) {
+            selected.rowsNeedRefresh = false;
+            loadRows(selected.page);
+        }
         writeDatabaseUrl();
     }
     byId('databaseRowsMode').onclick = () => {

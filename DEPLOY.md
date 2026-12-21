@@ -82,6 +82,8 @@ Table tabs show the SQL editor above the results. Use **Editor** to collapse it 
 
 Use **Schema** in the Database toolbar to open a read-only ER diagram. Select a connection, search tables or columns, and open a table by clicking its name. Foreign-key lines represent constraints within the configured database. Large diagrams show up to 120 tables and report when metadata is truncated.
 
+In a table’s **Structure** view, open **Stage schema changes**. Add nullable columns, rename or drop columns, and add, rename, or drop indexes. Composite indexes use the selected column order. Review the generated `ALTER TABLE` with **Preview SQL**, then choose **Apply changes**. Apply requires the database account’s DDL privileges. A schema change detected after preview requires a fresh review. Dropping a column permanently deletes its values. Schema editing supports InnoDB, MyISAM, and Aria on MySQL 8.0+ or MariaDB 10.5.2+.
+
 Open **Structure** on a table or **Details** on an ER diagram card to inspect columns, defaults, indexes, foreign keys, and the table definition when available. Structure links use `view=columns`, and a diagram's open inspector uses `view=schema&entity=table_name`.
 
 Database links restore the selected connection, table, view, page, and sort, for example `/database?db=shop&table=orders&page=2`. Row action links such as `/database?db=shop&table=orders&action=edit&id=23` open the form. Mutations run only when the form is submitted. A row changed since the form opened must be reopened before it can be saved or deleted. Use browser Back and Forward to revisit views. Credentials, SQL drafts, query results, and filter values stay out of the address bar. Opening a query link in a fresh page opens the editor without running SQL.

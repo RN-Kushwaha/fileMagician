@@ -296,6 +296,43 @@
     flex: 1 1 0;
     min-height: 0;
 }
+.databaseStructure { flex-direction: column; }
+.databaseSchemaEditor {
+    flex: none;
+    max-height: min(55dvh, 420px);
+    overflow: auto;
+    padding: 5px 9px;
+    border-block-end: 1px solid var(--line);
+    background: var(--database-raised);
+    summary { cursor: pointer; font-size: 12px; font-weight: 650; }
+    output { color: var(--muted); }
+    :is(ol, p) { margin-block: 5px; }
+    ol:empty, p:empty { display: none; }
+    li { overflow-wrap: anywhere; }
+    li button { margin-inline-start: 6px; }
+    pre { margin: 4px 0; padding: 7px; overflow: auto; background: var(--surface); border: 1px solid var(--line); }
+}
+.databaseSchemaForm, .databaseSchemaActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 4px 7px;
+    padding-block: 4px;
+}
+.databaseSchemaForm {
+    label { display: grid; gap: 2px; min-width: 0; font-size: 12px; }
+    :is(input, select) { max-width: 100%; min-height: 27px; padding-block: 2px; }
+    fieldset {
+        min-width: 0;
+        flex: 1 0 100%;
+        box-sizing: border-box;
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        font-size: 12px;
+    }
+    fieldset div { display: flex; gap: 4px; }
+    fieldset select { min-width: 0; }
+}
 #databaseStructureColumns {
     min-width: 0;
     table { width: 100%; min-width: 570px; }

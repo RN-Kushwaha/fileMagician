@@ -9,7 +9,8 @@ use FileMagician\Database\MySqlBrowser;
 session_write_close();
 respond(static function () {
     $operation = $_POST['operation'] ?? '';
-    if (!in_array($operation, ['connections', 'tables', 'schema', 'structure', 'rows', 'query', 'rowForm', 'rowWrite', 'test', 'save', 'connection', 'testSaved', 'update', 'delete'], true)) {
+    if (!in_array($operation, ['connections', 'tables', 'schema', 'structure', 'schemaPreview', 'schemaApply',
+        'rows', 'query', 'rowForm', 'rowWrite', 'test', 'save', 'connection', 'testSaved', 'update', 'delete'], true)) {
         throw new RuntimeException('Unknown database operation.', 400);
     }
     $public = static fn(string $id, #[\SensitiveParameter] array $profile): array =>
