@@ -468,8 +468,6 @@ For help or bug reports, [search existing issues](https://github.com/RN-Kushwaha
 
 ### Buy me a coffee
 
-If fileMagician saves you time, you can support development and maintenance with a coffee.
-
 <a href="https://www.buymeacoffee.com/RNkushwaha"><img align="left" src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" height="50" width="210" alt="RNkushwaha" /></a>
 <br clear="left" />
 
