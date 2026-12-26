@@ -24,28 +24,29 @@ function describe(change) {
 }
 
 export function startSchemaEditor(request, applied) {
-    const panel = byId('databaseSchemaEditor');
-    const form = byId('databaseSchemaStage');
-    const kind = byId('databaseSchemaKind');
-    const name = byId('databaseSchemaName');
-    const source = byId('databaseSchemaSource');
-    const sourceField = byId('databaseSchemaSourceField');
-    const type = byId('databaseSchemaType');
-    const nameField = byId('databaseSchemaNameField');
-    const typeField = byId('databaseSchemaTypeField');
-    const indexField = byId('databaseIndexColumns');
-    const indexColumn = byId('databaseIndexColumn');
-    const indexOrder = byId('databaseIndexColumnOrder');
-    const addIndexColumn = byId('databaseAddIndexColumn');
-    const stage = byId('databaseStageChange');
-    const review = byId('databaseReviewSchema');
-    const previewPanel = byId('databaseSchemaReview');
-    const apply = byId('databaseApplySchema');
-    const discard = byId('databaseDiscardSchema');
-    const count = byId('databaseSchemaCount');
-    const list = byId('databaseSchemaChanges');
-    const status = byId('databaseSchemaStatus');
+    const panel = byId('dbSchemaEditor');
+    const form = byId('dbSchemaStage');
+    const kind = byId('dbSchemaKind');
+    const name = byId('dbSchemaName');
+    const source = byId('dbSchemaSource');
+    const sourceField = byId('dbSchemaSourceField');
+    const type = byId('dbSchemaType');
+    const nameField = byId('dbSchemaNameField');
+    const typeField = byId('dbSchemaTypeField');
+    const indexField = byId('dbIndexColumns');
+    const indexColumn = byId('dbIndexColumn');
+    const indexOrder = byId('dbIndexColumnOrder');
+    const addIndexColumn = byId('dbAddIndexColumn');
+    const stage = byId('dbStageChange');
+    const review = byId('dbReviewSchema');
+    const previewPanel = byId('dbSchemaReview');
+    const apply = byId('dbApplySchema');
+    const discard = byId('dbDiscardSchema');
+    const count = byId('dbSchemaCount');
+    const list = byId('dbSchemaChanges');
+    const status = byId('dbSchemaStatus');
     const batches = new WeakMap();
+    const stagedBatches = new Set();
     let active;
     let indexParts = [];
 
@@ -109,8 +110,8 @@ export function startSchemaEditor(request, applied) {
         review.disabled = !changes.length || !!pending || stale;
         discard.disabled = !changes.length || !!pending;
         previewPanel.hidden = !preview || stale;
-        byId('databaseSchemaSql').textContent = preview?.sql ?? '';
-        byId('databaseSchemaWarning').textContent = changes.some(change => change.kind === 'dropColumn')
+        byId('dbSchemaSql').textContent = preview?.sql ?? '';
+        byId('dbSchemaWarning').textContent = changes.some(change => change.kind === 'dropColumn')
             ? 'Applying this batch permanently deletes data in dropped columns.'
             : 'Applying this batch changes the table immediately.';
         apply.disabled = !!pending || !preview || stale;
@@ -120,7 +121,11 @@ export function startSchemaEditor(request, applied) {
 
     function invalidate() {
         active.preview = undefined;
-        if (!active.changes.length) active.revision = active.data.revision;
+        if (active.changes.length) stagedBatches.add(active);
+        else {
+            stagedBatches.delete(active);
+            active.revision = active.data.revision;
+        }
         message('');
         paint();
     }
@@ -177,6 +182,7 @@ export function startSchemaEditor(request, applied) {
             const result = await request(isApply ? 'schemaApply' : 'schemaPreview', fields);
             if (isApply) {
                 batches.get(batch.profile).delete(batch.table);
+                stagedBatches.delete(batch);
                 batch.changes = [];
                 batch.preview = undefined;
                 applied(batch.profile, batch.table);
@@ -189,7 +195,7 @@ export function startSchemaEditor(request, applied) {
             batch.pending = false;
             if (active === batch) {
                 paint();
-                if (!isApply && batch.preview) byId('databaseSchemaSql').focus();
+                if (!isApply && batch.preview) byId('dbSchemaSql').focus();
             }
         }
     }
@@ -197,6 +203,7 @@ export function startSchemaEditor(request, applied) {
     apply.onclick = () => submit(true);
 
     return {
+        hasDraft:() => stagedBatches.size > 0 || !!(active && (name.value || indexParts.length)),
         show(profile, table, data) {
             if (!data.revision) {
                 active = undefined;

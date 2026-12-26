@@ -176,7 +176,7 @@ JS));
     public function testImageEditorUsesCustomShortcut(): void
     {
         $app = $this->unpack();
-        copy($app . 'images/logo.png', $this->workspace . '/sample.png');
+        copy(self::PROJECT . '/public/images/logo.png', $this->workspace . '/sample.png');
         $site = $this->server();
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {
@@ -274,7 +274,7 @@ JS));
     public function testImageSaveWhileEditingCanvasText(): void
     {
         $app = $this->unpack();
-        copy($app . 'images/logo.png', $this->workspace . '/sample.png');
+        copy(self::PROJECT . '/public/images/logo.png', $this->workspace . '/sample.png');
         $site = $this->server();
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {

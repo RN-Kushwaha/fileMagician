@@ -44,6 +44,14 @@ final class FolderDetailsTest extends SiteTest
                     return [style.opacity, style.pointerEvents, style.color];
                 }
                 JS));
+            self::assertTrue($remove->evaluate(<<<'JS'
+                button => {
+                    const caption = button.previousElementSibling.querySelector('span').getBoundingClientRect();
+                    const icon = button.querySelector('svg').getBoundingClientRect();
+                    const details = button.closest('.folderItem').querySelector('.itemDetails').getBoundingClientRect();
+                    return icon.left >= caption.right && icon.left - caption.right < 16 && icon.right < details.left;
+                }
+                JS));
             self::assertSame('0', $page->locator('#fileLists .folderItem[data-id="scratch"] .itemDelete')
                 ->evaluate('button => getComputedStyle(button).opacity'));
             foreach (['Size', 'Last modified', 'Type', 'Permissions'] as $heading) {

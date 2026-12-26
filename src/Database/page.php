@@ -9,25 +9,17 @@ $refreshUrl = routeUrl($page);
 <!doctype html>
 <html lang="en">
 <head>
-    <meta charset="utf-8">
-    <meta name="csrf-token" content="<?= htmlspecialchars(csrfToken()) ?>">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Database · fileMagician</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="<?= htmlspecialchars(publicAssetUrl('favicon-32x32.png')) ?>">
-    <link rel="apple-touch-icon" sizes="180x180" href="<?= htmlspecialchars(publicAssetUrl('apple-touch-icon.png')) ?>">
-    <link rel="stylesheet" href="<?= htmlspecialchars(publicAssetUrl('assets/css/style.css')) ?>">
-    <script src="<?= htmlspecialchars(publicAssetUrl('assets/js/sidebar-width.js')) ?>"></script>
+    <?php renderPageHead('Database · fileMagician', csrfToken(), sidebar: true); ?>
 </head>
-<body class="systemPage" data-page="database"
-    data-route-config="<?= htmlspecialchars(json_encode(routeConfig(), JSON_THROW_ON_ERROR), ENT_QUOTES) ?>"
-    data-route-base="<?= htmlspecialchars(appBase()) ?>" data-clean-routes="<?= cleanRoutes() ? '1' : '0' ?>"
-    data-shortcut-scope="<?= htmlspecialchars(browserShortcutScope()) ?>" data-login-url="<?= htmlspecialchars(authUrl()) ?>">
-<?php require __DIR__ . '/../Shared/php/pagebar.php'; ?>
+<body class="systemPage" data-page="database" data-database-readonly="<?= FileMagician\Storage\Projects::mode() === 'readonly' ? '1' : '0' ?>"
+    data-route-config="<?= h(json_encode(routeConfig(), JSON_THROW_ON_ERROR), ENT_QUOTES) ?>"
+    data-route-base="<?= h(appBase()) ?>" data-clean-routes="<?= cleanRoutes() ? '1' : '0' ?>"
+    data-shortcut-scope="<?= h(browserShortcutScope()) ?>" data-login-url="<?= h(authUrl()) ?>">
+<?php renderPagebar($page, $pageTitle, $refreshUrl); ?>
 <?php require __DIR__ . '/workspace.php'; ?>
-<?php require __DIR__ . '/../Shared/php/statusBar.php'; ?>
-<?php require __DIR__ . '/../Settings/drawer.php'; ?>
-<?php require __DIR__ . '/../Terminal/hosting.php'; ?>
-<?php require __DIR__ . '/../Shared/php/toast.php'; ?>
-<script type="module" src="<?= htmlspecialchars(publicAssetUrl('assets/js/system.js')) ?>"></script>
+<?php renderStatusBar($statusLabel, $page); ?>
+<?php settingsDrawer(); ?>
+<?php renderToast(); ?>
+<script type="module" src="<?= h(assetUrl('assets/js/system.js')) ?>"></script>
 </body>
 </html>

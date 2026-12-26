@@ -47,7 +47,13 @@ function ensure(bool $condition, string $message): void
 {
     if (!$condition) throw new RuntimeException($message);
 }
-[$headers] = exchange('route=login', ['signin'=>'y','email'=>'dev@example.test','password'=>'integration-password']);
+[$headers,$html] = exchange('route=login');
+preg_match('/Set-Cookie:\s*([^;]+)/i', $headers, $cookie);
+preg_match('/name="loginCsrf" value="([a-f0-9]+)"/', $html, $loginToken);
+ensure(isset($cookie[1], $loginToken[1]), 'No sign-in challenge');
+[$headers] = exchange('route=login', [
+    'signin'=>'y','email'=>'dev@example.test','password'=>'integration-password','loginCsrf'=>$loginToken[1],
+], $cookie[1]);
 ensure(str_contains($headers, '302'), 'Sign-in failed');
 preg_match('/Set-Cookie:\s*([^;]+)/i', $headers, $cookie);
 ensure(isset($cookie[1]), 'No session cookie');

@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 /** Settings slide panel shared by the workspace and Server. */
 if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
-?>
+
+function settingsDrawer(): void
+{
+    ?>
 <section id="settingsDrawer" class="drawer" aria-labelledby="settingsDrawerTitle" hidden>
     <header>
         <h2 id="settingsDrawerTitle">Settings</h2>
@@ -11,3 +14,5 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
     </header>
     <div id="settingsDrawerContent"></div>
 </section>
+    <?php
+}

@@ -1,4 +1,6 @@
 import { byId } from '../Shared/js/api.js';
+import { hidePanel, showPanel } from '../Shared/js/panels.js';
+import { cancelExit } from '../Shared/js/overlay-motion.js';
 
 export const rowActions = ['insert', 'edit', 'duplicate', 'delete'];
 const titles = {insert:'Insert row', edit:'Edit row', duplicate:'Duplicate row', delete:'Delete row'};
@@ -10,33 +12,39 @@ function element(tag, text) {
     return node;
 }
 
-export function startRowEditor(request, cancel, saved) {
-    const dialog = byId('databaseRowDialog');
-    const form = byId('databaseRowForm');
-    const fields = byId('databaseRowFields');
-    const status = byId('databaseRowFeedback');
-    const submit = byId('databaseSaveRow');
+export function startRowEditor(request, cancel, saved, stage) {
+    const dialog = byId('dbRowDialog');
+    const form = byId('dbRowForm');
+    const fields = byId('dbRowFields');
+    const status = byId('dbRowFeedback');
+    const submit = byId('dbSaveRow');
     let active;
 
     function dismiss() {
         active?.controller.abort();
         active = undefined;
-        if (dialog.open) dialog.close();
+        if (dialog.classList.contains('inlinePanel')) hidePanel(dialog);
+        else if (dialog.open) {
+            dialog.close();
+            dialog.hidden = true;
+        }
         fields.replaceChildren();
         status.textContent = '';
     }
 
     function close() {
         if (active?.saving) return;
+        const skipNavigation = active?.bulk || active?.cell;
         dismiss();
-        cancel();
+        if (!skipNavigation) cancel();
     }
 
-    function renderField(column, index, action) {
+    function renderField(column, index, action, bulk, draft, cell) {
         const row = element('div');
         row.className = 'databaseRowField';
-        const id = 'databaseRowValue' + index;
+        const id = 'dbRowValue' + index;
         const label = element('label', column.name);
+        if (cell) label.classList.add('visuallyHidden');
         label.htmlFor = id;
         const type = element('small', column.label);
         label.append(type);
@@ -51,7 +59,7 @@ export function startRowEditor(request, cancel, saved) {
         mode.setAttribute('aria-label', 'Value mode for ' + column.name);
         const options = [];
         const source = action === 'edit' || (action === 'duplicate' && !column.primary);
-        if (source) options.push(new Option(action === 'edit' ? 'Keep current' : 'Copy source', 'keep'));
+        if (source || bulk) options.push(new Option(action === 'edit' ? 'Keep current' : 'Copy source', 'keep'));
         if (column.hasDefault) options.push(new Option('Use default', 'default'));
         if (column.nullable) options.push(new Option('NULL', 'null'));
         if (!column.binary) options.push(new Option('Value', 'value'));
@@ -62,6 +70,10 @@ export function startRowEditor(request, cancel, saved) {
         input.spellcheck = false;
         input.autocomplete = 'off';
         input.value = source ? column.value ?? '' : '';
+        if (draft) {
+            mode.value = draft.mode;
+            if (draft.mode === 'value') input.value = draft.value;
+        }
         input.placeholder = source && column.large ? 'Stored value exceeds the editor limit' : source && column.value === null ? 'NULL' : '';
         mode.disabled = !options.length;
         label.htmlFor = column.binary ? id + 'Mode' : id;
@@ -75,41 +87,83 @@ export function startRowEditor(request, cancel, saved) {
         row.append(mode);
         if (!column.binary) row.append(input);
         else row.append(element('span', 'Binary value'));
-        const change = () => mode.disabled || mode.value === 'keep' ? undefined
+        const change = () => mode.disabled || (mode.value === 'keep' && !draft) ? undefined
             : {name:column.name, mode:mode.value, ...(mode.value === 'value' ? {value:input.value} : {})};
         return {row, change};
     }
 
-    async function show(tab, action, id) {
+    async function show(tab, action, id, batch, cell) {
+        if (active?.saving) return;
         dismiss();
         fields.inert = false;
         const controller = new AbortController();
-        const session = active = {tab, action, id, controller, saving:false};
+        const staged = action === 'edit' && (!!cell || !!batch);
+        const session = active = {tab, action, id, controller, saving:false, bulk:!!batch, cell, staged};
         const {signal} = controller;
         const target = {connection:tab.connection, table:tab.table, action};
-        if (action !== 'insert') target.id = id;
-        byId('databaseRowTitle').textContent = titles[action];
-        byId('databaseRowContext').textContent = tab.schema + ' / ' + tab.table + (id === undefined ? '' : ' · Key ' + id);
+        if (batch) target.batch = JSON.stringify(batch.map(id => ({id})));
+        else if (action !== 'insert') target.id = id;
+        byId('dbRowTitle').textContent = cell ? `Edit ${cell.column}`
+            : batch ? (action === 'delete' ? 'Delete selected rows' : 'Bulk edit rows') : titles[action];
+        byId('dbRowContext').textContent = tab.schema + ' / ' + tab.table + (batch ? ' · ' + batch.length + ' rows' : id === undefined ? '' : ' · Key ' + id);
         status.classList.remove('databaseError');
         status.textContent = 'Loading row…';
         submit.disabled = true;
         submit.classList.toggle('danger', action === 'delete');
         submit.classList.toggle('primary', action !== 'delete');
-        submit.textContent = submitLabels[action];
-        dialog.showModal();
+        submit.textContent = staged ? 'Stage edit' : batch && action === 'delete' ? 'Delete ' + batch.length + ' rows' : submitLabels[action];
+        const compact = action === 'delete' || !!cell;
+        dialog.classList.toggle('drawer', !compact);
+        dialog.classList.toggle('inlinePanel', compact);
+        dialog.classList.toggle('compactFormPanel', compact);
+        dialog.classList.toggle('databaseCellEditor', !!cell);
+        const trigger = batch && !compact ? 'dbBulkEdit' : 'db' + action[0].toUpperCase() + action.slice(1) + 'Row';
+        if (compact) showPanel(dialog, cell?.anchor ?? byId(trigger));
+        else {
+            cancelExit(dialog);
+            dialog.inert = false;
+            dialog.style.removeProperty('top');
+            dialog.style.removeProperty('left');
+            dialog.hidden = false;
+            dialog.showModal();
+        }
 
         try {
             const data = await request('rowForm', target, signal);
             if (signal.aborted) return;
-            session.target = {...target, revision:data.revision ?? ''};
+            session.target = batch ? {...target, batch:JSON.stringify(data.rows)} : {...target, revision:data.revision ?? ''};
             if (action === 'delete') {
-                fields.append(element('p', 'Delete this row? This change is permanent.'));
+                fields.append(element('p', batch ? 'Permanently delete all ' + batch.length + ' selected rows?' : 'Delete this row? This change is permanent.'));
                 session.changes = () => [];
             } else {
-                const inputs = data.columns.map((column, index) => renderField(column, index, action));
+                if (batch && !cell) fields.append(element('p', 'Changes apply to every selected row.'));
+                const columns = cell ? data.columns.filter(column => column.name === cell.column) : data.columns;
+                if (cell && (!columns.length || columns[0].auto || columns[0].generated || columns[0].binary)) {
+                    throw new Error('This column cannot be edited from the grid.');
+                }
+                const drafts = cell && !batch ? tab.cellDraft?.get(id)?.changes : null;
+                const inputs = columns.map((column, index) => renderField(column, index, action, batch, drafts?.get(column.name), cell));
                 fields.append(...inputs.map(({row}) => row));
                 session.changes = () => inputs.flatMap(({change}) => change?.() ?? []);
+                if (cell) {
+                    const bottom = dialog.getBoundingClientRect().bottom;
+                    if (bottom > innerHeight - 8) {
+                        dialog.style.top = Math.max(8, innerHeight - dialog.offsetHeight - 8) + 'px';
+                    }
+                    const input = fields.querySelector('textarea');
+                    if (input) {
+                        input.focus({preventScroll:true});
+                        input.select();
+                        input.onkeydown = event => {
+                            if (event.key !== 'Enter' || event.isComposing || event.shiftKey) return;
+                            if (input.rows > 1 && !event.ctrlKey && !event.metaKey) return;
+                            event.preventDefault();
+                            form.requestSubmit(submit);
+                        };
+                    }
+                }
             }
+            session.rows = batch ? data.rows : [{id, revision:data.revision}];
             submit.disabled = false;
             status.textContent = '';
         } catch (error) {
@@ -119,8 +173,9 @@ export function startRowEditor(request, cancel, saved) {
         }
     }
 
-    byId('databaseCloseRow').onclick = close;
-    byId('databaseCancelRow').onclick = close;
+    byId('dbCloseRow').onclick = close;
+    byId('dbCancelRow').onclick = close;
+    form.oninput = () => { if (active) active.dirty = true; };
     dialog.oncancel = event => {
         event.preventDefault();
         close();
@@ -132,7 +187,7 @@ export function startRowEditor(request, cancel, saved) {
         const changes = session.changes();
         if (session.action === 'edit' && !changes.length) {
             status.classList.add('databaseError');
-            status.textContent = 'Change at least one field before saving.';
+            status.textContent = 'Change at least one field first.';
             return;
         }
         session.saving = true;
@@ -141,10 +196,15 @@ export function startRowEditor(request, cancel, saved) {
         status.textContent = 'Saving…';
         fields.inert = true;
         try {
+            if (session.staged) {
+                stage(session.tab, session.rows, changes);
+                dismiss();
+                return;
+            }
             await request('rowWrite', {...session.target, changes:JSON.stringify(changes)});
             const same = active === session;
             if (same) dismiss();
-            saved(session.tab, session.action, same);
+            saved(session.tab, session.action, same, session.target.batch !== undefined);
         } catch (error) {
             if (active !== session) return;
             status.classList.add('databaseError');
@@ -157,5 +217,5 @@ export function startRowEditor(request, cancel, saved) {
             }
         }
     };
-    return {show, dismiss};
+    return {show, dismiss, hasDraft:() => !!active?.dirty};
 }

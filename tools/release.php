@@ -17,11 +17,18 @@ $files = [
     'public/favicon-512x512.png', 'public/apple-touch-icon.png', 'public/images/logo.png',
     'public/assets/css/style.css', 'public/assets/js/manager.js', 'public/assets/js/image.js',
 ];
-foreach (['appearance', 'icons', 'shared', 'system', 'systemView', 'api', 'activity', 'settings', 'editor-preferences', 'preferences', 'keybindings', 'panels', 'loading', 'screen', 'sidebar-width', 'not-found', 'office-worker', 'overlay-motion', 'ace', 'ace-web', 'ace-code', 'ace-php', 'ext-prompt',
+foreach (['appearance', 'icons', 'shared', 'system', 'systemView', 'api', 'activity', 'settings', 'editor-preferences', 'preferences', 'keybindings', 'panels', 'loading', 'screen', 'sidebar-width', 'not-found', 'office-worker', 'ace-loader', 'ace', 'ace-web', 'ace-code', 'ace-php', 'ext-prompt',
           'worker-css', 'worker-html', 'worker-javascript', 'worker-json', 'worker-php', 'worker-xml', 'worker-yaml', 'workspace-picker',
-          'database-workspace', 'sidebarResize'] as $script) {
+          'database-workspace', 'sidebarResize', 'editorSidebars', 'page-builder', 'builder-preview', 'builder-runtime', 'design-library', 'project-notes', 'clipboard', 'download', 'toast'] as $script) {
     $files[] = "public/assets/js/$script.js";
 }
+
+foreach (['webp','svg'] as $extension) {
+    foreach (glob(__DIR__ . '/../src/Pages/placeholders/*.' . $extension) as $asset) {
+        $files[] = 'public/assets/img/' . basename($asset);
+    }
+}
+$files[] = 'public/assets/video/studio-reel.webm';
 
 // Include the full notices for the pinned browser dependencies only in the ZIP.
 $assetHeaders = file_get_contents(__DIR__ . '/static-assets.htaccess');
@@ -30,6 +37,7 @@ $manifest = json_decode(file_get_contents('package.json'), true, flags: JSON_THR
 $notices = "fileMagician third-party licenses\n";
 foreach ($manifest['dependencies'] as $name => $version) {
     $path = "node_modules/$name/LICENSE";
+    if ($name === '@fortawesome/free-brands-svg-icons') $path .= '.txt';
     if (realpath($path) !== getcwd() . '/' . $path || !is_file($path)) {
         throw new RuntimeException("Missing or invalid license for $name");
     }
@@ -49,7 +57,8 @@ foreach ($files as $file) {
 hash_update($digest, $assetHeaders);
 hash_update($digest, $notices);
 $buildId = substr(hash_final($digest), 0, 12);
-$gitVersion = releaseGitVersion(getcwd());
+$gitTag = releaseGitTag(getcwd());
+$gitVersion = $gitTag === null ? null : normalizeReleaseVersion($gitTag);
 $override = getenv('FILEMAGICIAN_VERSION');
 if ($override !== false && $override !== '') {
     $version = normalizeReleaseVersion($override);
@@ -64,7 +73,9 @@ if ($override !== false && $override !== '') {
 }
 $marker = 'namespace {const FM_PACKAGED=true;';
 if (!str_contains($program, $marker)) throw new RuntimeException('Cannot embed release version.');
-$program = str_replace($marker, $marker . 'const FM_VERSION=' . var_export($version, true) . ';const FM_BUILD_KIND=' . var_export($buildKind, true) . ';const FM_BUILD_ID=' . var_export($buildId, true) . ';', $program);
+$program = str_replace($marker, $marker . 'const FM_VERSION=' . var_export($version, true)
+    . ';const FM_BUILD_KIND=' . var_export($buildKind, true) . ';const FM_BUILD_ID=' . var_export($buildId, true)
+    . ';const FM_RELEASE_TAG=' . var_export($buildKind === 'tag' ? $gitTag : '', true) . ';', $program);
 $stage = tempnam('dist', 'fileMagician-');
 if (!$stage) throw new RuntimeException('Cannot stage release.');
 try {
@@ -89,8 +100,8 @@ try {
         }
         if (str_starts_with($name, 'assets/')) {
             $name = $assetDirectory . substr($name, 7);
-        } elseif (str_ends_with($name, '.png') && !$zip->addFile($file, $assetDirectory . $name)) {
-            throw new RuntimeException("Could not include the versioned copy of $file");
+        } elseif (str_ends_with($name, '.png')) {
+            $name = $assetDirectory . 'img/' . basename($name);
         }
         if (!$zip->addFile($file, $name)) throw new RuntimeException("Could not include $file");
     }

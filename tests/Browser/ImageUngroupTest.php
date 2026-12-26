@@ -21,7 +21,7 @@ final class ImageUngroupTest extends SiteTest
             $page->click('[name=signin]');
             $page->goto($site->url . '?route=image&image=sample.png');
             $page->waitForSelector('#tools:not([disabled])');
-            self::assertSame('Select', $page->locator('#selectTool')->textContent());
+            self::assertSame('Select', $page->locator('.studioBar #selectTool')->getAttribute('aria-label'));
             self::assertFalse($page->locator('#rotate')->isVisible());
             $page->click('[data-inspector="size"]');
             self::assertTrue($page->locator('#rotate')->isVisible());
@@ -51,10 +51,25 @@ final class ImageUngroupTest extends SiteTest
             $page->click('[data-shape="Triangle"]');
             $page->click('#layers button[aria-label="Rectangle"]');
             $page->click('#layers button[aria-label="Triangle"]', ['modifiers'=>[$primary]]);
-            $page->locator('#fillColor')->fill('#77aa33');
-            $page->locator('#color')->fill('#123456');
-            $page->locator('#brushSize')->fill('7');
-            $page->locator('#brushSize')->press('Tab');
+            foreach (['fillColor'=>['#bb3366', '#77aa33'], 'color'=>['#101010', '#123456'], 'brushSize'=>['4', '7']] as $field => $values) {
+                self::assertTrue($page->evaluate(<<<'JS'
+                    async ({field, values}) => {
+                        const canvas = document.querySelector('#canvas .lower-canvas');
+                        const input = document.getElementById(field);
+                        let before = canvas.toDataURL();
+                        for (const value of values) {
+                            input.value = value;
+                            input.dispatchEvent(new Event('input', {bubbles:true}));
+                            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                            const after = canvas.toDataURL();
+                            if (before === after || document.querySelectorAll('#layers .selected').length !== 2) return false;
+                            before = after;
+                        }
+                        input.dispatchEvent(new Event('change', {bubbles:true}));
+                        return true;
+                    }
+                    JS, compact('field', 'values')), $field . ' should render before change or blur');
+            }
             self::assertSame(2, $page->locator('#layers .selected')->count());
             $page->click('[data-inspector="export"]');
             $page->click('#saveProject');
@@ -72,6 +87,36 @@ final class ImageUngroupTest extends SiteTest
                 self::assertSame('#123456', $layers[$label]['stroke']);
                 self::assertSame(7, $layers[$label]['strokeWidth']);
             }
+
+            $count = $page->locator('#layers > div')->count();
+            $page->locator('#layers button[aria-label="Triangle"]')->focus();
+            $page->keyboard()->press($primary . '+c');
+            $page->keyboard()->press($primary . '+v');
+            $page->waitForSelector('#layers > div:nth-child(' . ($count + 2) . ')');
+            self::assertSame(2, $page->locator('#layers .selected')->count());
+            $page->keyboard()->press($primary . '+v');
+            $page->waitForSelector('#layers > div:nth-child(' . ($count + 4) . ')');
+            $page->click('#undo');
+            $page->waitForSelector('#layers > div:nth-child(' . ($count + 4) . ')', ['state'=>'detached']);
+            self::assertSame($count + 2, $page->locator('#layers > div')->count());
+
+            $grip = $page->locator('#layersGrip');
+            $grip->press('Home');
+            $before = (int) $grip->getAttribute('aria-valuenow');
+            $box = $grip->boundingBox();
+            $x = $box['x'] + $box['width'] / 2;
+            $y = $box['y'] + $box['height'] / 2;
+            $page->mouse()->move($x, $y);
+            $page->mouse()->down();
+            $page->mouse()->move($x, $y + 40);
+            $page->mouse()->up();
+            self::assertSame($before + 40, (int) $grip->getAttribute('aria-valuenow'));
+            $grip->press('ArrowUp');
+            $height = $before + 24;
+            self::assertSame($height, (int) $grip->getAttribute('aria-valuenow'));
+            $reopened = $page->context()->newPage();
+            $reopened->setViewportSize(1500, 900)->goto($page->url());
+            $reopened->waitForSelector('#layersGrip[aria-valuenow="' . $height . '"]');
             self::assertSame([], $page->pageErrors());
             $browser->close();
         } finally { $driver->close(); }
@@ -103,8 +148,8 @@ final class ImageUngroupTest extends SiteTest
             $page->click('#layers button[aria-label="Original"]', ['modifiers'=>[$primary]]);
             self::assertSame(3, $page->locator('#layers .selected')->count());
             self::assertStringContainsString('Mixed colors', $page->locator('#multiPaintHint')->textContent());
-            $chosen = $page->locator('#fillColor')->inputValue();
-            $page->click('#applyFill');
+            $chosen = '#702b96';
+            $page->locator('#fillColor')->fill($chosen);
             self::assertSame(3, $page->locator('#layers .selected')->count());
             $page->click('[data-inspector="export"]');
             $page->click('#saveProject');

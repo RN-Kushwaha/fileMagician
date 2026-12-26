@@ -8,6 +8,7 @@ if (!defined('FM_PUBLIC')) {
     exit;
 }
 
+session_write_close();
 respond(function () {
     $control = new Checkpoints(workspace());
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {

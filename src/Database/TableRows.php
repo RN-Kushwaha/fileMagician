@@ -17,6 +17,11 @@ final class TableRows
         return in_array(strtoupper((string) $engine), ['INNODB', 'MYISAM', 'ARIA'], true);
     }
 
+    public static function supportsBatch(?string $engine): bool
+    {
+        return strtoupper((string) $engine) === 'INNODB';
+    }
+
     public static function identityColumns(array $primary, array $columns): array
     {
         $types = array_column($columns, 'type', 'name');
@@ -41,7 +46,7 @@ final class TableRows
         return is_string($id) && strlen($id) <= self::ID_LIMIT && preg_match('/^[^\x00-\x1f\x7f]*$/uD', $id) === 1;
     }
 
-    private static function identityWhere(array $primary, mixed $id): array
+    public static function identityWhere(array $primary, mixed $id): array
     {
         if (!$primary) throw new RuntimeException('Row actions require a supported primary key.', 400);
         $keys = self::validId($id) ? (count($primary) === 1 ? [$id] : json_decode($id, true, 4)) : null;
@@ -60,6 +65,12 @@ final class TableRows
         return [implode(' AND ', $where), $params];
     }
 
+    public static function versionExpression(array $identifiers): string
+    {
+        $parts = array_map(static fn(string $column) => "COALESCE(SHA2(CAST($column AS BINARY), 256), '-')", $identifiers);
+        return "SHA2(CONCAT_WS(':', " . implode(', ', $parts) . '), 256)';
+    }
+
     public static function action(PDO $pdo, string $qualified, ?string $engine, #[\SensitiveParameter] array $input, bool $write): array
     {
         $action = $input['action'] ?? null;
@@ -72,26 +83,25 @@ final class TableRows
 
         $columns = $identifiers = [];
         foreach ($fields as $field) {
-            $name = $field['Field'];
-            $label = $field['Type'];
-            $type = strtolower(substr($label, 0, strcspn($label, '( ')));
-            $extra = strtolower($field['Extra']);
-            $auto = str_contains($extra, 'auto_increment');
-            $generated = preg_match('/\b(virtual|stored|persistent) generated\b/', $extra) === 1;
+            [$name, $label, $type, $identifier, $binary, $generated, $auto] = MySqlBrowser::columnMetadata($field);
             $nullable = $field['Null'] === 'YES';
-            $binary = in_array($type, MySqlBrowser::BINARY, true);
             $columns[$name] = compact('name', 'label', 'type', 'auto', 'generated', 'nullable', 'binary')
                 + ['hasDefault'=>$field['Default'] !== null || $nullable || $auto];
-            $identifiers[$name] = MySqlBrowser::quote($name);
+            $identifiers[$name] = $identifier;
         }
         $primary = self::identityColumns(MySqlBrowser::primaryColumns($pdo, $qualified), $columns);
+        // Compare the stored row, including hidden values and NULLs.
+        $version = self::versionExpression($identifiers);
+        if (array_key_exists('batch', $input)) {
+            if (!self::supportsBatch($engine) || !in_array($action, ['edit', 'delete'], true)) {
+                throw new RuntimeException('Bulk actions require an InnoDB table.', 400);
+            }
+            return self::batch($pdo, $qualified, $action, $columns, $identifiers, $primary, $version, $input, $write);
+        }
         $where = '';
         $params = [];
         if ($action !== 'insert') [$where, $params] = self::identityWhere($primary, $input['id'] ?? null);
 
-        // Compare the exact stored row in the mutation itself, including hidden values and NULLs.
-        $parts = array_map(static fn(string $column) => "COALESCE(SHA2(CAST($column AS BINARY), 256), '-')", $identifiers);
-        $version = "SHA2(CONCAT_WS(':', " . implode(', ', $parts) . '), 256)';
         if (!$write) return self::form($pdo, $qualified, $action, $columns, $identifiers, $primary, $where, $params, $version);
         if ($where !== '') {
             $revision = $input['revision'] ?? null;
@@ -106,6 +116,53 @@ final class TableRows
         $affected = self::write($pdo, $qualified, $action, $columns, $identifiers, $primary, $where, $params, $changes);
         if ($affected !== 1) throw new RuntimeException('This row changed or was removed. Reopen it and try again.', 409);
         return ['saved'=>true];
+    }
+
+    private static function batch(PDO $pdo, string $table, string $action, array $columns, array $identifiers,
+        array $primary, string $version, #[\SensitiveParameter] array $input, bool $write): array
+    {
+        $batch = $input['batch'];
+        $staged = ($input['staged'] ?? null) === '1' && $write && $action === 'edit';
+        $rows = is_string($batch) && strlen($batch) <= ($staged ? 1048576 : 100000) ? json_decode($batch, true, 6) : null;
+        if (!is_array($rows) || !array_is_list($rows) || count($rows) < ($staged ? 1 : 2) || count($rows) > ($staged ? 250 : 25)) {
+            throw new RuntimeException($staged ? 'Save up to 250 rows and 1 MiB of changes at a time.' : 'Select 2 to 25 rows on the current page.', 400);
+        }
+        $editable = array_diff_key($columns, array_flip($primary));
+        $changes = $write && $action === 'edit' && !$staged ? self::changes($input['changes'] ?? '[]', $editable, 'edit') : [];
+        $targets = [];
+        $cellCount = 0;
+        foreach ($rows as $row) {
+            $id = $row['id'] ?? null;
+            [$where, $params] = self::identityWhere($primary, $id);
+            if (isset($targets[$id])) throw new RuntimeException('Select each row only once.', 400);
+            $revision = $row['revision'] ?? null;
+            if ($write && (!is_string($revision) || !preg_match('/^[a-f0-9]{64}$/D', $revision))) {
+                throw new RuntimeException('Reopen the bulk action before saving.', 400);
+            }
+            $rowChanges = $staged ? self::validateChanges($row['changes'] ?? null, $editable, 'edit') : $changes;
+            $cellCount += count($rowChanges);
+            if ($staged && $cellCount > 1000) throw new RuntimeException('Save up to 1,000 cells at a time.', 400);
+            $targets[$id] = [$id, $where, $params, $revision, $rowChanges];
+        }
+        // Acquire record locks in the same order across concurrent batches.
+        ksort($targets, SORT_STRING);
+        $revisions = [];
+        foreach ($targets as [$id, $where, $params, $revision, $rowChanges]) {
+            if (!$write) {
+                $query = $pdo->prepare("SELECT $version FROM $table WHERE $where LIMIT 1");
+                $query->execute($params);
+                $revision = $query->fetchColumn();
+                if ($revision === false) throw new RuntimeException('A selected row is no longer available.', 409);
+                $revisions[] = ['id'=>$id, 'revision'=>$revision];
+                continue;
+            }
+            if (self::write($pdo, $table, $action, $columns, $identifiers, $primary, "$where AND $version = ?",
+                [...$params, $revision], $rowChanges) !== 1) {
+                throw new RuntimeException('A selected row changed or was removed. Reopen the bulk action.', 409);
+            }
+        }
+        if ($write) return ['saved'=>true, 'count'=>count($targets)];
+        return ['rows'=>$revisions, 'columns'=>array_values($editable)];
     }
 
     private static function form(PDO $pdo, string $qualified, string $action, array $columns, array $identifiers,
@@ -142,6 +199,11 @@ final class TableRows
     private static function changes(mixed $encoded, array $columns, string $action): array
     {
         $list = is_string($encoded) && strlen($encoded) <= 1048576 ? json_decode($encoded, true, 5) : null;
+        return self::validateChanges($list, $columns, $action);
+    }
+
+    private static function validateChanges(mixed $list, array $columns, string $action): array
+    {
         if (!is_array($list) || !array_is_list($list) || count($list) > count($columns)) {
             throw new RuntimeException('Invalid row values or request is too large.', 400);
         }

@@ -39,8 +39,8 @@ final class ActivityTest extends SiteTest
         $form = $client->request('?route=login');
         preg_match('/name="token" value="([a-f0-9]+)"/', $form, $matches);
         $state = glob($this->home . '/filemagician-*/state')[0];
-        $client->request('?route=login', ['create'=>1, 'token'=>$matches[1], 'code'=>file_get_contents($state . '/setup-code.txt'),
-            'email'=>self::EMAIL, 'password'=>$this->password, 'confirm'=>$this->password], 303);
+        $client->request('?route=login', ['create'=>1, 'token'=>$matches[1], 'code'=>file_get_contents(glob($state . '/setup-code-*.txt')[0]),
+            'email'=>self::EMAIL, 'password'=>$this->password, 'confirm'=>$this->password], 201);
         $page = $client->login($this->password);
         self::assertStringNotContainsString('id="activity"', $page);
         self::assertStringNotContainsString('data-profile-view', $page);
@@ -121,6 +121,25 @@ final class ActivityTest extends SiteTest
         $site->request('?route=activity', ['action'=>'purge','id'=>$match['id']]);
         self::assertSame([], $this->read($site,'history',['q'=>'chapter2.txt'])['rows']);
         self::assertFileDoesNotExist($this->home . '/state/database.sqlite');
+    }
+
+    public function testRecentImageEditsWithoutSqlite(): void
+    {
+        $site = $this->server(['FILEMAGICIAN_SQLITE'=>'0']);
+        $site->login($this->password);
+        $png = file_get_contents(self::PROJECT . '/public/images/logo.png');
+        $save = function (int $number) use ($site, $png): void {
+            $id = "scratch/image-$number.png";
+            file_put_contents($this->workspace . '/' . $id, $png);
+            $site->files('save_image', ['id'=>$id, 'img'=>'data:image/png;base64,' . base64_encode($png),
+                'revision'=>hash('sha256', $png)]);
+        };
+        for ($index = 0; $index < 11; $index++) $save($index);
+        $save(5);
+        $rows = $this->read($site, 'changes')['rows'];
+        self::assertSame(array_map(static fn(int $number): string => "scratch/image-$number.png",
+            [5, 10, 9, 8, 7, 6, 4, 3, 2, 1]), array_column($rows, 'path'));
+        self::assertSame([$rows[0]], $this->read($site, 'changes', ['q'=>'IMAGE-5'])['rows']);
     }
 
     public function testDamagedDatabaseLeavesCoreOperationsAvailable(): void

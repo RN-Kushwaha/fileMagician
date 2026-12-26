@@ -6,15 +6,15 @@
     gap: 0;
     min-height: 34px;
     flex: none;
-    svg { width: 15px; height: 15px; }
+    svg { width: var(--toolbar-icon-size); height: var(--toolbar-icon-size); }
     button, #visualEdit {
         display: inline-flex;
         align-items: center;
         justify-content: center;
         flex: none;
-        width: 28px;
-        height: 28px;
-        min-height: 0;
+        width: var(--toolbar-control-size);
+        height: var(--toolbar-control-size);
+        min-height: var(--toolbar-control-size);
         padding: 0;
         border-radius: 5px;
         color: var(--muted);
@@ -86,10 +86,9 @@
         strong { overflow: hidden; text-overflow: ellipsis; min-width: 40px; max-width: 25%; }
         .comparisonLabels { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 35px; flex: 1; }
         .comparisonPosition { color: var(--muted); flex: none; }
-        button { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px; min-height: 0; padding: 3px; border: 0; background: transparent; color: var(--muted); }
+        button { border: 0; background: transparent; color: var(--muted); }
         button:hover { background: var(--hover); color: var(--ink); }
         button[aria-pressed=true] { color: var(--accent); background: var(--wash); }
-        button svg { width: 15px; height: 15px; }
         button[hidden] { display: none; }
     }
     .comparisonPanes { display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

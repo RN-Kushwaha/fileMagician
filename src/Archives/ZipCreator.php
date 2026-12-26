@@ -35,11 +35,23 @@ final class ZipCreator
             throw new RuntimeException('Select up to 5,000 items.', 400);
         }
         $target = $this->workspace->destination($directory, $name);
+        return $this->build($directory, $names, $target) + ['id'=>$this->workspace->child($directory,$name)];
+    }
+
+    public function downloadBackup(): void
+    {
+        if (!class_exists(ZipArchive::class)) throw new RuntimeException('ZIP support is disabled on the server.', 415);
+        $names = array_column($this->workspace->listing('/'),'text');
+        $this->build('/', $names, null);
+    }
+
+    private function build(string $directory, array $names, ?string $target): array
+    {
         // Measure before staging. A completed staging file would be counted twice.
         $this->workspace->storage->reserve(0, 0);
         $stage = $this->workspace->storage->stage();
         $this->zip = new ZipArchive();
-        if ($this->zip->open($stage, ZipArchive::CREATE | ZipArchive::EXCL) !== true) {
+        if (!$names || $this->zip->open($stage, ZipArchive::CREATE | ZipArchive::EXCL) !== true) {
             throw new RuntimeException('Could not create archive.');
         }
         try {
@@ -47,29 +59,36 @@ final class ZipCreator
             foreach ($names as $entry) {
                 if (!is_string($entry) || isset($seen[$entry])) throw new RuntimeException('Invalid selection.', 400);
                 $seen[$entry] = true;
-                $this->add($this->workspace->child($directory, $entry), $entry);
+                $this->add($this->workspace->child($directory, $entry), $entry, $target === null);
             }
             if (!$this->zip->close()) throw new RuntimeException('Could not finish archive.');
             $size = filesize($stage);
             if ($size > 50000000) throw new RuntimeException('ZIP exceeds the 50 MB extraction limit.', 413);
             $this->workspace->storage->reserve($size);
-            if (!@link($stage, $target)) throw new RuntimeException('Cannot publish ZIP. Check the name and free space.', 409);
+            if ($target === null) {
+                header('Content-Type: application/zip');
+                header('Content-Disposition: attachment; filename="filemagician-backup-' . gmdate('Ymd-His') . '.zip"');
+                header('Content-Length: ' . $size);
+                readfile($stage);
+            } elseif (!@link($stage, $target)) throw new RuntimeException('Cannot publish ZIP. Check the name and free space.', 409);
         } finally {
             unset($this->zip);
             Storage::discard($stage);
         }
-        return ['id' => $this->workspace->child($directory, $name), 'bytes' => $size];
+        return ['bytes' => $size];
     }
 
-    private function add(string $id, string $entry): void
+    private function add(string $id, string $entry, bool $backup): void
     {
         if (++$this->count > 5000) throw new RuntimeException('Too many archive entries.', 413);
         $path = $this->workspace->path($id);
         if (is_dir($path)) {
             if (!$this->zip->addEmptyDir($entry)) throw new RuntimeException('Cannot add directory.');
-            foreach (new \FilesystemIterator($path) as $item) {
-                $name = $item->getFilename();
-                $this->add($this->workspace->child($id, $name), $entry . '/' . $name);
+            $names = $backup ? array_column($this->workspace->listing($id),'text')
+                : array_map('basename',iterator_to_array(new \FilesystemIterator($path,
+                    \FilesystemIterator::CURRENT_AS_PATHNAME | \FilesystemIterator::SKIP_DOTS),false));
+            foreach ($names as $name) {
+                $this->add($this->workspace->child($id, $name), $entry . '/' . $name, $backup);
             }
             return;
         }

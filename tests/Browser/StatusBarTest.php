@@ -21,7 +21,7 @@ final class StatusBarTest extends SiteTest
         file_put_contents($this->workspace . '/different.txt', 'different');
         touch($this->workspace . '/different.txt', 946684800);
         file_put_contents($this->workspace . '/sample.pdf', '%PDF-1.4');
-        copy($app . 'images/logo.png', $this->workspace . '/sample.png');
+        copy(self::PROJECT . '/public/images/logo.png', $this->workspace . '/sample.png');
         $site = $this->server();
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {
@@ -32,8 +32,10 @@ final class StatusBarTest extends SiteTest
             $page->locator('#inputPassword')->fill($this->password);
             $page->click('[name=signin]');
             $page->waitForSelector('#fileLists [title="sample.txt"]');
-            self::assertSame(0, $page->locator('#metadata button, #metadata select')->count());
-            self::assertSame(1, $page->locator('#metadata .footerLinks a')->count());
+            self::assertSame(0, $page->locator('#metadata .footerStatus :is(button, select)')->count());
+            Expect::locator($page->locator('.topbar #sidebarNotes'))->toBeVisible();
+            Expect::locator($page->getByRole('link', ['name'=>'Page builder (opens in a new tab)']))->toBeVisible();
+            self::assertSame(1, $page->locator('#metadata .footerLinks a:not(.appVersion)')->count());
             $page->locator('#fileLists [title="sample.txt"]')->click();
             Expect::locator($page->locator('#details'))->toContainText('sample.txt');
             Expect::locator($page->locator('#details'))->toContainText('Created ');
@@ -54,7 +56,7 @@ final class StatusBarTest extends SiteTest
             self::assertStringContainsString('encoding used when saving', $page->locator('#statusEncoding')->getAttribute('title'));
             self::assertStringContainsString('line endings', $page->locator('#statusEnding')->getAttribute('title'));
             self::assertNotEmpty($page->locator('.appVersion')->getAttribute('title'));
-            self::assertSame('Support fileMagician', $page->locator('.footerLinks a')->getAttribute('title'));
+            self::assertSame('Support fileMagician', $page->locator('.footerLinks a:text-is("Buy me a coffee")')->getAttribute('title'));
             self::assertSame('Open the fileMagician repository', $page->locator('.footerBrand a')->getAttribute('title'));
             self::assertStringNotContainsString('Saved', $page->locator('#line')->textContent());
             self::assertStringNotContainsString('·', $page->locator('#metadata .footerStatus')->textContent());
@@ -112,7 +114,7 @@ final class StatusBarTest extends SiteTest
             $page->locator('#fileTree .entry-name[aria-label="sample.pdf"]')->click();
             Expect::locator($page->locator('#details'))->toContainText('PDF');
             Expect::locator($page->locator('#docViewer a[download]'))->toBeVisible();
-            self::assertSame(0, $page->locator('#metadata button, #metadata select')->count());
+            self::assertSame(0, $page->locator('#metadata .footerStatus :is(button, select)')->count());
             self::assertSame(0, $page->locator('#profileMenu .profileLinks')->count());
             self::assertSame('https://www.buymeacoffee.com/RNkushwaha', $page->locator('.footerLinks a:text-is("Buy me a coffee")')->getAttribute('href'));
             $page->setViewportSize(390, 844);

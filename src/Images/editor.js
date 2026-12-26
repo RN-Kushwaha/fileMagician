@@ -1,20 +1,24 @@
-import { imageItemFromUrl, routeUrl } from '../Shared/js/routes.js';
+import { imageItemFromUrl, routeUrl, withSettingsState } from '../Shared/js/routes.js';
 /**
  * Keep a Fabric scene in original image coordinates. Crops move the artboard
  * without cutting away layer data. Only raster exports flatten the scene.
  */
 import { preference } from '../Shared/js/preferences.js';
 import { matchesShortcut, shortcutAction } from '../Shared/js/keybindings.js';
-import { createIcons, UserRound, ExternalLink, FolderPlus, ImagePlus, LogOut, Pipette, Plus, X, Layers2, SlidersHorizontal,
-    Scaling, Wrench, Download, Type, Shapes, Stamp, LayoutTemplate, FileCode, ImageDown } from 'lucide';
-import { Canvas, InteractiveFabricObject, Rect, Point, IText, util } from 'fabric';
-import { byId, fail, notify, request, setStatusDetails, statusSeparator } from '../Shared/js/api.js';
+import { createIcons, UserRound, FolderPlus, ImagePlus, LogOut, Pipette, Plus, X, Layers2, SlidersHorizontal,
+    Scaling, Wrench, Download, Type, Shapes, Stamp, LayoutTemplate, FileCode, ImageDown, ListChecks, BookmarkPlus,
+    RectangleHorizontal, Square, Circle, Heart, Diamond, Triangle, Hexagon, Star } from 'lucide';
+import { Canvas, InteractiveFabricObject, Rect, IText, util } from 'fabric';
+import { byId, csrf, fail, notify, request, setStatusDetails, statusSeparator } from '../Shared/js/api.js';
 import { closeProfile, startProfile } from '../Auth/profile.js';
+import { allowDiscardingDrafts } from '../Shared/js/session.js';
 import { startSettingsDrawer } from '../Shared/js/systemView.js';
+import { startProjectNotes } from '../Storage/project-notes.js';
 import { startSidebarResize } from '../Shared/js/sidebarResize.js';
-import '../Terminal/hosting.js';
+import { startEditorSidebars } from '../Shared/js/editorSidebars.js';
+import { startLayersResize } from './layersResize.js';
 import { downloadCopy, saveCopy } from '../Shared/js/shared.js';
-import { decide } from '../Shared/js/panels.js';
+import { decide, hidePanel, showPanel } from '../Shared/js/panels.js';
 import { enableOptimization } from './optimize.js';
 import { dimensions, raster, readSvg, restoreProject, serialize, applyEffects, lock, groupAsset, sceneUsage, PROJECT_LAYER_LIMIT } from './project.js';
 import { rasterTarget } from './grade.js';
@@ -23,11 +27,15 @@ import { setupReplaceColorPanel } from './replaceColorPanel.js';
 import { enableTools } from './tools.js';
 import { setupLibrary } from './library.js';
 import { capturePreset } from './customPresets.js';
+import { clipSvg, isShapedCrop, MAX_CROP_MASKS, paths as cropPaths, readCropMasks } from './cropMasks.js';
+import { setupCropSelection } from './cropSelection.js';
+import { renewConnectorIds, updateConnectors } from './connectors.js';
 
-const id = imageItemFromUrl();
-const directory = id?.includes('/') ? id.slice(0,id.lastIndexOf('/')) : '/';
+let id = imageItemFromUrl();
+let directory = id?.includes('/') ? id.slice(0,id.lastIndexOf('/')) : '/';
 const fileName = id?.split('/').pop() || 'image';
-const base = fileName.replace(/(?:\.fm)?\.[^.]+$/i,'');
+let base = fileName.replace(/(?:\.fm)?\.[^.]+$/i,'');
+const readOnly = document.body.dataset.workspaceReadonly === '1';
 const area = byId('canvasArea');
 const tools = byId('tools');
 const inspector = byId('inspector');
@@ -48,7 +56,8 @@ Object.assign(InteractiveFabricObject.ownDefaults, {
 const canvas = new Canvas('artboard', {preserveObjectStacking:true});
 const mobile = matchMedia('(max-width:760px)');
 const undo = [], redo = [];
-let width, height, revision, mime, mode, crop, start, saved, current;
+let width, height, revision, mime, mode, saved, current;
+let cropMasks = [];
 let busy = false;
 const libraryAddButton = byId('libraryAdd');
 const libraryAddMenu = byId('libraryAddMenu');
@@ -67,8 +76,8 @@ const colorReplacement = setupReplaceColorPanel(canvas, {
         }
     },
 });
-const {sync, pencil, showInspector, preserveSelection, addShape} = enableTools(canvas, {
-    commit, selectMode, add, size:() => ({width,height}),
+const {sync, pencil, showInspector, preserveSelection, addShape, copyLayers, pasteLayers, canPaste, setSelection} = enableTools(canvas, {
+    commit, selectMode, add, task, size:() => ({width,height}),
     openInspector() {
         if (inspector.hidden) inspectorToggle.click();
         document.querySelector('[data-inspector="properties"]').focus({preventScroll:true});
@@ -83,11 +92,14 @@ const {sync, pencil, showInspector, preserveSelection, addShape} = enableTools(c
     },
 });
 const {importIcon, addPreset} = setupLibrary({add, addShape, size:() => ({width,height}), onCategory:setLibraryCategory});
-createIcons({icons:{UserRound, ExternalLink, FolderPlus, ImagePlus, LogOut, Pipette, Plus, X, Layers2, SlidersHorizontal,
-    Scaling, Wrench, Download, Type, Shapes, Stamp, LayoutTemplate, FileCode, ImageDown}});
+createIcons({icons:{UserRound, FolderPlus, ImagePlus, LogOut, Pipette, Plus, X, Layers2, SlidersHorizontal,
+    Scaling, Wrench, Download, Type, Shapes, Stamp, LayoutTemplate, FileCode, ImageDown, ListChecks, BookmarkPlus,
+    RectangleHorizontal, Square, Circle, Heart, Diamond, Triangle, Hexagon, Star}});
 startProfile();
 startSettingsDrawer();
+startProjectNotes();
 startSidebarResize(tools);
+startLayersResize(byId('inspectorLayers'), byId('layersGrip'));
 
 const presetForm = byId('libraryPresetForm');
 const inspectorPresetParent = presetForm.parentElement;
@@ -154,39 +166,20 @@ presetForm.onsubmit = async event => {
 const logout = byId('logoutForm');
 let confirmedLogout = false;
 logout.onsubmit = async event => {
-    if (confirmedLogout || !document.body.hasAttribute('data-unsaved')) return;
+    if (confirmedLogout || !document.body.hasAttribute('data-unsaved') && !byId('notesPanel').hasAttribute('data-unsaved')) return;
     event.preventDefault();
-    if (await decide('Discard unsaved image edits and sign out?', 'Sign out', closeProfile())) {
+    if (await decide('Discard unsaved edits and sign out?', 'Sign out', closeProfile())) {
         confirmedLogout = true;
+        allowDiscardingDrafts();
         logout.requestSubmit();
     }
 };
 
-function setSidebar(panel, toggle, visible) {
-    if (panel === tools && !visible) libraryAddMenu.hidePopover();
-    panel.hidden = !visible;
-    toggle.setAttribute('aria-expanded',String(visible));
-}
-function bindSidebar(panel, toggle, close, other, otherToggle) {
-    toggle.onclick = () => {
-        const opening = panel.hidden;
-        if (opening && mobile.matches) setSidebar(other, otherToggle, false);
-        setSidebar(panel, toggle, opening);
-    };
-    close.onclick = () => {
-        setSidebar(panel, toggle, false);
-        toggle.focus();
-    };
-}
-bindSidebar(tools, toolToggle, byId('hideTools'), inspector, inspectorToggle);
-bindSidebar(inspector, inspectorToggle, byId('hideInspector'), tools, toolToggle);
-function resetSidebars() {
-    const visible = !mobile.matches && preference('image.openTools','true') === 'true';
-    setSidebar(tools, toolToggle, visible);
-    setSidebar(inspector, inspectorToggle, visible);
-}
-mobile.onchange = resetSidebars;
-resetSidebars();
+const setSidebar = startEditorSidebars(mobile,
+    {panel:tools, toggle:toolToggle, close:byId('hideTools')},
+    {panel:inspector, toggle:inspectorToggle, close:byId('hideInspector')},
+    () => preference('image.openTools','true') === 'true',
+    () => libraryAddMenu.hidePopover());
 
 function closeTextComposer(restoreFocus = false) {
     textComposer.hidden = true;
@@ -199,18 +192,6 @@ function openTextComposer() {
     textComposer.hidden = false;
     libraryAddButton.setAttribute('aria-expanded','true');
     byId('caption').focus();
-}
-byId('createText').onclick = openTextComposer;
-for (const button of inspector.querySelectorAll('[data-browse-assets]')) {
-    button.onclick = () => {
-        if (tools.hidden) toolToggle.click();
-        const category = tools.querySelector(`[data-library="${button.dataset.browseAssets}"]`);
-        category.click();
-        category.focus();
-    };
-}
-for (const button of inspector.querySelectorAll('[data-library-file]')) {
-    button.onclick = () => byId(button.dataset.libraryFile).click();
 }
 function textShortcut(id) {
     if (textComposer.hidden || tools.hidden) openTextComposer();
@@ -285,9 +266,27 @@ byId('zoomFit').onclick = () => { zoomFactor = 1; fit(); };
 function snapshot() {
     const previous = canvas.viewportTransform;
     canvas.setViewportTransform([1,0,0,1,0,0]);
-    try { return canvas.toCanvasElement(1,{width,height,filter:object => object !== crop}); }
+    try { return canvas.toCanvasElement(1,{width,height}); }
     finally { canvas.setViewportTransform(previous); }
 }
+
+canvas.on('before:render', ({ctx}) => {
+    updateConnectors(canvas);
+    if (!cropMasks.length) return;
+    const previous = ctx.getTransform();
+    ctx.save();
+    ctx.transform(...canvas.viewportTransform);
+    const viewport = ctx.getTransform();
+    for (const {shape, matrix} of cropMasks) {
+        ctx.setTransform(viewport);
+        ctx.transform(...matrix);
+        ctx.clip(cropPaths[shape]);
+    }
+    ctx.setTransform(previous);
+});
+canvas.on('after:render', ({ctx}) => {
+    if (cropMasks.length) ctx.restore();
+});
 
 function imageStatus(text) {
     setStatusDetails(text);
@@ -296,24 +295,25 @@ function imageStatus(text) {
 function selectMode(next = 'select', {keepSidebars = false} = {}) {
     colorReplacement.stopPicking();
     const brushChanged = (mode === 'draw') !== (next === 'draw');
-    if (crop) canvas.remove(crop);
-    crop = start = null;
+    if (mode === 'crop' || next === 'crop') cropSelection.reset();
     mode = next;
     canvas.isDrawingMode = mode === 'draw';
     canvas.selection = mode === 'select';
     canvas.skipTargetFind = !canvas.selection;
     canvas.defaultCursor = mode === 'crop' ? 'crosshair' : 'default';
-    if (mode === 'draw') {
-        pencil();
-        showInspector('tools');
-    }
+    byId('cropSettings').hidden = mode !== 'crop';
+    byId('brushSettings').hidden = mode === 'crop';
+    byId('brushPresets').hidden = mode !== 'draw';
+    if (mode === 'draw') pencil();
+    if (mode === 'crop' || mode === 'draw') showToolSettings();
     if (mode !== 'select') canvas.discardActiveObject();
     for (const key of ['selectTool','draw','crop']) {
         const selected = key === (mode === 'select' ? 'selectTool' : mode);
         byId(key).classList.toggle('active',selected);
         byId(key).setAttribute('aria-pressed',String(selected));
     }
-    const hint = mode === 'crop' ? 'Drag to crop' + statusSeparator + 'Esc to cancel' : mode === 'draw' ? 'Drag to draw' + statusSeparator + 'Esc to finish'
+    const hint = mode === 'crop' ? 'Drag to select or adjust' + statusSeparator + 'Enter to apply' + statusSeparator + 'Esc to cancel'
+        : mode === 'draw' ? 'Drag to draw' + statusSeparator + 'Esc to finish'
         : 'Shift-click to select layers' + statusSeparator + 'Double-click text to edit';
     imageStatus(width + ' × ' + height + ' px' + statusSeparator + hint);
     if (mobile.matches && !keepSidebars) {
@@ -328,7 +328,9 @@ function project() {
     // A multi-selection stores temporary relative coordinates on its children.
     const active = canvas.getActiveObject();
     if (active?.type === 'activeselection') canvas.discardActiveObject();
-    return {format:'fileMagician-1',width,height,layers:canvas.getObjects().filter(o => o !== crop).map(serialize)};
+    updateConnectors(canvas);
+    return {format:'fileMagician-1',width,height,layers:canvas.getObjects().map(serialize),
+        ...(cropMasks.length ? {cropMasks} : {})};
 }
 function status() {
     byId('undo').disabled = !undo.length;
@@ -336,6 +338,7 @@ function status() {
     const unsaved = saved !== current;
     document.body.toggleAttribute('data-unsaved', unsaved);
     byId('editStatus').textContent = unsaved ? 'Unsaved edits' : '';
+    syncSaveLabel();
     canvas.requestRenderAll();
     sync();
 }
@@ -348,8 +351,10 @@ function commit() {
     status();
 }
 function install(scene, objects) {
+    const masks = readCropMasks(scene.cropMasks);
     canvas.discardActiveObject();
     canvas.clear();
+    cropMasks = masks;
     width = scene.width;
     height = scene.height;
     syncCanvasSize();
@@ -375,7 +380,7 @@ async function task(work) {
     document.querySelector('.studioBody').inert = true;
     document.querySelector('.studioBar').inert = true;
     byId('zoomControls').inert = true;
-    try { await work(); }
+    try { return await work(); }
     catch (error) { fail(error); }
     finally {
         document.querySelector('.studioBody').inert = false;
@@ -385,17 +390,19 @@ async function task(work) {
     }
 }
 
-function add(objects) {
-    const {layers,pixels} = sceneUsage([...canvas.getObjects().filter(object => object !== crop), ...objects]);
+function add(objects, {selectCopies = false} = {}) {
+    const {layers,pixels} = sceneUsage([...canvas.getObjects(), ...objects]);
     if (layers > PROJECT_LAYER_LIMIT || pixels > 32000000) {
         notify('Limit of 500 layers or 32 megapixels of images reached.',true);
         return false;
     }
-    selectMode();
+    renewConnectorIds(objects);
+    selectMode('select', {keepSidebars:selectCopies});
     canvas.discardActiveObject();
     canvas.add(...objects);
     if (objects.length === 1) canvas.setActiveObject(objects[0]);
     commit();
+    if (selectCopies && objects.length > 1) setSelection(objects);
     return true;
 }
 canvas.on('object:modified',commit);
@@ -405,13 +412,15 @@ canvas.on('path:created',({path}) => {
     commit();
 });
 
-function transform(matrix, w, h) {
+function transform(matrix, w, h, mask) {
     selectMode('select', {keepSidebars:true});
     canvas.discardActiveObject();
     for (const object of canvas.getObjects()) {
         util.addTransformToObject(object,matrix);
         object.setCoords();
     }
+    cropMasks = cropMasks.map(({shape, matrix:previous}) => ({shape, matrix:util.multiplyTransformMatrices(matrix, previous)}));
+    if (mask) cropMasks.push(mask);
     width = w;
     height = h;
     syncCanvasSize();
@@ -451,31 +460,34 @@ byId('flip').onclick = () => transform([-1,0,0,1,width,0],width,height);
 byId('flipVertical').onclick = () => transform([1,0,0,-1,0,height],width,height);
 byId('undo').onclick = () => restore(undo,redo);
 byId('redo').onclick = () => restore(redo,undo);
-byId('crop').onclick = () => selectMode(mode === 'crop' ? 'select' : 'crop');
-byId('draw').onclick = () => selectMode(mode === 'draw' ? 'select' : 'draw');
-
-function bounded(point) {
-    return new Point(Math.round(Math.max(0,Math.min(point.x,width))), Math.round(Math.max(0,Math.min(point.y,height))));
+function showToolSettings() {
+    if (inspector.hidden) inspectorToggle.click();
+    showInspector('tools');
 }
-canvas.on('mouse:down',({scenePoint}) => {
-    if (mode !== 'crop') return;
-    start = bounded(scenePoint);
-    crop = new Rect({left:start.x,top:start.y,originX:'left',originY:'top',width:0,height:0,
-        fill:'#519eff55',stroke:'white',strokeDashArray:[4,3],evented:false,selectable:false,excludeFromExport:true});
-    canvas.add(crop);
+for (const tool of ['crop', 'draw']) byId(tool).onclick = () => {
+    if (mode === tool) showToolSettings();
+    else selectMode(tool, {keepSidebars:true});
+};
+
+const cropSelection = setupCropSelection(canvas, {
+    active:() => mode === 'crop',
+    size:() => ({width,height}),
+    apply({left,top,w,h}, shape) {
+        const shaped = isShapedCrop(shape);
+        if (shaped && cropMasks.length >= MAX_CROP_MASKS) {
+            return notify('This image already has 16 shape crops. Undo a crop before adding another.', true);
+        }
+        transform([1,0,0,1,-left,-top], w,h, shaped ? {shape, matrix:[w,0,0,h,0,0]} : undefined);
+        focusCropTool();
+    },
+    cancel() {
+        selectMode('select', {keepSidebars:true});
+        focusCropTool();
+    },
 });
-canvas.on('mouse:move',({scenePoint}) => {
-    if (!crop) return;
-    const p = bounded(scenePoint);
-    crop.set({left:Math.min(start.x,p.x),top:Math.min(start.y,p.y),width:Math.abs(p.x-start.x),height:Math.abs(p.y-start.y)});
-    canvas.requestRenderAll();
-});
-canvas.on('mouse:up',() => {
-    if (!crop) return;
-    const {left,top,width:w,height:h} = crop;
-    if (w >= 2 && h >= 2) transform([1,0,0,1,-left,-top],w,h);
-    else selectMode();
-});
+function focusCropTool() {
+    byId('crop').focus({preventScroll:true});
+}
 
 byId('filter').onchange = event => {
     const name = event.target.value;
@@ -490,7 +502,12 @@ byId('filter').onchange = event => {
 };
 
 document.addEventListener('keydown', event => {
-    if (busy || event.defaultPrevented || event.target.closest('.drawer, [role="dialog"], :popover-open')) return;
+    if (busy || !width || event.defaultPrevented || event.target.closest('.drawer, [role="dialog"], :popover-open')) return;
+    if (mode === 'crop' && !event.ctrlKey && !event.metaKey && !event.altKey && cropSelection.handleKey(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+    }
     const editing = canvas.getActiveObject();
     if (editing?.isEditing) {
         if (!(event.ctrlKey || event.metaKey || event.altKey) || !matchesShortcut(event, 'imageSave')) return;
@@ -508,7 +525,7 @@ document.addEventListener('keydown', event => {
         imageRotate:'rotate', imageFlipHorizontal:'flip', imageFlipVertical:'flipVertical',
         imageZoomIn:'zoomIn', imageZoomOut:'zoomOut', imageZoomFit:'zoomFit',
         imageDuplicate:'duplicate', imageRaise:'raise', imageLower:'lower', imageTools:'toggleExplorer',
-        imageGroup:'groupLayers', imageUngroup:'ungroup',
+        imageGroup:'groupLayers', imageUngroup:'ungroup', imageCopy:copyLayers, imagePaste:pasteLayers,
         imageText:() => textShortcut('addText'), imageWatermark:() => textShortcut('watermark'),
         imageOptimize:'optimize', imageSaveProject:'saveProject',
         imageRectangle:() => addShape('Rectangle'), imageEllipse:() => addShape('Ellipse'),
@@ -517,6 +534,8 @@ document.addEventListener('keydown', event => {
     const eligible = Object.keys(actions).filter(key => !typing || (key === 'imageSave' && (event.ctrlKey || event.metaKey || event.altKey)));
     const id = shortcutAction(event, eligible);
     if (!id) return;
+    if (id === 'imageCopy' && (!canvas.getActiveObjects().length || !getSelection()?.isCollapsed)) return;
+    if (id === 'imagePaste' && !canPaste()) return;
     event.preventDefault(); event.stopPropagation();
     const action = actions[id];
     if (typeof action === 'function') action();
@@ -526,29 +545,215 @@ document.addEventListener('keydown', event => {
 function projectBlob() {
     return new Blob([JSON.stringify(preserveSelection(project))],{type:'application/json'});
 }
+function savedScene() {
+    const scene = projectBlob();
+    if (scene.size > 16777216) throw new Error('Editable layers exceed 16 MiB. Download a project copy to keep them.');
+    return scene;
+}
 byId('downloadProject').onclick = () => downloadCopy(base + '.fm.json',projectBlob());
 byId('saveProject').onclick = () => task(async () => {
     const blob = projectBlob();
     if (blob.size > 16777216) throw new Error('Project exceeds 16 MiB. Download a local project instead.');
-    const name = await saveCopy(directory,base + '.fm.json',blob);
+    const copy = await saveCopy(directory,base + '.fm.json',blob);
     saved = current;
     status();
-    notify('Saved ' + name);
+    notify(copy.staged ? 'Staged ' + copy.name + ' in the Publish queue.' : 'Saved ' + copy.name);
 });
 byId('download').onclick = () => snapshot().toBlob(blob => downloadCopy(base + '.png',blob));
 byId('exportSvg').onclick = () => {
     const svg = canvas.toSVG({suppressPreamble:true,width:String(width),height:String(height),viewBox:{x:0,y:0,width,height}});
-    downloadCopy(base + '.svg',new Blob([svg],{type:'image/svg+xml'}));
+    downloadCopy(base + '.svg',new Blob([clipSvg(svg, cropMasks)],{type:'image/svg+xml'}));
 };
 
-byId('saveImage').onclick = () => task(async () => {
-    const img = snapshot().toDataURL(mime,0.95);
-    const result = await request(routeUrl('files', {operation:'save_image'}),{id,img,revision});
-    revision = result.revision;
-    saved = current;
+const saveImage = byId('saveImage');
+function needsPngCopy() { return !id || (mime === 'image/jpeg' && cropMasks.length > 0); }
+function syncSaveLabel() {
+    const copy = needsPngCopy();
+    const label = copy ? 'Save PNG to workspace' : 'Save image';
+    if (saveImage.getAttribute('aria-label') === label) return;
+    saveImage.textContent = copy ? 'Save PNG as…' : 'Save';
+    saveImage.setAttribute('aria-label', label);
+    saveImage.title = label;
+}
+const newCanvasButton = byId('newCanvas');
+const newCanvasPanel = byId('newCanvasPanel');
+const newCanvasForm = byId('newCanvasForm');
+const newCanvasError = byId('newCanvasError');
+const saveCanvasPanel = byId('saveCanvasPanel');
+const saveCanvasForm = byId('saveCanvasForm');
+const saveCanvasError = byId('saveCanvasError');
+const newCanvasFields = newCanvasForm.elements;
+const saveCanvasFields = saveCanvasForm.elements;
+const backgroundPanel = byId('canvasBackgroundPanel');
+const backgroundForm = byId('canvasBackgroundForm');
+const backgroundButton = byId('editCanvasBackground');
+const backgroundColors = {transparent:null, white:'#ffffff', dark:'#202632'};
+for (const form of [newCanvasForm, backgroundForm]) {
+    const {color, background} = form.elements;
+    color.onclick = color.oninput = () => { background.value = 'custom'; };
+}
+function backgroundColor(fields) {
+    return fields.background.value === 'custom' ? fields.color.value : backgroundColors[fields.background.value];
+}
+function backgroundLayer(w, h, fill) {
+    const layer = new Rect({left:0, top:0, originX:'left', originY:'top', width:w, height:h,
+        fill, strokeWidth:0, label:'Background', canvasBackground:true});
+    lock(layer, true);
+    return layer;
+}
+function getCanvasBackground() {
+    return canvas.getObjects().find(layer => layer instanceof Rect
+        && (layer.canvasBackground || (layer.label === 'Background' && layer.locked)));
+}
+backgroundButton.onclick = () => {
+    if (backgroundPanel.hasAttribute('open')) { hidePanel(backgroundPanel); return; }
+    const fields = backgroundForm.elements;
+    const fill = getCanvasBackground()?.fill ?? null;
+    const preset = Object.keys(backgroundColors).find(name => backgroundColors[name] === fill);
+    fields.background.value = preset ?? 'custom';
+    if (!preset) fields.color.value = fill;
+    showPanel(backgroundPanel, backgroundButton);
+    fields.background[0].focus();
+};
+backgroundForm.onsubmit = event => {
+    event.preventDefault();
+    const existing = getCanvasBackground();
+    const fill = backgroundColor(backgroundForm.elements);
+    if (!existing && fill && sceneUsage(canvas.getObjects()).layers >= PROJECT_LAYER_LIMIT) {
+        notify('Layer limit reached. Remove a layer before adding a solid background.', true);
+        return;
+    }
+    if ((existing?.fill ?? null) !== fill || (existing && existing !== canvas.item(0))) {
+        if (existing) canvas.remove(existing);
+        if (fill) canvas.insertAt(0, backgroundLayer(width, height, fill));
+        preserveSelection(commit);
+    }
+    hidePanel(backgroundPanel);
+};
+
+newCanvasButton.onclick = () => {
+    if (id) {
+        window.open(routeUrl('imageNew'), '_blank', 'noopener');
+        return;
+    }
+    if (newCanvasPanel.hasAttribute('open')) { hidePanel(newCanvasPanel); return; }
+    newCanvasError.hidden = true;
+    showPanel(newCanvasPanel, newCanvasButton);
+    newCanvasFields.width.focus();
+};
+newCanvasForm.onsubmit = async event => {
+    event.preventDefault();
+    const w = newCanvasFields.width.valueAsNumber;
+    const h = newCanvasFields.height.valueAsNumber;
+    try { dimensions(w, h); }
+    catch (error) {
+        newCanvasError.textContent = error.message;
+        newCanvasError.hidden = false;
+        return;
+    }
+    if (document.body.hasAttribute('data-unsaved')
+        && !await decide('Discard the unsaved canvas?', 'Create new canvas', event.submitter)) return;
+    createCanvas(w,h,backgroundColor(newCanvasFields),newCanvasFields.label.checked);
+    hidePanel(newCanvasPanel);
+};
+
+function createCanvas(w,h,color,dimensionLabel = false) {
+    const objects = [];
+    if (color) objects.push(backgroundLayer(w, h, color));
+    if (dimensionLabel) {
+        const light = !color || [1,3,5].reduce((sum, index) => sum + parseInt(color.slice(index,index+2),16),0) > 430;
+        objects.push(new IText(w + ' × ' + h, {left:w/2, top:h/2, originX:'center', originY:'center',
+            fontFamily:'Arial', fontSize:Math.max(1,Math.floor(Math.min(w/10,h/5,96))), fill:light ? '#182230' : '#ffffff', label:'Dimensions'}));
+    }
+    base = 'placeholder-' + w + 'x' + h;
+    saveCanvasFields.filename.value = base + '.png';
+    current = saved = undefined;
+    undo.length = redo.length = 0;
+    zoomFactor = 1;
+    zoomInitialized = false;
+    byId('canvas').hidden = false;
+    install({width:w,height:h}, objects);
+    activateCanvas('Untitled canvas');
+    current = saved = project();
     status();
-    notify('Image saved.');
-});
+    enableOptimization((directory === '/' ? '' : directory + '/') + base + '.png', null, snapshot);
+    saveImage.disabled = readOnly;
+    byId('saveProject').disabled = readOnly;
+}
+
+saveCanvasForm.onsubmit = async event => {
+    event.preventDefault();
+    if (busy || !width || readOnly) return;
+    const folder = saveCanvasFields.folder.value.trim();
+    let name = saveCanvasFields.filename.value.trim();
+    if (!folder || !name || /[/\\]/.test(name)) {
+        saveCanvasError.textContent = 'Enter a workspace folder and a file name without slashes.';
+        saveCanvasError.hidden = false;
+        return;
+    }
+    if (!/\.png$/i.test(name)) name += '.png';
+    saveCanvasError.hidden = true;
+    const submit = event.submitter;
+    submit.disabled = true;
+    let wrote = false;
+    await task(async () => {
+        try {
+            const blob = await new Promise(resolve => snapshot().toBlob(resolve, 'image/png'));
+            if (!blob || blob.size > 16777216) throw new Error('PNG could not be saved within the 16 MiB limit.');
+            const copy = await saveCopy(folder, name, blob, savedScene());
+            saveCanvasFields.filename.value = copy.name;
+            id = copy.id;
+            directory = id.includes('/') ? id.slice(0,id.lastIndexOf('/')) : '/';
+            base = copy.name.replace(/\.png$/i, '');
+            mime = 'image/png';
+            revision = copy.revision;
+            history.replaceState(history.state, '', withSettingsState(routeUrl('image', {image:id})));
+            byId('imageName').textContent = id;
+            enableOptimization(id, blob.size, snapshot);
+            saved = copy.sceneSaved ? current : null;
+            status();
+            wrote = true;
+            if (!copy.sceneSaved) notify('The PNG was saved, but editable layers could not be saved. Retry or download a project copy.', true);
+            else notify(copy.staged ? 'Staged ' + id + ' in the Publish queue.' : 'Saved ' + id);
+        } catch (error) {
+            saveCanvasError.textContent = error.message;
+            saveCanvasError.hidden = false;
+        } finally {
+            submit.disabled = false;
+        }
+    });
+    if (wrote) hidePanel(saveCanvasPanel);
+};
+
+saveImage.onclick = () => {
+    if (needsPngCopy()) {
+        if (saveCanvasPanel.hasAttribute('open')) { hidePanel(saveCanvasPanel); return; }
+        if (id) {
+            saveCanvasFields.folder.value = directory;
+            saveCanvasFields.filename.value = base + '.png';
+        }
+        saveCanvasError.hidden = true;
+        showPanel(saveCanvasPanel, saveImage);
+        (saveCanvasFields.folder.value ? saveCanvasFields.filename : saveCanvasFields.folder).focus();
+        return;
+    }
+    task(async () => {
+        const img = snapshot().toDataURL(mime,0.95);
+        const body = new FormData();
+        body.set('id', id);
+        body.set('img', img);
+        body.set('revision', revision);
+        body.set('imageScene', savedScene(), 'scene.fm.json');
+        const result = await request(routeUrl('files', {operation:'save_image'}), undefined, {
+            method:'POST', body, headers:{'X-CSRF-Token':csrf}
+        });
+        revision = result.revision;
+        saved = result.sceneSaved ? current : null;
+        status();
+        if (!result.sceneSaved) notify('The image was saved, but editable layers could not be saved. Retry or download a project copy.', true);
+        else notify(result.staged ? 'Staged image updated in the Publish queue.' : 'Image saved.');
+    });
+};
 
 function fileAction(field, handle) {
     const input = byId(field);
@@ -591,11 +796,25 @@ fileAction('projectFile',async file => {
     byId('imageName').textContent = file.name;
 });
 
-try {
-    const data = await request(routeUrl('files', {operation:'get_content', id}));
+function activateCanvas(name) {
+    byId('textSize').value = byId('draftTextSize').value = Math.min(180,Math.max(10,Math.round(height/12)));
+    commit();
+    byId('imageName').textContent = name;
+    tools.disabled = inspector.disabled = byId('download').disabled = false;
+    for (const tool of ['selectTool', 'crop', 'draw']) byId(tool).disabled = false;
+}
+
+if (!id) {
+    syncSaveLabel();
+    createCanvas(Number(newCanvasFields.width.defaultValue),Number(newCanvasFields.height.defaultValue),null);
+} else try {
+    const data = await request(routeUrl('files', {operation:'get_image_edit', id}));
     mime = data.info?.mime;
     revision = data.info?.revision;
-    if (data.type === 'svg' || /\.fm\.json$/i.test(fileName)) {
+    if (data.scene) {
+        const scene = JSON.parse(data.scene);
+        install(scene, await restoreProject(scene));
+    } else if (data.type === 'svg' || /\.fm\.json$/i.test(fileName)) {
         const source = new TextDecoder().decode(Uint8Array.from(atob(data.content),c=>c.charCodeAt(0)));
         if (data.type === 'svg') {
             const svg = await readSvg(source);
@@ -611,16 +830,13 @@ try {
         lock(image,true);
         install(image,[image]);
     }
-    byId('textSize').value = byId('draftTextSize').value = Math.min(180,Math.max(10,Math.round(height/12)));
-    commit();
-    saved = current;
+    byId('canvas').hidden = false;
+    activateCanvas(id);
+    current = saved = project();
     status();
-    enableOptimization(id,data.info.sizeByte,snapshot);
-    byId('imageName').textContent = id;
-    tools.disabled = false;
-    inspector.disabled = false;
-    byId('download').disabled = false;
-    byId('saveImage').disabled = !['image/jpeg','image/png','image/webp'].includes(mime);
+    enableOptimization(id,data.info.sizeByte ?? null,snapshot);
+    byId('saveImage').disabled = readOnly || !['image/jpeg','image/png','image/webp'].includes(mime);
+    if (data.staged) byId('editStatus').textContent = 'Staged for publication';
     if (byId('saveImage').disabled) notify('Save a project copy or export an image.', 'info');
 } catch (error) {
     imageStatus('Image unavailable.');

@@ -18,7 +18,10 @@ final class Database
 {
     public const VERSION = 2;
     public const REMEMBER_LIFETIME = 86400;
-    public const SESSION_VALID = 'CASE WHEN remembered=1 THEN started>?-86400 ELSE seen>?-900 AND started>?-28800 END';
+    public const IDLE_LIFETIME = 3600;
+    public const SESSION_LIFETIME = 28800;
+    public const SESSION_VALID = 'CASE WHEN remembered=1 THEN started>?-' . self::REMEMBER_LIFETIME
+        . ' ELSE seen>?-' . self::IDLE_LIFETIME . ' AND started>?-' . self::SESSION_LIFETIME . ' END';
     private PDO $pdo;
     public readonly string $scope;
 
@@ -27,7 +30,7 @@ final class Database
         static $db, $checked = false;
         if (!$checked) {
             $checked = true;
-            if (extension_loaded('pdo_sqlite') && getenv('FILEMAGICIAN_SQLITE') !== '0') {
+            if (extension_loaded('pdo_sqlite') && Config::get('FILEMAGICIAN_SQLITE') !== '0') {
                 try {
                     $db = new self();
                 } catch (Throwable $error) {

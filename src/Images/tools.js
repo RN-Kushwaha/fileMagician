@@ -3,21 +3,26 @@
  * remain independent objects with editable handles and explicit layer order.
  */
 import { ActiveSelection, FabricImage, Group, Rect, Ellipse, Triangle, Path, Line, IText, PencilBrush, Point, Color } from 'fabric';
-import { createElement, ArrowDown, ArrowUp, Bold, Box, Copy, Crop, Eye, EyeOff, FlipHorizontal2, FlipVertical2,
+import { createElement, ArrowDown, ArrowUp, Bold, Box, ClipboardPaste, Copy, Crop, Eye, EyeOff, FlipHorizontal2, FlipVertical2,
     Group as GroupIcon, Image, Italic, Lock, LockOpen, MousePointer2, Pencil, RotateCw, SlidersHorizontal, Trash2, Type, Underline, Ungroup } from 'lucide';
 import { byId, notify } from '../Shared/js/api.js';
 import { binding, shortcutAction, shortcutLabel } from '../Shared/js/keybindings.js';
 import { dismissContextMenu } from '../Shared/js/overlay-motion.js';
-import { groupAsset, lock, sceneUsage, PROJECT_GROUP_DEPTH, PROJECT_LAYER_LIMIT } from './project.js';
+import { groupAsset, lock, restoreProject, sceneUsage, serialize, PROJECT_GROUP_DEPTH, PROJECT_LAYER_LIMIT } from './project.js';
 import { canFillShape, shapePaint } from './shapeFinish.js';
+import { Connector, connectorPointLimit } from './connectors.js';
 
-export function enableTools(canvas, {commit, selectMode, add, size, onTextAdded, syncGrade, openInspector}) {
+export function enableTools(canvas, {commit, selectMode, add, task, size, onTextAdded, syncGrade, openInspector}) {
     const value = id => byId(id).value;
     const color = () => value('color');
     const stroke = () => Math.min(150,Math.max(1,Number(value('brushSize')) || 1));
     const active = () => canvas.getActiveObject();
     const pressed = id => byId(id).getAttribute('aria-pressed') === 'true';
     const layers = byId('layers');
+    const connectorSettings = byId('connectorSettings');
+    const connectorPath = byId('connectorPath');
+    const connectorHeads = [byId('connectorStartHead'), byId('connectorEndHead')];
+    const addBend = byId('connectorAddBend'), removeBend = byId('connectorRemoveBend');
     const menu = byId('layerMenu');
     const canvasElement = canvas.upperCanvasEl;
     canvasElement.tabIndex = 0;
@@ -32,6 +37,9 @@ export function enableTools(canvas, {commit, selectMode, add, size, onTextAdded,
     const inkInspector = byId('inkInspector');
     const brushSettings = byId('brushSettings');
     let selectionAnchor, restoreMenuFocus, restoringSelection = false;
+    let clipboard, pasteOffset = 8;
+    let drawWidth = stroke();
+    const brushPresets = document.querySelectorAll('[data-brush-style]');
 
     function showInspector(panel) {
         const changed = document.querySelector('[data-inspector][aria-pressed="true"]')?.dataset.inspector !== panel;
@@ -62,7 +70,7 @@ export function enableTools(canvas, {commit, selectMode, add, size, onTextAdded,
     }
     for (const [id,icon] of Object.entries(toolIcons)) {
         const button = byId(id);
-        iconButton(button,button.textContent,icon,!!button.closest('#textInspector, #textComposer'));
+        iconButton(button,button.textContent,icon,button.classList.contains('iconButton') || !!button.closest('#textInspector, #textComposer'));
     }
     multiSelect.onclick = () => multiSelect.setAttribute('aria-pressed',String(!pressed('layerMultiSelect')));
 
@@ -71,6 +79,42 @@ export function enableTools(canvas, {commit, selectMode, add, size, onTextAdded,
         if (objects.length > 1) canvas.setActiveObject(new ActiveSelection(objects, {canvas}));
         else if (objects.length) canvas.setActiveObject(objects[0]);
         canvas.requestRenderAll();
+    }
+
+    function selectedScene() {
+        const selected = canvas.getActiveObjects().filter(available);
+        if (!selected.length) return;
+        const layers = preserveSelection(() => {
+            if (active()?.isType('ActiveSelection')) canvas.discardActiveObject();
+            return canvas.getObjects().filter(layer => selected.includes(layer)).map(serialize);
+        });
+        return {format:'fileMagician-1', ...size(), layers};
+    }
+
+    function copyLayers() {
+        const scene = selectedScene();
+        if (!scene) return;
+        clipboard = scene;
+        pasteOffset = 8;
+    }
+
+    function canPaste() { return !!clipboard; }
+
+    async function insertCopies(scene, offset) {
+        if (!scene) return false;
+        const objects = await task(() => restoreProject(scene));
+        if (!objects) return false;
+        for (const object of objects) {
+            object.set({left:object.left + offset, top:object.top + offset});
+            object.setCoords();
+        }
+        if (!add(objects, {selectCopies:true})) return false;
+        selectionAnchor = objects[0];
+        return true;
+    }
+
+    async function pasteLayers() {
+        if (await insertCopies(clipboard, pasteOffset)) pasteOffset = Math.min(pasteOffset + 8, 48);
     }
 
     function chooseLayer(layer, event) {
@@ -97,6 +141,8 @@ export function enableTools(canvas, {commit, selectMode, add, size, onTextAdded,
             showInspector('properties');
             openInspector();
         }}],
+        ['imageCopy', {icon:Copy, run:copyLayers}],
+        ['imagePaste', {icon:ClipboardPaste, run:pasteLayers, enabled:canPaste}],
         ['imageDuplicate', {button:byId('duplicate'), icon:Copy}],
         ['imageRaise', {button:byId('raise'), icon:ArrowUp}],
         ['imageLower', {button:byId('lower'), icon:ArrowDown}],
@@ -140,8 +186,8 @@ export function enableTools(canvas, {commit, selectMode, add, size, onTextAdded,
         restoreMenuFocus = () => (fromCanvas ? canvasElement : layerButtons.get(layer))?.focus({preventScroll:true});
         for (const option of menu.querySelectorAll('[data-layer-action]')) {
             const id = option.dataset.layerAction;
-            const {button} = menuActions.get(id);
-            option.hidden = !!(button?.hidden || button?.disabled);
+            const {button, enabled} = menuActions.get(id);
+            option.hidden = !!(button?.hidden || button?.disabled || (enabled && !enabled()));
             const keycap = option.querySelector('kbd');
             const key = binding(id);
             keycap.hidden = !key;
@@ -162,12 +208,22 @@ export function enableTools(canvas, {commit, selectMode, add, size, onTextAdded,
     });
     function pencil() {
         const brush = new PencilBrush(canvas);
-        const marker = value('brush') === 'Highlighter';
-        brush.color = color() + (marker ? '66' : '');
-        brush.width = stroke() * (marker ? 3 : 1);
-        if (value('brush') === 'Dashed') brush.strokeDashArray = [stroke()*2,stroke()*1.5];
+        const style = value('brush');
+        brush.color = color() + (style === 'Highlighter' ? '66' : '');
+        brush.width = drawWidth;
+        if (style === 'Flat') brush.strokeLineCap = 'butt';
+        if (style === 'Dashed') brush.strokeDashArray = [drawWidth*2,drawWidth*2];
+        if (style === 'Dotted') brush.strokeDashArray = [0,drawWidth*2.5];
+        if (style === 'Dash-dot') brush.strokeDashArray = [drawWidth*2.5,drawWidth*2,0,drawWidth*2];
         canvas.freeDrawingBrush = brush;
+        for (const preset of brushPresets) preset.setAttribute('aria-pressed',
+            String(preset.dataset.brushStyle === style && Number(preset.dataset.brushWidth) === drawWidth));
     }
+    for (const preset of brushPresets) preset.onclick = () => {
+        byId('brush').value = preset.dataset.brushStyle;
+        byId('brushSize').value = drawWidth = Number(preset.dataset.brushWidth);
+        pencil();
+    };
     // Apply paint to the actual objects, not Fabric's temporary selection wrapper.
     function paintTargets(objects = canvas.getActiveObjects()) {
         const targets = [];
@@ -203,34 +259,50 @@ export function enableTools(canvas, {commit, selectMode, add, size, onTextAdded,
             }
         }
     }
-    function commitPaint() {
-        const selected = canvas.getActiveObjects();
-        const multiple = active()?.isType('ActiveSelection');
-        commit();
-        // Project serialization clears an ActiveSelection to preserve coordinates.
-        if (multiple) setSelection(selected);
+    // Preview each input event. Commit once the picker or field finishes changing.
+    function bindPaint(id, apply) {
+        const field = byId(id);
+        let changed = false;
+        function preview() {
+            if (!apply()) return;
+            changed = true;
+            canvas.requestRenderAll();
+        }
+        function finish() {
+            preview();
+            if (!changed) return;
+            changed = false;
+            preserveSelection(commit);
+        }
+        field.oninput = preview;
+        field.onchange = finish;
     }
     byId('brush').onchange = pencil;
-    byId('brushSize').onchange = () => {
-        pencil();
-        const targets = canvas.isDrawingMode ? [] : paintTargets().filter(object => object.stroke);
-        if (targets.length) {
-            for (const object of targets) object.set('strokeWidth',stroke());
-            commitPaint();
+    bindPaint('brushSize', () => {
+        if (value('brushSize') === '') return false;
+        const width = stroke();
+        if (canvas.isDrawingMode || !active()) {
+            drawWidth = width;
+            pencil();
         }
-    };
+        const targets = canvas.isDrawingMode ? []
+            : paintTargets().filter(object => object.stroke && object.strokeWidth !== width);
+        for (const object of targets) {
+            object.set('strokeWidth', width);
+            object.setCoords();
+        }
+        return !!targets.length;
+    });
     function applyColor() {
         pencil();
         const {inkTargets,inkProperty} = paintChannels(paintTargets());
         const targets = inkTargets.filter(object => object.get(inkProperty) !== color());
-        if (targets.length) {
-            for (const object of targets) {
-                if (inkProperty === 'stroke' && !object.strokeWidth) object.set('strokeWidth',stroke());
-                object.set(inkProperty,color());
-                object.setCoords();
-            }
-            commitPaint();
+        for (const object of targets) {
+            if (inkProperty === 'stroke' && !object.strokeWidth) object.set('strokeWidth',stroke());
+            object.set(inkProperty,color());
+            object.setCoords();
         }
+        return !!targets.length;
     }
     function applyFill() {
         let changed = false;
@@ -241,10 +313,10 @@ export function enableTools(canvas, {commit, selectMode, add, size, onTextAdded,
             object.set('fill',fill);
             changed = true;
         }
-        if (changed) commitPaint();
+        return changed;
     }
-    byId('color').onchange = byId('applyColor').onclick = applyColor;
-    byId('fillColor').onchange = byId('applyFill').onclick = applyFill;
+    bindPaint('color', applyColor);
+    bindPaint('fillColor', applyFill);
     function typography(prefix = '') {
         const field = id => prefix ? prefix + id[0].toUpperCase() + id.slice(1) : id;
         return {fontSize:Math.min(1024,Math.max(1,Number(value(field('textSize'))) || 12)),
@@ -281,11 +353,14 @@ export function enableTools(canvas, {commit, selectMode, add, size, onTextAdded,
         event.preventDefault();
         caption(event.submitter?.id === 'watermark');
     };
-    function addShape(label, finish = 'outline') {
+    function addShape(label, finish = 'outline', lineStyle) {
         const {width,height} = size();
         if (!width || !height) return;
         const w = width*0.45, h = height*0.4;
         const opts = {label,left:width/2,top:height/2,...shapePaint(color(),stroke(),finish,!['Line','Arrow'].includes(label))};
+        if (lineStyle) Object.assign(opts, {
+            label:lineStyle.name, strokeWidth:lineStyle.width, strokeDashArray:lineStyle.dash ?? null, strokeLineCap:'round',
+        });
         const head = Math.min(w/3,h/2);
         const arrow = label === 'Arrow' ? ' M ' + (w-head) + ' ' + -head + ' L ' + w + ' 0 L ' + (w-head) + ' ' + head : '';
         const object = label === 'Rectangle' ? new Rect({...opts,width:w,height:h}) :
@@ -314,6 +389,13 @@ export function enableTools(canvas, {commit, selectMode, add, size, onTextAdded,
         const {width,height} = size();
         byId('canvasDimensions').textContent = width ? width + ' × ' + height + ' px' : '';
         byId('selectedLayerTools').hidden = !selected.length;
+        connectorSettings.hidden = !(object instanceof Connector);
+        if (!connectorSettings.hidden) {
+            connectorPath.value = object.curved ? 'curved' : 'straight';
+            connectorHeads.forEach((field,end) => { field.value = object.heads[end]; });
+            addBend.disabled = object.points.length >= connectorPointLimit;
+            removeBend.disabled = object.points.length <= 2;
+        }
         byId('noLayerSelected').hidden = !!selected.length;
         byId('layerPropertiesTitle').textContent = selected.length > 1 ? selected.length + ' layers selected' : object?.label || object?.type || 'Layer';
         byId('layerTransform').hidden = byId('opacityControl').hidden = selected.length !== 1;
@@ -338,16 +420,13 @@ export function enableTools(canvas, {commit, selectMode, add, size, onTextAdded,
         byId('fillStrengthControl').hidden = !fills.length || drawSettings;
         byId('fillStrength').value = typeof fills[0]?.fill === 'string' ? Math.round(new Color(fills[0].fill).getAlpha()*100) : 0;
         byId('fillStrengthValue').value = value('fillStrength') + '%';
-        byId('multiPaintActions').hidden = targets.length < 2 || drawSettings;
-        byId('applyColor').textContent = inkProperty === 'stroke' ? 'Apply stroke' : 'Apply color';
-        byId('applyFill').hidden = !fills.length;
         const mixed = values => new Set(values.map(value => typeof value === 'string' ? '#' + new Color(value).toHex() : '')).size > 1;
         const mixedColor = mixed(inkTargets.map(layer => layer.get(inkProperty)));
         const mixedFill = mixed(fills.map(layer => layer.fill));
         const hint = byId('multiPaintHint');
         hint.hidden = selected.length < 2 && targets.length < 2;
-        hint.textContent = (mixedColor || mixedFill ? 'Mixed colors: choose a color or use Apply to match the layers. ' : '')
-            + 'Colors apply to compatible selected layers. Images are unchanged.';
+        hint.textContent = (mixedColor || mixedFill ? 'Mixed colors. ' : '')
+            + 'Changing a color updates all compatible selected layers.';
         byId('textInspector').hidden = !isText;
         byId('saveTextPreset').hidden = !isText;
         byId('selectedTextControl').hidden = !isText;
@@ -383,11 +462,11 @@ export function enableTools(canvas, {commit, selectMode, add, size, onTextAdded,
             layers.append(row);
         }
         byId('layerCount').value = selected.length > 1 ? selected.length + ' selected' : layers.children.length;
-        for (const id of ['raise','lower','duplicate','opacity']) byId(id).disabled = selected.length !== 1;
-        byId('removeLayer').disabled = !selected.length;
+        for (const id of ['raise','lower','opacity']) byId(id).disabled = selected.length !== 1;
+        for (const id of ['duplicate','removeLayer']) byId(id).disabled = !selected.length;
         byId('opacity').value = Math.round((object?.opacity ?? 1)*100);
         byId('opacityValue').value = value('opacity') + '%';
-        if (strokes.length) byId('brushSize').value = strokes[0].strokeWidth;
+        byId('brushSize').value = !drawSettings && strokes.length ? strokes[0].strokeWidth : drawWidth;
         if (isText) {
             byId('layerText').value = object.text;
             byId('font').value = object.fontFamily;
@@ -405,6 +484,26 @@ export function enableTools(canvas, {commit, selectMode, add, size, onTextAdded,
         sync();
     });
     canvas.on('selection:cleared',sync);
+    connectorPath.onchange = () => {
+        const connector = active();
+        if (!(connector instanceof Connector)) return;
+        connector.setCurved(connectorPath.value === 'curved');
+        commit();
+    };
+    connectorHeads.forEach((field,end) => {
+        field.onchange = () => {
+            const connector = active();
+            if (!(connector instanceof Connector)) return;
+            connector.heads[end] = field.value;
+            connector.set('dirty', true);
+            commit();
+        };
+    });
+    for (const button of [addBend,removeBend]) button.onclick = () => {
+        const connector = active();
+        if (!(connector instanceof Connector)) return;
+        if (connector.changeBends(button === addBend)) commit();
+    };
     byId('opacity').oninput = () => {
         byId('opacityValue').value = value('opacity') + '%';
         active()?.set('opacity',Number(value('opacity'))/100);
@@ -425,16 +524,18 @@ export function enableTools(canvas, {commit, selectMode, add, size, onTextAdded,
             commit();
         };
     }
-    byId('fillStrength').oninput = () => {
+    bindPaint('fillStrength', () => {
         const strength = Number(value('fillStrength'));
         byId('fillStrengthValue').value = strength + '%';
+        let changed = false;
         for (const layer of paintChannels(paintTargets()).fills) {
             const fill = new Color(typeof layer.fill === 'string' ? layer.fill : value('fillColor'));
-            layer.set('fill',fill.setAlpha(strength/100).toRgba());
+            if (typeof layer.fill === 'string' && fill.getAlpha() === strength/100) continue;
+            layer.set('fill', fill.setAlpha(strength/100).toRgba());
+            changed = true;
         }
-        canvas.requestRenderAll();
-    };
-    byId('fillStrength').onchange = commitPaint;
+        return changed;
+    });
     for (const [id,axis] of [['layerX','x'],['layerY','y'],['layerAngle','angle']]) {
         byId(id).onchange = () => {
             const object = active();
@@ -457,11 +558,7 @@ export function enableTools(canvas, {commit, selectMode, add, size, onTextAdded,
     };
     byId('raise').onclick = () => { if (canvas.bringObjectForward(active())) commit(); };
     byId('lower').onclick = () => { if (canvas.sendObjectBackwards(active())) commit(); };
-    byId('duplicate').onclick = async () => {
-        const copy = await active().clone(['label','effects','grade','colorReplacement','locked']);
-        copy.set({left:copy.left+5,top:copy.top+5});
-        add([copy]);
-    };
+    byId('duplicate').onclick = () => insertCopies(selectedScene(), 8);
     byId('removeLayer').onclick = () => {
         const selection = canvas.getActiveObjects();
         canvas.discardActiveObject();
@@ -511,5 +608,5 @@ export function enableTools(canvas, {commit, selectMode, add, size, onTextAdded,
         setSelection(selectable);
         if (moveFocus) (groupButton.disabled ? layerButtons.get(selectionAnchor) : groupButton)?.focus({preventScroll:true});
     };
-    return {sync,pencil,showInspector,preserveSelection,addShape};
+    return {sync,pencil,showInspector,preserveSelection,addShape,copyLayers,pasteLayers,canPaste,setSelection};
 }

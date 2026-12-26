@@ -19,17 +19,17 @@ function svgElement(tag, attributes) {
 }
 
 export function startSchemaDiagram(byId, requestSchema, openTable, changeConnection, inspectEntity) {
-    const find = byId('databaseDiagramSearch');
-    const connection = byId('databaseDiagramConnection');
-    const summary = byId('databaseDiagramStatus');
-    const viewport = byId('databaseDiagramViewport');
-    const extent = byId('databaseDiagramExtent');
-    const canvas = byId('databaseDiagramCanvas');
-    const relationships = byId('databaseDiagramRelationships');
-    const keyList = byId('databaseDiagramKeyList');
-    const zoomOut = byId('databaseDiagramZoomOut');
-    const zoomIn = byId('databaseDiagramZoomIn');
-    const fit = byId('databaseDiagramFit');
+    const find = byId('dbDiagramSearch');
+    const connection = byId('dbDiagramConnection');
+    const summary = byId('dbDiagramStatus');
+    const viewport = byId('dbDiagramViewport');
+    const extent = byId('dbDiagramExtent');
+    const canvas = byId('dbDiagramCanvas');
+    const relationships = byId('dbDiagramRelationships');
+    const keyList = byId('dbDiagramKeyList');
+    const zoomOut = byId('dbDiagramZoomOut');
+    const zoomIn = byId('dbDiagramZoomIn');
+    const fit = byId('dbDiagramFit');
     let active;
     let options = [];
     let width = 0;
@@ -42,7 +42,7 @@ export function startSchemaDiagram(byId, requestSchema, openTable, changeConnect
         canvas.style.transform = `scale(${zoom})`;
         extent.style.width = `${Math.ceil(width * zoom)}px`;
         extent.style.height = `${Math.ceil(height * zoom)}px`;
-        byId('databaseDiagramScale').textContent = Math.round(zoom * 100) + '%';
+        byId('dbDiagramScale').textContent = Math.round(zoom * 100) + '%';
         zoomOut.disabled = !width || zoom <= .25;
         zoomIn.disabled = !width || zoom >= 1.6;
         fit.disabled = !width;
@@ -63,7 +63,7 @@ export function startSchemaDiagram(byId, requestSchema, openTable, changeConnect
         summary.classList.toggle('databaseError', !!active.error);
         summary.textContent = active.pending ? 'Loading schema…' : active.error || (tables.length ? '' :
             data?.tables.length ? 'No matching tables.' : 'No accessible base tables.');
-        if (tables.length && !active.pending && !active.error) {
+        if (tables.length) {
             const across = Math.min(3, tables.length, Math.max(1, Math.floor((viewport.clientWidth - margin + columnGap) / (nodeWidth + columnGap))));
             let top = margin;
             for (let start = 0; start < tables.length; start += across) {
@@ -130,7 +130,7 @@ export function startSchemaDiagram(byId, requestSchema, openTable, changeConnect
                 const inspect = element('button', 'Details', 'databaseDiagramInspect');
                 inspect.type = 'button';
                 inspect.setAttribute('aria-label', 'Inspect ' + table.name);
-                inspect.setAttribute('aria-controls', 'databaseInspector');
+                inspect.setAttribute('aria-controls', 'dbInspector');
                 inspect.setAttribute('aria-pressed', String(active.entity === table.name));
                 inspect.onclick = () => inspectEntity(table.name);
                 header.append(name, inspect);
@@ -151,11 +151,13 @@ export function startSchemaDiagram(byId, requestSchema, openTable, changeConnect
                 card.append(header, columns);
                 canvas.append(card);
             }
-            summary.textContent = `${tables.length} of ${data.tables.length} tables · ${keys.length} ${keys.length === 1 ? 'foreign key' : 'foreign keys'}`
-                + (data.truncated ? ' · Metadata limit reached' : '');
+            if (!active.error && !active.pending) {
+                summary.textContent = `${tables.length} of ${data.tables.length} tables · ${keys.length} ${keys.length === 1 ? 'foreign key' : 'foreign keys'}`
+                    + (data.truncated ? ' · Metadata limit reached' : '');
+            }
         }
         relationships.hidden = !keys.length;
-        byId('databaseDiagramKeyCount').textContent = String(keys.length);
+        byId('dbDiagramKeyCount').textContent = String(keys.length);
         for (const key of keys) {
             const from = key.columns.map(pair => pair[0]).join(', ');
             const to = key.columns.map(pair => pair[1]).join(', ');
@@ -174,7 +176,7 @@ export function startSchemaDiagram(byId, requestSchema, openTable, changeConnect
         tab.pending?.abort();
         const {signal} = tab.pending = new AbortController();
         tab.error = '';
-        if (active === tab) draw();
+        if (active === tab && !tab.data) draw();
         try {
             const result = await requestSchema(tab.connection, signal);
             if (!signal.aborted) tab.data = result;
@@ -196,7 +198,7 @@ export function startSchemaDiagram(byId, requestSchema, openTable, changeConnect
     zoomOut.onclick = () => updateZoom(active.zoom / 1.2);
     zoomIn.onclick = () => updateZoom(active.zoom * 1.2);
     fit.onclick = () => updateZoom(Math.min(1, viewport.clientWidth / width, viewport.clientHeight / height));
-    byId('databaseDiagramRefresh').onclick = () => refresh(active);
+    byId('dbDiagramRefresh').onclick = () => refresh(active);
     return {
         syncConnections,
         highlight(table) {
@@ -214,10 +216,10 @@ export function startSchemaDiagram(byId, requestSchema, openTable, changeConnect
             active = tab;
             connection.value = tab.connection;
             find.value = tab.search;
-            draw();
+            if (!tab.data && !tab.pending && !tab.error) refresh(tab);
+            else draw();
             viewport.scrollLeft = tab.left ?? 0;
             viewport.scrollTop = tab.top ?? 0;
-            if (!tab.data && !tab.pending && !tab.error) refresh(tab);
         },
         leave(tab) {
             tab.left = viewport.scrollLeft;

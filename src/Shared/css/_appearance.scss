@@ -57,7 +57,6 @@ $skins: (
 }
 :is(#swatches, #appearanceSwatches) button:hover { box-shadow: 0 0 0 2px var(--surface),0 0 0 4px var(--solid); }
 :is(#swatches, #appearanceSwatches) button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-#consoleButton[aria-expanded=true] { background: var(--wash); color: var(--accent); }
 @media (max-width: 520px) {
     .topbar .brand { font-size: 0; gap: 0; }
     .topbar .brand svg { width: 18px; height: 18px; }

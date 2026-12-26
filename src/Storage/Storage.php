@@ -36,7 +36,7 @@ final class Storage
         $this->lock = State::lock('workspace.lock', $write);
         $this->history = $state . '/history-' . hash('sha256', $root);
         if (is_link($this->history)) throw new RuntimeException('Invalid history directory.');
-        if (!$write && is_file($this->journal())) {
+        if (!$write && (is_file($this->journal()) || $this->batchPending())) {
             // An interrupted extraction must be recovered before another request sees it.
             if (!flock($this->lock, LOCK_EX)) throw new RuntimeException('Recovery lock failed.');
             clearstatcache();
@@ -50,6 +50,22 @@ final class Storage
     public function journal(): string
     {
         return $this->history . '/archive.jsonl';
+    }
+
+    public function publishing(): string
+    {
+        return $this->history . '/publishing';
+    }
+
+    public function imageEdits(): string
+    {
+        return $this->history . '/image-edits';
+    }
+
+    public function batchPending(): bool
+    {
+        $file = $this->publishing() . '/state.json';
+        return is_file($file) && isset(json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR)['transaction']);
     }
 
     public function cleanup(): void
@@ -67,7 +83,7 @@ final class Storage
         }
         $this->bytes += $bytes;
         $this->entries += $entries;
-        $limit = (int) (getenv('FILEMAGICIAN_QUOTA_BYTES') ?: 1073741824);
+        $limit = (int) (Config::get('FILEMAGICIAN_QUOTA_BYTES') ?: 1073741824);
         if ($this->entries > 10000 || $this->bytes > $limit) {
             throw new RuntimeException('Storage limit reached. Review workspace and private history.', 507);
         }
@@ -90,6 +106,17 @@ final class Storage
         return $this->history . '/pending-' . bin2hex(random_bytes(12));
     }
 
+    /** Replace a file using the caller's staging path, permissions and lock. */
+    public static function replaceStagedFile(string $stage, string $path, #[\SensitiveParameter] string $data, ?int $mode = null): bool
+    {
+        try {
+            return file_put_contents($stage, $data) === strlen($data)
+                && ($mode === null || chmod($stage, $mode)) && rename($stage, $path);
+        } finally {
+            if (is_file($stage)) unlink($stage);
+        }
+    }
+
     public static function discard(string $path): void
     {
         if (is_link($path) || is_file($path)) {
@@ -108,7 +135,7 @@ final class Storage
         $live = $this->bytes;
         if (is_dir($this->history)) $this->measure($this->history, 0, false);
         return ['files'=>$live, 'history'=>$this->bytes - $live, 'entries'=>$this->entries,
-            'quota'=>(int)(getenv('FILEMAGICIAN_QUOTA_BYTES') ?: 1073741824)];
+            'quota'=>(int)(Config::get('FILEMAGICIAN_QUOTA_BYTES') ?: 1073741824)];
     }
 
     private function folder(string $id): string

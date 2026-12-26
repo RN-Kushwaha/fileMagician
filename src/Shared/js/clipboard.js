@@ -22,6 +22,6 @@ export async function copyText(text, message) {
             if (focused instanceof HTMLElement) focused.focus({preventScroll:true});
         }
     }
-    notify(message);
+    if (message) notify(message);
     return true;
 }

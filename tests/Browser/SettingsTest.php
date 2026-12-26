@@ -194,7 +194,7 @@ final class SettingsTest extends SiteTest
             $tools->locator('[aria-label="Close settings"]')->click();
             $tools->waitFor(['state'=>'hidden']);
             $page->setViewportSize(390, 844);
-            $page->click('#sidebarMore')->click('#settingsHandler');
+            $page->click('#settingsHandler');
             $tools->locator('#settings[data-ready=true]')->waitFor();
             $tools->locator('[data-settings=appearance]')->click();
             $tools->locator('#appearanceMode')->waitFor();
@@ -207,7 +207,7 @@ drawer => {
 JS));
             $page->keyboard()->press('Escape');
             $tools->waitFor(['state'=>'hidden']);
-            self::assertSame('sidebarMore', $page->evaluate('document.activeElement.id'));
+            self::assertSame('settingsHandler', $page->evaluate('document.activeElement.id'));
             self::assertSame([], $page->pageErrors());
             $browser->close();
         } finally {

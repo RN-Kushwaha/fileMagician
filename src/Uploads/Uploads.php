@@ -8,8 +8,10 @@ declare(strict_types=1);
 namespace FileMagician\Uploads;
 
 use FileMagician\Files\Workspace;
+use FileMagician\Files\PublishBatch;
 use FileMagician\Storage\Storage;
 use FileMagician\Images\Images;
+use FileMagician\Images\ImageEdits;
 use RuntimeException;
 
 if (PHP_SAPI !== 'cli' && !defined('FM_PUBLIC')) {
@@ -54,22 +56,52 @@ final class Uploads
         return compact('files', 'folders', 'info');
     }
 
-    public function receive(string $directory, array $upload): array
+    public function receive(string $directory, array $upload, bool $stageUpload = false, ?array $scene = null): array
     {
-        $files = [];
-        if (empty($upload['name'])) {
+        $names = (array) ($upload['name'] ?? []);
+        $temporary = (array) ($upload['tmp_name'] ?? []);
+        $errors = (array) ($upload['error'] ?? []);
+        if (!$names) {
             throw new RuntimeException('No files received. Check the server upload limits.', 400);
         }
-        if (count((array) $upload['name']) > 20) throw new RuntimeException('Too many files.', 413);
-        foreach ((array) $upload['name'] as $index => $name) {
-            $tmp = ((array) $upload['tmp_name'])[$index];
-            if (((array) $upload['error'])[$index] !== UPLOAD_ERR_OK || !is_uploaded_file($tmp)) {
+        $imageEdits = $scene ? new ImageEdits($this->workspace) : null;
+        if (count($names) > 20) throw new RuntimeException('Too many files.', 413);
+        if ($scene && count($names) !== 1) throw new RuntimeException('Save one editable image at a time.', 400);
+        $validated = [];
+        $bytes = 0;
+        foreach ($names as $index => $name) {
+            $tmp = $temporary[$index] ?? null;
+            if (!is_string($name) || !is_string($tmp)
+                || ($errors[$index] ?? null) !== UPLOAD_ERR_OK || !is_uploaded_file($tmp)) {
                 throw new RuntimeException('Upload failed. Check the server upload limits.', 400);
             }
-            if (filesize($tmp) > 50_000_000) {
+            $size = filesize($tmp);
+            if ($size === false) throw new RuntimeException('Could not read uploaded file.', 400);
+            if ($size > 50_000_000) {
                 throw new RuntimeException('Maximum upload size is 50 MB.', 413);
             }
             Workspace::checkImport($name);
+            $revision = null;
+            if ($scene) {
+                // PHP's upload temp name does not have the original extension.
+                $image = @getimagesize($tmp);
+                if (!$image || strtolower(pathinfo($name, PATHINFO_EXTENSION)) !== 'png' || $image['mime'] !== 'image/png'
+                    || Images::exceedsLimits($image, $size)) {
+                    throw new RuntimeException('Choose a PNG within the image editor limits.', 415);
+                }
+                ImageEdits::checkDimensions($scene, $image);
+                $revision = hash_file('sha256', $tmp);
+                if ($revision === false) throw new RuntimeException('Could not read uploaded image.', 400);
+            }
+            $bytes += $size;
+            $validated[] = [$name, $tmp, $size, $revision];
+        }
+        if (!$stageUpload) $this->workspace->storage->reserve($bytes, count($validated));
+
+        $files = [];
+        $batch = $stageUpload ? new PublishBatch($this->workspace) : null;
+        $entries = [];
+        foreach ($validated as [$name, $tmp, $size, $revision]) {
             $candidate = $name;
             $ext = pathinfo($name, PATHINFO_EXTENSION);
             $stem = pathinfo($name, PATHINFO_FILENAME);
@@ -80,7 +112,11 @@ final class Uploads
             }
             for ($count = 1; ; $count++) {
                 try {
-                    $target = $this->workspace->destination($directory, $candidate);
+                    $id = $this->workspace->child($directory, $candidate);
+                    if ($batch && ($batch->queued($id) || isset($entries[strtolower($id)]))) {
+                        throw new RuntimeException('That name is staged.', 409);
+                    }
+                    $target = $this->workspace->destination($directory, $candidate, !$batch);
                     break;
                 } catch (RuntimeException $error) {
                     if ($error->getCode() !== 409 || $count > 1000) {
@@ -89,7 +125,11 @@ final class Uploads
                     $candidate = $stem . " ($count)" . ($ext === '' ? '' : '.' . $ext);
                 }
             }
-            $this->workspace->storage->reserve(filesize($tmp));
+            if ($batch) {
+                $entries[strtolower($id)] = ['id'=>$id,'kind'=>'upload','before'=>null,'bytes'=>$size,'temporary'=>$tmp]
+                    + ($scene ? ['imageEdit'=>true] : []);
+                continue;
+            }
             $stage = $this->workspace->storage->stage();
             try {
                 if (!move_uploaded_file($tmp, $stage) || !@link($stage, $target)) {
@@ -100,7 +140,21 @@ final class Uploads
             }
             $id = $this->workspace->child($directory, $candidate);
             \FileMagician\Storage\Database::log('upload', $id);
-            $files[] = $this->describe($id);
+            $file = $this->describe($id);
+            if ($scene) {
+                $file['revision'] = $revision;
+                $file['sceneSaved'] = $imageEdits->record($id, $file['revision'], $scene);
+            }
+            $files[] = $file;
+        }
+        if ($batch) {
+            $result = $batch->stageUploads(array_values($entries)) + ['staged'=>count($entries), 'uploaded'=>array_column($entries,'id')];
+            if ($scene) {
+                $id = $result['uploaded'][0];
+                $result['revision'] = $batch->imageRevision($id);
+                $result['sceneSaved'] = $imageEdits->record($id, $result['revision'], $scene);
+            }
+            return $result;
         }
         return compact('files');
     }

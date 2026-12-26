@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace FileMagician\Images;
 
 use FileMagician\Files\Workspace;
+use FileMagician\Files\PublishBatch;
 use RuntimeException;
 
 if (PHP_SAPI !== 'cli' && !defined('FM_PUBLIC')) {
@@ -19,15 +20,22 @@ if (PHP_SAPI !== 'cli' && !defined('FM_PUBLIC')) {
 final class Images
 {
     private const TYPES = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'ico', 'bmp'];
+    private const MAX_BYTES = 16_777_216;
+
+    public static function exceedsLimits(array $dimensions, int $bytes = 0): bool
+    {
+        [$width, $height] = $dimensions;
+        return $bytes > self::MAX_BYTES || $width * $height > 12_000_000 || max($width, $height) > 8192;
+    }
 
     public static function inspect(string $path): ?array
     {
         if (!in_array(strtolower(pathinfo($path, PATHINFO_EXTENSION)), self::TYPES, true)) {
             return null;
         }
-        if (filesize($path) > 16777216) return null;
+        if (filesize($path) > self::MAX_BYTES) return null;
         $size = @getimagesize($path);
-        if (!$size || $size[0] * $size[1] > 12000000 || max($size[0], $size[1]) > 8192
+        if (!$size || self::exceedsLimits($size)
             || !in_array($size['mime'], ['image/png','image/jpeg','image/webp','image/gif','image/bmp','image/vnd.microsoft.icon'], true)) {
             return null;
         }
@@ -49,20 +57,27 @@ final class Images
         }
     }
 
-    public static function save(Workspace $workspace, string $id, string $url, ?string $revision): array
+    public static function save(Workspace $workspace, string $id, string $url, ?string $revision, ?array $scene = null): array
     {
         if (strlen($url) > 22369700) throw new RuntimeException('Image exceeds 16 MiB.', 413);
-        $original = self::inspect($workspace->file($id));
+        $edits = new ImageEdits($workspace);
+        $batch = new PublishBatch($workspace);
+        $staged = $batch->imageRevision($id) !== null;
+        $original = $staged ? ['mime'=>'image/png'] : self::inspect($workspace->file($id));
         $data = base64_decode(explode(',', $url, 2)[1] ?? '', true);
         $size = $data ? @getimagesizefromstring($data) : false;
         if (!$original || !$size || $size['mime'] !== $original['mime']
             || !in_array($original['mime'], ['image/png','image/jpeg','image/webp'], true)) {
             throw new RuntimeException('The image format does not match the original.', 415);
         }
-        if (strlen($data) > 16777216 || $size[0] * $size[1] > 12000000 || max($size[0], $size[1]) > 8192) {
+        if (self::exceedsLimits($size, strlen($data))) {
             throw new RuntimeException('Image exceeds editing limits.', 413);
         }
-        $workspace->replace($id, $data, $revision);
-        return ['success' => 'Image saved.', 'revision' => hash('sha256', $data)];
+        ImageEdits::checkDimensions($scene, $size);
+        if ($staged) $batch->updateStagedImage($id, $data, $revision);
+        else $workspace->replace($id, $data, $revision);
+        $revision = hash('sha256', $data);
+        return ['success'=>'Image saved.', 'revision'=>$revision, 'staged'=>$staged,
+            'sceneSaved'=>$edits->record($id, $revision, $scene)];
     }
 }

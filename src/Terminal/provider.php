@@ -5,11 +5,12 @@ declare(strict_types=1);
  * Opt in to one independently authenticated browser terminal. Only the operator
  * can configure this URL. Never put user input or saved browser links in CSP.
  */
+use FileMagician\Storage\Config;
 if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
 
 function terminalProvider(): ?array
 {
-    $url = getenv('FILEMAGICIAN_TERMINAL_URL');
+    $url = Config::get('FILEMAGICIAN_TERMINAL_URL');
     if (!$url || strlen($url) > 2048 || !filter_var($url, FILTER_VALIDATE_URL)) return null;
     // Accept a literal host, optional port and simple path. Exclude userinfo,
     // query strings, fragments, wildcards and CSP/URL delimiter ambiguities.
@@ -31,6 +32,7 @@ function terminalProvider(): ?array
     return ['url' => $url, 'origin' => $scheme . '://' . $host . $port];
 }
 
-$localTerminalPort = defined('FM_LOCAL_TERMINAL_PORT') && !defined('FM_PACKAGED') ? FM_LOCAL_TERMINAL_PORT : null;
-$provider = $localTerminalPort ? null : terminalProvider();
-if ($provider || $localTerminalPort) fileMagicianPolicy($provider['origin'] ?? '', $localTerminalPort);
+$projectTerminal = FileMagician\Storage\Projects::id() !== null;
+$localTerminalPort = !$projectTerminal && defined('FM_LOCAL_TERMINAL_PORT') && !defined('FM_PACKAGED') ? FM_LOCAL_TERMINAL_PORT : null;
+$provider = $projectTerminal || $localTerminalPort ? null : terminalProvider();
+fileMagicianPolicy($provider['origin'] ?? '', $localTerminalPort, httpsMedia:true);

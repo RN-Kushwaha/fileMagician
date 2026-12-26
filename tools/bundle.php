@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/template-markup.php';
+
 /**
  * Link the PHP entry point and its static includes without a runtime loader.
  * Class files keep their namespace and imports. Request scripts share the
@@ -10,6 +12,8 @@ final class Bundle
 {
     private array $constants = [];
     private array $imports = [];
+
+    public function __construct(private readonly bool $compactMarkup = true) {}
 
     /** Remove comments and reduce PHP whitespace without editing string contents or inline HTML. */
     private function source(string $file): string
@@ -30,6 +34,7 @@ final class Bundle
     {
         $source = $this->source($file);
         $tokens = PhpToken::tokenize('<?php ' . $source);
+        if ($this->compactMarkup) compactTemplateMarkup($tokens);
         $output = '';
         $inPhp = true;
         for ($i = 1; $i < count($tokens); ++$i) {
@@ -69,9 +74,9 @@ final class Bundle
         $entry = $this->inline('public/index.php');
         $program = '<?php declare(strict_types=1);namespace {const FM_PACKAGED=true;'
             . implode('', $this->constants) . '}';
-        foreach (['Archives/ArchiveExtractor', 'Archives/ZipCreator', 'Auth/Setup', 'Database/MySqlBrowser', 'Database/ConnectionStore', 'Database/SelectQuery', 'Database/TableRows', 'Database/SchemaChanges', 'Files/Workspace', 'Images/Images',
-                  'SourceControl/Git', 'SourceControl/Snapshots', 'SourceControl/Checkpoints',
-                  'Server/IniSettings', 'Server/BuildInfo', 'Storage/Database', 'Storage/Activity', 'Storage/State', 'Storage/Storage', 'Uploads/Uploads'] as $module) {
+        foreach (['Archives/ArchiveExtractor', 'Archives/BackupVerification', 'Archives/ZipCreator', 'Auth/Setup', 'Database/MySqlBrowser', 'Database/ConnectionStore', 'Database/DatabaseObjects', 'Database/ObjectDefinition', 'Database/SelectQuery', 'Database/TableRows', 'Database/SchemaChanges', 'Database/SqlMutation', 'Files/Workspace', 'Images/Images', 'Images/ImageEdits',
+                  'Files/PublishBatch', 'Files/WorkspaceSearch', 'SourceControl/Git', 'SourceControl/Snapshots', 'SourceControl/Checkpoints',
+                  'Pages/FormStorage', 'Server/IniSettings', 'Server/BuildInfo', 'Storage/Database', 'Storage/Activity', 'Storage/Projects', 'Storage/ProjectNotes', 'Storage/State', 'Storage/Config', 'Storage/Storage', 'Uploads/Uploads'] as $module) {
             $body = $this->source("src/$module.php");
             if (!str_starts_with($body, 'namespace ')) throw new RuntimeException("Missing namespace in $module");
             $program .= preg_replace('/^namespace ([^;]+);/', 'namespace $1{', $body) . '}';

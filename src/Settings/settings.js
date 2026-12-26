@@ -1,6 +1,6 @@
 /** Bind browser preferences and keep code editor settings synchronized through SQLite. */
 import { preference, setPreference, writeLocalPreference } from '../Shared/js/preferences.js';
-import { csrf, fail, notify, request } from '../Shared/js/api.js';
+import { fail, notify, request } from '../Shared/js/api.js';
 import { routeUrl } from '../Shared/js/routes.js';
 import { startWorkspacePicker } from './workspace-picker.js';
 import { editorPreferences } from '../Editor/editor-preferences.js';
@@ -12,7 +12,7 @@ export function startSettings(signal) {
     const server = JSON.parse(panel.dataset.editorPreferences);
     const workspaceForm = panel.querySelector('#workspaceSettings');
     if (workspaceForm) {
-        startWorkspacePicker(workspaceForm.querySelector('[data-workspace-picker]'), csrf);
+        startWorkspacePicker(workspaceForm.querySelector('[data-workspace-picker]'));
         const status = workspaceForm.querySelector('#workspaceSettingsStatus');
         workspaceForm.onsubmit = async event => {
             if (event.defaultPrevented) return;

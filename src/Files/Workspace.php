@@ -53,7 +53,11 @@ final class Workspace
         if (is_file($this->storage->journal())) {
             (new ArchiveExtractor($this))->rollback();
         }
-        if ($write) $this->storage->cleanup();
+        if ($this->storage->batchPending()) (new PublishBatch($this))->recover();
+        if ($write) {
+            $this->storage->cleanup();
+            (new PublishBatch($this))->cleanup();
+        }
     }
 
     private static function inside(string $path, string $dir): bool
@@ -64,14 +68,16 @@ final class Workspace
     /** Exclude the installed app while leaving its neighboring website files editable. */
     private static function applicationPaths(string $root): array
     {
-        if (!defined('FM_PACKAGED')) return [];
+        $config = State::configPath();
+        $paths = $config !== null && self::inside($config, $root) ? [$config] : [];
+        if (!defined('FM_PACKAGED')) return $paths;
         $app = State::project();
-        if ($app !== $root) return self::inside($app, $root) ? [$app] : [];
-        return array_map(static fn(string $item): string => $app . '/' . $item, [
+        if ($app !== $root) return self::inside($app, $root) ? [...$paths, $app] : $paths;
+        return [...$paths, ...array_map(static fn(string $item): string => $app . '/' . $item, [
             'index.php', '.htaccess', 'LICENSE.txt', 'THIRD-PARTY-LICENSES.txt',
             'favicon.ico', 'favicon-32x32.png', 'favicon-512x512.png', 'apple-touch-icon.png',
             'images/logo.png', 'assets/' . FM_BUILD_ID,
-        ]);
+        ])];
     }
 
     public static function isSiteWorkspace(string $path, string $site): bool
@@ -293,6 +299,17 @@ final class Workspace
     /** A missing payload is invalid. An empty base64 string is a valid zero-byte save. */
     public function save(string $id, ?string $content, bool $new, ?string $revision): array
     {
+        $data = self::textData($id, $content);
+        if ($new) {
+            $this->create(self::parent($id), basename($id), false, $data);
+        } else {
+            $this->replace($id, $data, $revision);
+        }
+        return ['success' => 'File saved.', 'revision' => hash('sha256', $data)];
+    }
+
+    public static function textData(string $id, ?string $content): string
+    {
         if (strlen($content ?? '') > 22369624) throw new RuntimeException('Text exceeds 16 MiB.', 413);
         if ($content === null || ($data = base64_decode($content, true)) === false) {
             throw new RuntimeException('Invalid file contents.', 400);
@@ -301,12 +318,7 @@ final class Workspace
         if (!in_array(strtolower(pathinfo($id, PATHINFO_EXTENSION)), self::TEXT, true)) {
             throw new RuntimeException('Unsupported file type.', 415);
         }
-        if ($new) {
-            $this->create(self::parent($id), basename($id), false, $data);
-        } else {
-            $this->replace($id, $data, $revision);
-        }
-        return ['success' => 'File saved.', 'revision' => hash('sha256', $data)];
+        return $data;
     }
 
     public function replace(string $id, string $data, ?string $revision): void

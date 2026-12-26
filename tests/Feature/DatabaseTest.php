@@ -25,7 +25,7 @@ final class DatabaseTest extends SiteTest
         self::assertStringContainsString('database', $site->headers['location']);
         $site->request($endpoint, $catalog, 302);
         $site->login($this->password);
-        self::assertStringContainsString('id="databaseConnectionForm"', $site->request('?route=database'));
+        self::assertStringContainsString('id="dbConnectionForm"', $site->request('?route=database'));
         self::assertSame('no-store', $site->headers['cache-control']);
         $site->request($endpoint, status:405);
         $token = $site->csrf;
@@ -192,11 +192,85 @@ final class DatabaseTest extends SiteTest
             $rows = json_decode($site->request($api, $query), true);
             self::assertCount(2, $rows['rows']);
             self::assertSame(['Copy', null, '4'], array_slice($rows['rows'][1], 1));
-            $site->request($api, $write + $identity + $revision + ['action'=>'delete']);
-            self::assertSame([$rows['rowIds'][1]], json_decode($site->request($api, $query), true)['rowIds']);
-            $copy = ['id'=>$rows['rowIds'][1], 'action'=>'delete'];
-            $copyVersion = json_decode($site->request($api, $form + $copy), true)['revision'];
-            $site->request($api, $write + $copy + ['revision'=>$copyVersion]);
+            $batchForm = ['action'=>'edit', 'batch'=>json_encode(array_map(static fn($id) => ['id'=>$id], $rows['rowIds']))];
+            $batch = json_decode($site->request($api, $form + $batchForm), true)['rows'];
+            $stale = $batch;
+            $stale[1]['revision'] = str_repeat('0', 64);
+            $bulk = ['action'=>'edit', 'changes'=>$changes('note', 'Applied together')];
+            $site->request($api, $write + $bulk + ['batch'=>json_encode($stale)], 409);
+            self::assertSame($rows['rows'], json_decode($site->request($api, $query), true)['rows']);
+            $site->request($api, $write + $bulk + ['batch'=>json_encode($batch)]);
+            self::assertSame(['Applied together', 'Applied together'], array_column(json_decode($site->request($api, $query), true)['rows'], 2));
+            $batch = json_decode($site->request($api, $form + $batchForm), true)['rows'];
+            $batch[0]['changes'] = json_decode($changes('note', 'First edit'), true);
+            $batch[1]['changes'] = json_decode($changes('note', 'Second edit'), true);
+            $stale = $batch;
+            $stale[1]['revision'] = str_repeat('0', 64);
+            $staged = ['action'=>'edit', 'staged'=>'1'];
+            $site->request($api, $write + $staged + ['batch'=>json_encode($stale)], 409);
+            self::assertSame(['Applied together', 'Applied together'], array_column(json_decode($site->request($api, $query), true)['rows'], 2));
+            $site->request($api, $write + $staged + ['batch'=>json_encode($batch)]);
+            self::assertSame(['First edit', 'Second edit'], array_column(json_decode($site->request($api, $query), true)['rows'], 2));
+            $deleteForm = ['action'=>'delete'] + $batchForm;
+            $batch = json_decode($site->request($api, $form + $deleteForm), true)['rows'];
+            $site->request($api, $write + ['action'=>'delete', 'batch'=>json_encode($batch)]);
+            self::assertSame([], json_decode($site->request($api, $query), true)['rows']);
+
+            $preview = ['operation'=>'queryPreview', 'connection'=>'env-0'];
+            $apply = ['operation'=>'queryApply', 'connection'=>'env-0'];
+            $insertSql = "INSERT INTO users (name, note) VALUES ('SQL; one', DEFAULT), ('SQL two', NULL);";
+            $site->request($api, $apply + ['sql'=>$insertSql], 409);
+            $plan = json_decode($site->request($api, $preview + ['sql'=>$insertSql]), true);
+            self::assertSame(2, $plan['count']);
+            self::assertSame(['DEFAULT', null], array_column($plan['rows'], 2));
+            self::assertSame([], json_decode($site->request($api, $query), true)['rows']);
+            $insertTicket = ['sql'=>$insertSql, 'preview'=>$plan['preview']];
+            $site->request($api, array_replace($apply + $insertTicket, ['sql'=>"INSERT INTO users (name) VALUES ('Other');"]), 409);
+            $site->request($api, $apply + $insertTicket);
+            $site->request($api, $apply + $insertTicket, 409);
+
+            $updateSql = "UPDATE users SET note = 'Reviewed' WHERE name LIKE 'SQL%';";
+            $plan = json_decode($site->request($api, $preview + ['sql'=>$updateSql]), true);
+            self::assertSame(['default note', null], array_column($plan['rows'], 2));
+            self::assertSame(['Reviewed', 'Reviewed'], array_column($plan['proposedRows'], 2));
+            $site->request($api, $write + ['action'=>'insert', 'changes'=>$changes('name', 'SQL new')]);
+            $site->request($api, $apply + ['sql'=>$updateSql, 'preview'=>$plan['preview']]);
+            self::assertSame(['Reviewed', 'Reviewed', 'default note'], array_column(json_decode($site->request($api, $query), true)['rows'], 2));
+
+            $deleteSql = "DELETE FROM users WHERE note = 'Reviewed';";
+            $plan = json_decode($site->request($api, $preview + ['sql'=>$deleteSql]), true);
+            self::assertSame(2, $plan['count']);
+            $otherUpdate = "UPDATE users SET note = NULL WHERE name = 'SQL two';";
+            $otherPlan = json_decode($site->request($api, $preview + ['sql'=>$otherUpdate]), true);
+            $site->request($api, $apply + ['sql'=>$otherUpdate, 'preview'=>$otherPlan['preview']]);
+            $site->request($api, $apply + ['sql'=>$deleteSql, 'preview'=>$plan['preview']], 409);
+            self::assertSame(3, count(json_decode($site->request($api, $query), true)['rows']));
+            $plan = json_decode($site->request($api, $preview + ['sql'=>$deleteSql]), true);
+            $site->request($api, $apply + ['sql'=>$deleteSql, 'preview'=>$plan['preview']]);
+            self::assertSame(['SQL two', 'SQL new'], array_column(json_decode($site->request($api, $query), true)['rows'], 1));
+            $site->request($api, $preview + ['sql'=>'DELETE FROM users'], 400);
+            $site->request($api, $preview + ['sql'=>"UPDATE users SET note = 'x' WHERE id = 1; DELETE FROM users;"], 400);
+            $readonly = array_replace($preview, ['connection'=>'env-1']);
+            $plan = json_decode($site->request($api, $readonly + ['sql'=>$insertSql]), true);
+            $site->request($api, array_replace($apply, ['connection'=>'env-1']) + ['sql'=>$insertSql, 'preview'=>$plan['preview']], 403);
+
+            $transaction = ['operation'=>'queryApplyBatch', 'connection'=>'env-0'];
+            $sql = ["UPDATE users SET note = 'Batch edit' WHERE name = 'SQL two';",
+                "INSERT INTO users (name) VALUES ('SQL new');"];
+            $tickets = static fn(array $queries) => json_encode(array_map(static function (string $sql) use ($site, $api, $preview) {
+                $plan = json_decode($site->request($api, $preview + ['sql'=>$sql]), true);
+                return ['sql'=>$sql, 'preview'=>$plan['preview']];
+            }, $queries), JSON_THROW_ON_ERROR);
+            $failed = ['writes'=>$tickets($sql)];
+            $site->request($api, $transaction + $failed, 409);
+            $afterRollback = json_decode($site->request($api, $query), true)['rows'];
+            self::assertSame([null, 'default note'], array_column($afterRollback, 2));
+            $site->request($api, $transaction + $failed, 409);
+            $sql[1] = "UPDATE users SET note = 'Second edit in transaction' WHERE name = 'SQL two';";
+            $applied = json_decode($site->request($api, $transaction + ['writes'=>$tickets($sql)]), true);
+            self::assertSame([1, 1], array_column($applied['results'], 'count'));
+            self::assertSame(['Second edit in transaction', 'default note'],
+                array_column(json_decode($site->request($api, $query), true)['rows'], 2));
 
             $pairs = ['connection'=>'env-0', 'table'=>'pairs'];
             $pair = json_decode($site->request($api, ['operation'=>'rows'] + $pairs), true);
@@ -215,6 +289,85 @@ final class DatabaseTest extends SiteTest
         }
     }
 
+    public function testDatabaseObjects(): void
+    {
+        $ports = getenv('FM_DATABASE_OBJECT_TEST_PORTS');
+        if (!$ports) self::markTestSkipped('Requires disposable database-object fixtures.');
+        foreach (explode(',', $ports) as $port) {
+            $site = $this->server(['FILEMAGICIAN_DATABASES'=>json_encode([[
+                'name'=>'Object fixture', 'schema'=>'row_fixture', 'host'=>'127.0.0.1',
+                'port'=>(int) $port, 'user'=>'fixture_writer', 'password'=>'fixture-pass',
+            ]], JSON_THROW_ON_ERROR)]);
+            $site->login($this->password);
+            $api = '?route=databaseApi';
+            $connection = ['connection'=>'env-0'];
+            $catalog = json_decode($site->request($api, ['operation'=>'objects'] + $connection), true);
+            self::assertSame([
+                ['kind'=>'trigger', 'name'=>'audit_fixture'], ['kind'=>'event', 'name'=>'scheduled_fixture'],
+                ['kind'=>'procedure', 'name'=>'cursor_fixture'],
+            ], $catalog['objects']);
+            $detail = static fn(array $object) => json_decode($site->request($api, ['operation'=>'objectDetail'] + $connection + $object), true);
+            $change = static fn(array $object, array $fields) => json_decode($site->request($api, ['operation'=>'objectChange']
+                + $connection + array_intersect_key($object, array_flip(['kind', 'name', 'revision'])) + $fields), true);
+            [$trigger, $event, $procedure] = array_map($detail, $catalog['objects']);
+            self::assertSame('no_key', $trigger['table_name']);
+            self::assertSame('DISABLED', $event['status']);
+            self::assertSame(['fixture_cursor'], $procedure['cursors']);
+            $result = $change($procedure, ['action'=>'run', 'arguments'=>'["Ready"]']);
+            self::assertSame([['Ready']], $result['results'][0]['rows']);
+            self::assertSame(['updated'=>true], $change($event, ['action'=>'schedule', 'repeat'=>'every', 'interval'=>'2', 'unit'=>'DAY',
+                'startsAt'=>gmdate('Y-m-d\TH:i', time() + 10 * 86400)]));
+            $event = $detail($event);
+            self::assertSame('DAY', $event['interval_field']);
+            self::assertSame('2', $event['interval_value']);
+            self::assertSame('DISABLED', $event['status']);
+            self::assertSame(['updated'=>true], $change($event, ['action'=>'enable']));
+            $event = $detail($event);
+            self::assertSame('ENABLED', $event['status']);
+            self::assertSame(['updated'=>true], $change($event, ['action'=>'disable']));
+            $writes = ['trigger'=>'SET NEW.name = UPPER(TRIM(NEW.name))',
+                'event'=>"BEGIN INSERT INTO no_key VALUES ('updated event'); END",
+                'procedure'=>"SELECT CONCAT(label, ' revised') AS label"];
+            foreach ([$trigger, $event, $procedure] as $object) {
+                $identity = array_intersect_key($object, array_flip(['kind', 'name']));
+                $edit = $change($identity, ['action'=>'editDefinition']);
+                $body = $writes[$object['kind']];
+                $input = ['definition'=>$body, 'revision'=>$edit['revision']];
+                $preview = $change($identity, ['action'=>'previewDefinition'] + $input);
+                self::assertSame($edit['current'], $preview['current']);
+                self::assertStringContainsString($body, $preview['proposed']);
+                $fields = ['operation'=>'objectChange', 'action'=>'applyDefinition'] + $connection + $identity + $input + ['preview'=>$preview['preview']];
+                if (($expected = getenv('FM_EXPECT_OBJECT_REPLACE')) !== false || $object['kind'] === 'event') {
+                    self::assertSame($object['kind'] === 'event' || $expected === '1', $preview['canApply']);
+                }
+                if ($preview['canApply']) {
+                    $site->request($api, array_replace($fields, ['preview'=>'unreviewed']), 409);
+                    $invalid = ['definition'=>'BEGIN SELECT ; END', 'revision'=>$edit['revision']];
+                    $invalidReview = $change($identity, ['action'=>'previewDefinition'] + $invalid);
+                    $site->request($api, array_replace($fields, $invalid, ['preview'=>$invalidReview['preview']]), 409);
+                    self::assertSame($edit['body'], $detail($identity)['definition']);
+                    $site->request($api, $fields);
+                    $site->request($api, $fields, 409);
+                    self::assertSame($body, $detail($identity)['definition']);
+                    if ($object['kind'] === 'procedure') {
+                        $result = $change($detail($identity), ['action'=>'run', 'arguments'=>'["Ready"]']);
+                        self::assertSame([['Ready revised']], $result['results'][0]['rows']);
+                    }
+                    if ($object['kind'] === 'event') {
+                        self::assertSame('DAY', $detail($identity)['interval_field']);
+                        self::assertSame('DISABLED', $detail($identity)['status']);
+                    }
+                } else {
+                    self::assertStringContainsString('DROP ' . strtoupper($object['kind']), $preview['script']);
+                    $site->request($api, $fields, 403);
+                    self::assertSame($edit['body'], $detail($identity)['definition']);
+                }
+                self::assertSame(['removed'=>true], $change($detail($identity), ['action'=>'drop']));
+            }
+            self::assertSame([], json_decode($site->request($api, ['operation'=>'objects'] + $connection), true)['objects']);
+        }
+    }
+
     public function testSaveTestsTheDatabaseAndStoresOnlyCiphertext(): void
     {
         $ports = getenv('FM_DATABASE_TEST_PORTS');
@@ -227,6 +380,8 @@ final class DatabaseTest extends SiteTest
         $ids = [];
         foreach (explode(',', $ports) as $port) {
             $profile = $fixture + ['port'=>$port, 'name'=>'Fixture ' . $port];
+            self::assertSame(['tested'=>true], json_decode($site->request($api,
+                ['operation'=>'test'] + array_replace($profile, ['host'=>'localhost'])), true));
             $invalid = array_replace($profile, ['schema'=>'unavailable_schema']);
             self::assertStringContainsString('cannot access', $site->request($api, ['operation'=>'test'] + $invalid, 404));
             self::assertSame(['tested'=>true], json_decode($site->request($api, ['operation'=>'test'] + $profile), true));

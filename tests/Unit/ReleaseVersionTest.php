@@ -33,49 +33,51 @@ final class ReleaseVersionTest extends TestCase
 
     public function testExactTagsRequireACleanCheckout(): void
     {
-        self::assertNull(releaseGitVersion($this->directory));
+        self::assertNull(releaseGitTag($this->directory));
         $this->git('init', '-q');
         file_put_contents($this->directory . '/source.txt', 'original');
         $this->git('add', 'source.txt');
         $this->git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'Initial');
-        self::assertNull(releaseGitVersion($this->directory));
+        self::assertNull(releaseGitTag($this->directory));
         $this->git('tag', 'v1.2.3');
-        self::assertSame('1.2.3', releaseGitVersion($this->directory));
+        self::assertSame('v1.2.3', releaseGitTag($this->directory));
         file_put_contents($this->directory . '/.git/info/exclude', "archive/\n", FILE_APPEND);
         mkdir($this->directory . '/archive');
-        self::assertNull(releaseGitVersion($this->directory . '/archive'));
+        self::assertNull(releaseGitTag($this->directory . '/archive'));
         rmdir($this->directory . '/archive');
         file_put_contents($this->directory . '/source.txt', 'changed');
-        self::assertNull(releaseGitVersion($this->directory));
+        self::assertNull(releaseGitTag($this->directory));
         $this->git('add', 'source.txt');
-        self::assertNull(releaseGitVersion($this->directory));
+        self::assertNull(releaseGitTag($this->directory));
         $this->git('reset', '-q', 'HEAD', '--', 'source.txt');
         $this->git('checkout', '--', 'source.txt');
         $this->git('update-index', '--assume-unchanged', 'source.txt');
         file_put_contents($this->directory . '/source.txt', 'hidden change');
-        self::assertNull(releaseGitVersion($this->directory));
+        self::assertNull(releaseGitTag($this->directory));
         $this->git('update-index', '--no-assume-unchanged', 'source.txt');
         $this->git('checkout', '--', 'source.txt');
         $this->git('update-index', '--skip-worktree', 'source.txt');
-        self::assertNull(releaseGitVersion($this->directory));
+        self::assertNull(releaseGitTag($this->directory));
         $this->git('update-index', '--no-skip-worktree', 'source.txt');
         file_put_contents($this->directory . '/untracked.txt', 'new');
-        self::assertNull(releaseGitVersion($this->directory));
+        self::assertNull(releaseGitTag($this->directory));
         unlink($this->directory . '/untracked.txt');
         $this->git('tag', '1.2.3');
-        self::assertSame('1.2.3', releaseGitVersion($this->directory));
+        self::assertSame('v1.2.3', releaseGitTag($this->directory));
+        $this->git('tag', '-d', 'v1.2.3');
+        self::assertSame('1.2.3', releaseGitTag($this->directory));
         $this->git('tag', 'v2.0.0');
-        self::assertNull(releaseGitVersion($this->directory));
-        $this->git('tag', '-d', 'v1.2.3', '1.2.3', 'v2.0.0');
+        self::assertNull(releaseGitTag($this->directory));
+        $this->git('tag', '-d', '1.2.3', 'v2.0.0');
         $this->git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'tag', '-a', 'v3.0.0-rc.1', '-m', 'Release');
-        self::assertSame('3.0.0-rc.1', releaseGitVersion($this->directory));
+        self::assertSame('v3.0.0-rc.1', releaseGitTag($this->directory));
         $this->git('tag', '-d', 'v3.0.0-rc.1');
         $this->git('tag', 'not-a-version');
-        self::assertNull(releaseGitVersion($this->directory));
+        self::assertNull(releaseGitTag($this->directory));
         file_put_contents($this->directory . '/source.txt', 'next commit');
         $this->git('add', 'source.txt');
         $this->git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'Next');
-        self::assertNull(releaseGitVersion($this->directory));
+        self::assertNull(releaseGitTag($this->directory));
     }
 
     public function testReleaseEmbedsTagAndDirtyBuildIdentifier(): void
@@ -90,12 +92,16 @@ final class ReleaseVersionTest extends TestCase
                 else { if (!is_dir(dirname($target))) mkdir(dirname($target), 0700, true); copy($item->getPathname(), $target); }
             }
         }
-        foreach (['LICENSE.txt', 'package.json'] as $file) copy($root . '/' . $file, $this->directory . '/' . $file);
+        foreach (['LICENSE.txt', 'package.json'] as $file) {
+            copy($root . '/' . $file, $this->directory . '/' . $file);
+        }
         $manifest = json_decode(file_get_contents($root . '/package.json'), true, flags:JSON_THROW_ON_ERROR);
         foreach (array_keys($manifest['dependencies']) as $name) {
-            $target = $this->directory . '/node_modules/' . $name . '/LICENSE';
+            $license = 'node_modules/' . $name . '/LICENSE';
+            if (!is_file($root . '/' . $license)) $license .= '.txt';
+            $target = $this->directory . '/' . $license;
             if (!is_dir(dirname($target))) mkdir(dirname($target), 0700, true);
-            copy($root . '/node_modules/' . $name . '/LICENSE', $target);
+            copy($root . '/' . $license, $target);
         }
         file_put_contents($this->directory . '/.gitignore', "/node_modules/\n/public/assets/\n/dist/\n");
         $this->git('init', '-q');
@@ -118,14 +124,16 @@ final class ReleaseVersionTest extends TestCase
             $zip->close();
             return $program;
         };
-        self::assertSame('1.2.3', releaseGitVersion($this->directory), 'Status before build: ' . releaseGit(['status', '--porcelain', '--untracked-files=normal'], $this->directory));
+        self::assertSame('v1.2.3', releaseGitTag($this->directory), 'Status before build: ' . releaseGit(['status', '--porcelain', '--untracked-files=normal'], $this->directory));
         $program = $build();
         preg_match("/const FM_VERSION='([^']+)'/", $program, $match);
         self::assertSame('1.2.3', $match[1] ?? '', 'Status after build: ' . releaseGit(['status', '--porcelain', '--untracked-files=normal'], $this->directory));
         self::assertStringContainsString("const FM_BUILD_KIND='tag';", substr($program, 0, 200));
         self::assertStringContainsString("const FM_BUILD_KIND='tag';", substr($build(true, 'v1.2.3'), 0, 200));
         self::assertStringContainsString("const FM_BUILD_KIND='override';", substr($build(false, '1.2.3-rc.1+build.7'), 0, 200));
+        self::assertStringContainsString("const FM_RELEASE_TAG='v1.2.3';", substr($program, 0, 250));
         $withoutGit = $build(false);
+        self::assertStringContainsString("const FM_RELEASE_TAG='';", substr($withoutGit, 0, 250));
         self::assertMatchesRegularExpression("/const FM_VERSION='dev-[a-f0-9]{12}';const FM_BUILD_KIND='development';/", substr($withoutGit, 0, 200));
         file_put_contents($this->directory . '/src/Files/manager.php', "\n", FILE_APPEND);
         self::assertStringContainsString("const FM_BUILD_KIND='override';", substr($build(true, '1.2.3'), 0, 200));

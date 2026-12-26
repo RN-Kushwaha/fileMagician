@@ -1,9 +1,10 @@
 /** Browse one directory at a time with setup-code or signed-in authorization. */
 import { ArrowUp, createElement, FolderClosed } from 'lucide';
 
-export function startWorkspacePicker(picker, csrfToken = '') {
+export function startWorkspacePicker(picker) {
     const form = picker.closest('form');
     const setup = picker.dataset.workspacePicker === 'setup';
+    const project = picker.dataset.workspacePicker === 'project';
     const mode = picker.querySelector('#workspaceMode');
     const value = picker.querySelector('#workspaceFolder');
     const choice = picker.querySelector('#workspaceFolderChoice');
@@ -53,7 +54,8 @@ export function startWorkspacePicker(picker, csrfToken = '') {
         const body = new URLSearchParams({browseWorkspace:'1', workspaceFolder:path});
         if (setup) {
             body.set('token', form.elements.namedItem('token').value);
-            body.set('code', form.elements.namedItem('code').value);
+            const code = form.elements.namedItem('code');
+            if (code) body.set('code', code.value);
         }
         folders = undefined;
         list.replaceChildren();
@@ -62,14 +64,15 @@ export function startWorkspacePicker(picker, csrfToken = '') {
         try {
             const response = await fetch(picker.dataset.folderUrl, {
                 method:'POST', body, signal:controller.signal,
-                headers:setup ? {} : {'X-CSRF-Token':csrfToken},
+                headers:setup ? {} : {'X-CSRF-Token':document.querySelector('meta[name="csrf-token"]').content},
             });
             if (controller.signal.aborted) return;
             if (response.redirected) throw new Error(setup ? 'Setup has ended.' : 'Sign in again to browse folders.');
             const result = await response.json().catch(() => null);
             if (!response.ok || !result?.folders) throw new Error(result?.error || 'Could not load folders.');
             if (controller.signal.aborted) return;
-            up.disabled = use.disabled = folder === '';
+            up.disabled = folder === '';
+            use.disabled = !project && folder === '';
             folders = result.folders;
             renderFolders();
         } catch (error) {
@@ -89,18 +92,18 @@ export function startWorkspacePicker(picker, csrfToken = '') {
     showHidden.onchange = renderFolders;
     up.onclick = () => load(folder.split('/').slice(0, -1).join('/'));
     use.onclick = () => {
-        value.value = folder;
+        value.value = project && folder === '' ? '.' : folder;
         if (choice) choice.textContent = folder;
-        if (!setup) {
+        if (!setup && !project) {
             form.requestSubmit();
             return;
         }
         close();
         browse.focus();
     };
-    mode.onchange = close;
+    if (mode) mode.onchange = close;
     form.addEventListener('submit', event => {
-        if (mode.value !== 'folder' || value.value) return;
+        if (mode?.value !== 'folder' || value.value) return;
         event.preventDefault();
         if (browser.hidden) browse.click();
         browse.focus();

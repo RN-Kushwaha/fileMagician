@@ -9,7 +9,7 @@
 }
 .drawer header { margin-bottom: 16px; }
 [data-close] { font-size: 20px; }
-.options, #nameDialog form, .login form { display: grid; gap: 10px; }
+.options, .login form { display: grid; gap: 10px; }
 .options label:not([for]) { display: flex; align-items: center; gap: 8px; }
 #nameDialog .toolbar { justify-content: end; }
 :is(.menu, #settingsDrawer) {
@@ -135,11 +135,41 @@
 .drawer:focus, .inlinePanel:focus { outline: none; }
 .drawer input, .inlinePanel input { min-width: 0; }
 .inlinePanel { width: 320px; padding: 16px; max-height: calc(100dvh - 16px); }
+.compactFormPanel {
+    width: 340px;
+    padding: 12px;
+    border-radius: 10px;
+    header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block-end: 8px; }
+    h2 { margin: 0; font-size: 14px; line-height: 1.35; }
+    form { display: grid; gap: 9px; }
+    .compactField { display: grid; min-width: 0; gap: 4px; font-size: 12px; color: var(--muted); }
+    .compactField :is(input, select) {
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+        min-height: 32px;
+        font-size: 13px;
+        padding-block: 4px;
+    }
+    .compactFields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .compactCheck { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+    .toolbar { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; }
+    .toolbar > button { min-height: 32px; font-size: 13px; }
+    [data-close] { width: 28px; min-height: 28px; padding: 0; background: transparent; border-color: transparent; }
+    [data-close]:hover { background: var(--hover); }
+    [role=alert] { color: var(--danger); font-size: 12px; margin: 0; }
+}
 .decision { width: 260px; padding: 10px 12px; color: var(--ink); z-index: 110; text-align: right; }
 .studio .decision button:not(.primary) { background: var(--surface); border-color: var(--line); }
 .decision p { margin: 0 0 8px; text-align: left; font-size: 13px; }
 .decision button { width: 30px; height: 30px; min-height: 30px; padding: 5px; margin-left: 4px; }
 .decision button svg { width: 16px; height: 16px; }
+.decision.compactDecision {
+    display: flex; align-items: center; gap: 4px; width: max-content; padding: 5px 7px; border-radius: 8px;
+    p { margin: 0 4px 0 0; white-space: nowrap; }
+    button { margin: 0; }
+}
 #info td { word-break: break-word; }
 
 .serverInfo p { color: var(--muted); }
@@ -166,10 +196,7 @@
 .serverSetting small { flex-basis: 100%; color: var(--muted); overflow-wrap: anywhere; }
 
 /* Compact file action prompt with consistent icon controls. */
-#nameDialog { width: min(310px, calc(100vw - 16px)); padding: 12px; border-radius: 10px; }
-#nameDialog form { gap: 9px; }
-#nameDialog h2 { margin: 0; font-size: 14px; line-height: 1.35; }
-#nameDialog input { min-height: 32px; padding: 5px 8px; font-size: 13px; }
+#nameDialog { width: 310px; }
 #nameDialog .toolbar { display: flex; gap: 5px; }
 #nameDialog .toolbar button { width: 30px; height: 30px; min-height: 30px; padding: 5px; }
 #nameDialog .toolbar svg { width: 16px; height: 16px; }

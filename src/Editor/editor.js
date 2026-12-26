@@ -1,4 +1,4 @@
-import { assetUrl, routeUrl } from '../Shared/js/routes.js';
+import { routeUrl } from '../Shared/js/routes.js';
 /**
  * Manage Ace tabs, preferences and save shortcuts. Each open tab tracks its path,
  * revision and unsaved edits across explorer moves and renames.
@@ -9,54 +9,33 @@ import { showDiff } from '../SourceControl/split.js';
 import { askName, hasNode, refreshTree } from '../Files/tree';
 import { copyLinks, copyPathActions } from '../Files/clipboard.js';
 import { byId, fail, fileEvents, metadata, notify, request, setStatusDetails, show } from '../Shared/js/api.js';
-import { languages, snippets } from './languages.js';
+import { languages } from './languages.js';
+import { loadAce as loadAceRuntime } from './aceLoader.js';
 import { preview } from '../Documents/preview.js';
 import { preference } from '../Shared/js/preferences.js';
 import { editorPreferences } from './editor-preferences.js';
 import { decodeContent, encodeContent, encodings } from './encoding.js';
 import { binding, shortcutAction, shortcutLabel } from '../Shared/js/keybindings.js';
 import { dismissContextMenu } from '../Shared/js/overlay-motion.js';
+import { drafts, draftsEnabled, removeDraft, setDraftsEnabled, storeDraft } from './drafts.js';
+import { closeWorkflow, openBatch, openWorkflow, resolveConflict, workflow } from './saveReview.js';
 
-const modes = new Map();
+const modes = new Map(Object.values(languages).flatMap(entries =>
+    Object.entries(entries).flatMap(([mode,extensions]) => extensions.map(extension => [extension,'ace/mode/' + mode]))));
 let ace;
-let aceLoading;
 
-export function loadAce() {
-    if (aceLoading) return aceLoading;
-    const script = document.createElement('script');
-    script.src = assetUrl('js/ace.js');
-    aceLoading = new Promise((resolve, reject) => {
-        script.onload = resolve;
-        script.onerror = () => reject(new Error('Could not load the code editor. Try opening the file again.'));
-        document.head.append(script);
-    }).then(() => {
-        const runtime = window.ace;
-        if (!runtime) throw new Error('Could not start the code editor.');
-        // Use the same versioned directory for language packs and validation workers.
-        const basePath = new URL('.', script.src).href.replace(/\/$/, '');
-        runtime.config.set('basePath', basePath);
-        runtime.config.set('workerPath', basePath);
-        for (const [group, entries] of Object.entries(languages)) {
-            const url = basePath + '/ace-' + group + '.js';
-            for (const [mode, extensions] of Object.entries(entries)) {
-                runtime.config.setModuleUrl('ace/mode/' + mode, url);
-                if (snippets.includes(mode)) runtime.config.setModuleUrl('ace/snippets/' + mode, url);
-                for (const extension of extensions) modes.set(extension, 'ace/mode/' + mode);
-            }
-        }
-        ace = runtime;
-    }).catch(error => {
-        script.remove();
-        aceLoading = undefined;
-        throw error;
-    });
-    return aceLoading;
+export async function loadAce() {
+    ace = await loadAceRuntime();
 }
 
 const tabs = new Map();
 let settings;
 let active;
 let counter = 0;
+const live = document.body.dataset.saveMode === 'review';
+const readOnly = document.body.dataset.saveMode === 'readonly';
+const saveButton = byId('saveTab');
+const saveLabel = live ? 'Review & Publish' : 'Save file';
 let renderTimer;
 const panel = byId('livePreview');
 const toggle = byId('togglePreview');
@@ -108,14 +87,16 @@ byId('editorLineEndings').onchange = event => {
 function setLineEnding(tab, value) {
     const session = tab.editor.session, before = session.getValue();
     session.setNewLineMode(value);
-    if (session.getValue() !== before) tab.item.classList.add('unsaved');
+    if (session.getValue() !== before) markEdited(tab);
     cursor(tab);
 }
-byId('saveTab').onclick = () => { if (active) save(active); };
+saveButton.onclick = () => { if (active?.editor) save(active); };
+saveButton.setAttribute('aria-label', saveLabel);
+if (live) saveButton.append(Object.assign(document.createElement('span'), {textContent:saveLabel}));
 byId('findTab').onclick = () => active?.editor.execCommand('find');
 byId('replaceTab').onclick = () => active?.editor.execCommand('replace');
 function shortcutTitles() {
-    for (const [id, label, action] of [['saveTab','Save file','save'], ['findTab','Find','find'], ['replaceTab','Find and replace','editorReplace']]) {
+    for (const [id, label, action] of [['saveTab',saveLabel,'save'], ['findTab','Find','find'], ['replaceTab','Find and replace','editorReplace']]) {
         const keys = binding(action);
         byId(id).title = label + (keys ? ' (' + shortcutLabel(keys) + ')' : '');
     }
@@ -139,7 +120,12 @@ document.addEventListener('keydown', event => {
         editorComment:() => active.editor.execCommand('togglecomment'),
         editorUndo:() => active.editor.execCommand('undo'),
         editorRedo:() => active.editor.execCommand('redo'),
-        editorSaveAll:async () => { for (const tab of tabs.values()) if (tab.editor && tab.item.classList.contains('unsaved')) await save(tab); },
+        editorSaveAll:async () => {
+            for (const tab of tabs.values()) {
+                if (tab.editor && tab.item.classList.contains('unsaved') && !await save(tab, false)) return;
+            }
+            if (live) openBatch();
+        },
         editorNew:() => byId('new-tab').click(),
         editorClose:() => close(active),
         editorNext:() => navigate(1),
@@ -216,6 +202,10 @@ export function activateOpenTab(id, historyIndex) {
     return true;
 }
 
+export function goToEditorLine(id, line) {
+    if (active?.id === id && active.editor && Number.isInteger(line) && line > 0) active.editor.gotoLine(line,0);
+}
+
 function activate(tab, historyIndex) {
     active = tab;
     show('tabs', tab.details);
@@ -226,7 +216,10 @@ function activate(tab, historyIndex) {
         (other.pane || other.editor.container).hidden = other !== tab;
     }
     renderPreview();
-    for (const id of ['findTab', 'replaceTab', 'saveTab']) byId(id).disabled = tab.kind === 'diff';
+    for (const id of ['findTab', 'replaceTab', 'saveTab']) {
+        byId(id).disabled = tab.kind === 'diff' || (readOnly && id !== 'findTab');
+    }
+    showSaveState(tab);
     if (tab.kind === 'diff') { byId('line').textContent = 'Read-only comparison'; byId('line').title = 'This comparison is read-only'; tab.pane.focus({preventScroll:true}); }
     else tab.editor.focus();
     tab.item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -296,7 +289,7 @@ function cursor(tab) {
         const [encoding, encodingMenu] = statusMenu('Encoding', encodings, (current, value) => {
             if (current.encoding === value) return;
             current.encoding = value;
-            current.item.classList.add('unsaved');
+            markEdited(current);
             cursor(current);
         });
         const [ending, endingMenu] = statusMenu('Ending', [['unix', 'LF'], ['windows', 'CRLF']], setLineEnding);
@@ -334,34 +327,138 @@ function cursor(tab) {
     byId('editorLineEndings').value = ending;
 }
 
-async function save(tab) {
-    if (tab.saving) return;
+function showSaveState(tab) {
+    if (tab === active) byId('editorSaveStatus').textContent = tab.saveState || '';
+}
+function saveState(tab, state) {
+    tab.saveState = state;
+    showSaveState(tab);
+}
+function snapshotOf(tab) {
+    return {id:tab.id, text:tab.editor.getValue(), encoding:tab.encoding, base:tab.base,
+        baseEncoding:tab.baseEncoding, revision:tab.revision, isNew:tab.isNew};
+}
+function persistDraft(tab) {
+    clearTimeout(tab.draftTimer);
+    if (!tab.item.classList.contains('unsaved') || !draftsEnabled()) return;
+    const stored = storeDraft(tab.draftKey, snapshotOf(tab));
+    if (!tab.saving) saveState(tab, stored ? 'Draft saved in browser' : 'Draft is only in this tab');
+}
+function markEdited(tab) {
+    tab.item.classList.add('unsaved');
+    saveState(tab, 'Unsaved edits');
+    clearTimeout(tab.draftTimer);
+    if (draftsEnabled()) tab.draftTimer = setTimeout(() => persistDraft(tab), 400);
+}
+window.addEventListener('pagehide', () => {
+    for (const tab of tabs.values()) if (tab.editor) persistDraft(tab);
+});
+
+async function diskVersion(id) {
+    const data = await request(routeUrl('files', {operation:'get_content', id}));
+    if (!data.editable || !data.info?.revision) throw new Error('The destination is no longer an editable text file.');
+    return {...decodeContent(data.content), revision:data.info.revision};
+}
+
+async function mergeTab(tab, snapshot, disk, stillCurrent) {
+    if (!stillCurrent()) return;
+    saveState(tab,'Merge needed');
+    const merged = await resolveConflict(snapshot,disk,tab.open);
+    if (merged === null || !stillCurrent()) return;
+    tab.base = disk.text;
+    tab.baseEncoding = disk.encoding;
+    tab.revision = disk.revision;
+    tab.isNew = false;
+    const session = tab.editor.session;
+    const endRow = session.getLength() - 1;
+    session.replace({start:{row:0,column:0},end:{row:endRow,column:session.getLine(endRow).length}}, merged);
+    markEdited(tab);
+    notify(live ? 'Merge applied. Stage it again before publishing.' : 'Merge applied. Save when ready.');
+}
+
+function saved(tab, snapshot, revision, published = false) {
+    tab.revision = revision;
+    tab.base = snapshot.text;
+    tab.baseEncoding = snapshot.encoding;
+    tab.staged = null;
+    const created = tab.isNew;
+    tab.isNew = false;
+    if (created && tab === active && !byId('tabs').hidden) {
+        renderPreview();
+        fileEvents.dispatchEvent(new CustomEvent('draftsaved', {detail:{id:tab.id}}));
+    }
+    if (tab.editor.getValue() === snapshot.text && tab.encoding === snapshot.encoding) {
+        tab.item.classList.remove('unsaved');
+        removeDraft(tab.draftKey);
+        saveState(tab,published ? 'Published to live site' : 'Saved to disk');
+    } else {
+        markEdited(tab);
+        persistDraft(tab);
+    }
+}
+
+async function save(tab, review = true) {
+    if (readOnly || tab.saving || !tab.editor) return false;
     tab.saving = true;
-    cursor(tab);
-    const text = tab.editor.getValue();
-    const encoding = tab.encoding;
+    const snapshot = snapshotOf(tab);
+    const {id,text,encoding} = snapshot;
+    const sameDestination = () => tab.item.isConnected && tab.id === id && tab.isNew === snapshot.isNew
+        && tab.revision === snapshot.revision;
+    const stillCurrent = () => sameDestination() && tab.editor.getValue() === text && tab.encoding === encoding;
     try {
-        const result = await request(routeUrl('files', {operation:'save_content'}), {
-            id: tab.id, newfile: tab.isNew ? 1 : 0, content: encodeContent(text, encoding), revision: tab.revision
-        });
-        tab.revision = result.revision;
-        if (tab.isNew) refreshTree();
-        const created = tab.isNew;
-        tab.isNew = false;
-        if (created && tab === active && !byId('tabs').hidden) {
-            renderPreview();
-            fileEvents.dispatchEvent(new CustomEvent('draftsaved', {detail:{id:tab.id}}));
+        if (live && tab.staged?.text === text && tab.staged.encoding === encoding && tab.staged.revision === tab.revision) {
+            if (review) openBatch(tab.open);
+            return true;
         }
-        // Edits made while the save was in flight still need their own save.
-        if (tabs.get(tab.id) === tab && tab.editor.getValue() === text && tab.encoding === encoding) tab.item.classList.remove('unsaved');
-        notify('File saved.');
-    } catch (error) { fail(error); }
-    finally { tab.saving = false; cursor(tab); }
+        if (!snapshot.isNew && !tab.staged && text === snapshot.base && encoding === snapshot.baseEncoding) {
+            tab.item.classList.remove('unsaved');
+            removeDraft(tab.draftKey);
+            saveState(tab,'No changes to save');
+            if (live && review) openBatch(tab.open);
+            return true;
+        }
+        saveState(tab, live ? 'Staging…' : 'Saving…');
+        const result = await request(routeUrl('files', {operation:live ? 'stage_content' : 'save_content'}), {
+            id, newfile: snapshot.isNew ? 1 : 0, content: encodeContent(text, encoding),
+            revision: snapshot.revision, staged:tab.staged?.token ?? ''
+        });
+        if (!sameDestination()) return false;
+        if (live) {
+            tab.staged = {...snapshot, token:result.queue.find(entry => entry.id === id).token};
+            if (stillCurrent()) {
+                tab.item.classList.remove('unsaved');
+                removeDraft(tab.draftKey);
+                saveState(tab,'Staged for publish');
+            }
+            if (review) openBatch(tab.open);
+        } else {
+            if (tab.isNew) refreshTree();
+            saved(tab,snapshot,result.revision);
+            notify('File saved.');
+        }
+        return true;
+    } catch (error) {
+        if (error.status === 409 && stillCurrent()) {
+            try { await mergeTab(tab,snapshot,await diskVersion(id),stillCurrent); return false; }
+            catch (readError) { error = readError; }
+        }
+        saveState(tab,live ? 'Publish failed' : 'Save failed');
+        fail(error);
+        return false;
+    }
+    finally {
+        tab.saving = false;
+        if (tab.saveState === 'Unsaved edits') persistDraft(tab);
+        cursor(tab);
+    }
 }
 
 async function close(tab) {
+    if (tab.saving) return false;
     if (tab.item.classList.contains('unsaved') && !await decide('Discard changes to ' + tab.id + '?', 'Discard', tab.item)) return false;
     tabs.delete(tab.key || tab.id);
+    clearTimeout(tab.draftTimer);
+    removeDraft(tab.draftKey);
     if (tab.isNew) fileEvents.dispatchEvent(new CustomEvent('discarddraft', {detail:{id:tab.id}}));
     tab.item.remove();
     if (tab.editor) { tab.editor.destroy(); tab.editor.container.remove(); }
@@ -375,6 +472,70 @@ async function close(tab) {
     }
     return true;
 }
+
+fileEvents.addEventListener('batchmerge',async ({detail:{item,base,draft}}) => {
+    try {
+        let tab = tabs.get(item.id);
+        const occupied = () => tab?.saving || tab?.item.classList.contains('unsaved');
+        if (occupied()) return notify('Save or close the open draft before opening the staged copy.',true);
+        let disk;
+        try { disk = await diskVersion(item.id); }
+        catch (error) { if (error.status !== 404) throw error; }
+        await loadAce();
+        tab = tabs.get(item.id);
+        if (occupied()) return notify('The open editor changed while loading this draft.',true);
+        if (!tab) {
+            openEditor(item.id, encodeContent(base.text,base.encoding), item.id, item.before === null,item.before ?? '');
+            tab = tabs.get(item.id);
+        }
+        tab.base = base.text;
+        tab.baseEncoding = base.encoding;
+        tab.revision = item.before ?? '';
+        tab.isNew = item.before === null;
+        tab.encoding = draft.encoding;
+        tab.editor.setValue(draft.text,-1);
+        const snapshot = snapshotOf(tab);
+        tab.staged = {...snapshot,token:item.token};
+        tab.item.classList.remove('unsaved');
+        removeDraft(tab.draftKey);
+        saveState(tab,'Staged for publish');
+        activate(tab);
+        if (disk && disk.revision !== item.before) {
+            tab.saving = true;
+            try {
+                await mergeTab(tab,snapshot,disk,() => tab.item.isConnected && tab.id === item.id
+                    && tab.editor.getValue() === snapshot.text && tab.encoding === snapshot.encoding);
+            } finally { tab.saving = false; }
+        } else if (!disk && item.before !== null) {
+            tab.base = '';
+            tab.revision = '';
+            tab.isNew = true;
+            markEdited(tab);
+            notify('The live file was removed. Stage it again to review it as a new file.',true);
+        }
+    } catch (error) { fail(error); }
+});
+fileEvents.addEventListener('batchpublished',({detail}) => {
+    for (const item of detail) {
+        const tab = tabs.get(item.id);
+        if (tab?.staged?.token === item.token) saved(tab,tab.staged,item.revision,true);
+        else if (tab) refreshRestoredTab(item.id).catch(fail);
+    }
+});
+fileEvents.addEventListener('batchdiscard',({detail}) => {
+    const tab = tabs.get(detail.id);
+    if (tab?.staged?.token !== detail.token) return;
+    tab.staged = null;
+    markEdited(tab);
+});
+fileEvents.addEventListener('batchrestored',({detail}) => {
+    for (const id of detail) {
+        refreshRestoredTab(id).catch(error => {
+            if (error.status === 404) fileEvents.dispatchEvent(new CustomEvent('pathchange',{detail:{from:id,to:null}}));
+            else fail(error);
+        });
+    }
+});
 
 const tabMenu = byId('tabMenu');
 dismissContextMenu(tabMenu);
@@ -428,7 +589,7 @@ function duplicateTab(tab) {
         }
         if (tabs.has(id) || hasNode(id)) return notify('That name is already in use.', true);
         openEditor(id, encodeContent(content, tab.encoding), id, true);
-        tabs.get(id).item.classList.add('unsaved');
+        markEdited(tabs.get(id));
     }, tab.open);
 }
 
@@ -486,14 +647,24 @@ fileEvents.addEventListener('pathchange', ({detail: {from, to}}) => {
         if (tab.kind === 'diff') continue;
         if (tab.id !== from && !tab.id.startsWith(from + '/')) continue;
         const next = to && to + tab.id.slice(from.length);
+        if (tab.staged) {
+            tab.staged = null;
+            markEdited(tab);
+        }
         if (!next || tabs.has(next)) {
             // A retained draft must use exclusive creation if the old path is reused.
-            if (tab.item.classList.contains('unsaved')) tab.isNew = true;
+            if (tab.item.classList.contains('unsaved')) {
+                tab.isNew = true;
+                tab.revision = '';
+                tab.base = '';
+                persistDraft(tab);
+            }
             else close(tab);
             continue;
         }
         tabs.delete(tab.id);
         setPath(tab, next);
+        persistDraft(tab);
     }
 });
 
@@ -501,7 +672,7 @@ function decodeText(content) { return decodeContent(content).text; }
 
 export async function refreshRestoredTab(id) {
     const tab = tabs.get(id);
-    const canRefresh = () => tab && tabs.get(id) === tab && !tab.isNew && !tab.saving && !tab.item.classList.contains('unsaved');
+    const canRefresh = () => tab && tabs.get(id) === tab && !tab.isNew && !tab.saving && !tab.staged && !tab.item.classList.contains('unsaved');
     if (!canRefresh()) return;
     const data = await request(routeUrl('files', {operation:'get_content', id}));
     if (!canRefresh() || !data.editable) return;
@@ -510,6 +681,8 @@ export async function refreshRestoredTab(id) {
     tab.encoding = decoded.encoding;
     tab.item.classList.remove('unsaved');
     tab.revision = data.info.revision;
+    tab.base = decoded.text;
+    tab.baseEncoding = decoded.encoding;
     tab.info = data.info;
     tab.details = metadata(data.info);
     if (active === tab && !byId('tabs').hidden) { setStatusDetails(tab.details); cursor(tab); }
@@ -535,9 +708,11 @@ export function openEditor(id, content, details, isNew = false, revision = '', h
     const extension = id.slice(id.lastIndexOf('.') + 1).toLowerCase();
     const previewDefault = extension === 'md' || extension === 'markdown' ? preference('markdown.preview','true') :
         extension === 'json' ? preference('json.preview','true') : 'true';
-    const tab = {id, editor, item, open, details, info, isNew, revision, encoding, sourceOnly:previewDefault !== 'true'};
+    const tab = {id, editor, item, open, details, info, isNew, revision, encoding, base:isNew ? '' : text,
+        baseEncoding:encoding, draftKey:crypto.randomUUID(), sourceOnly:previewDefault !== 'true'};
     item._tab = tab;
     apply(editor);
+    if (readOnly) editor.setReadOnly(true);
     setPath(tab, id);
     editor.setValue(text, -1);
     // The shared shortcut handler owns these bindings, including after they are changed.
@@ -546,7 +721,7 @@ export function openEditor(id, content, details, isNew = false, revision = '', h
         'Ctrl-Shift-K', 'Command-Shift-G', 'Ctrl-/', 'Command-/', 'Ctrl-Z', 'Command-Z',
         'Ctrl-Shift-Z', 'Command-Shift-Z', 'Ctrl-Y', 'Command-Y']) editor.commands.bindKey(key, null);
     editor.on('change', () => {
-        item.classList.add('unsaved');
+        markEdited(tab);
         cursor(tab);
         if (active !== tab || panel.hidden || tab.fromGrid) return;
         clearTimeout(renderTimer);
@@ -570,6 +745,94 @@ export function openEditor(id, content, details, isNew = false, revision = '', h
     remove.onclick = () => close(tab);
     activate(tab, historyIndex);
 }
+
+async function recoverDraft(draft, trigger) {
+    try {
+        let tab = tabs.get(draft.id);
+        if (tab?.saving || tab?.item.classList.contains('unsaved')) {
+            notify('Save or close the open draft before recovering this copy.',true);
+            return;
+        }
+        let disk;
+        if (!draft.isNew) {
+            try { disk = await diskVersion(draft.id); }
+            catch (error) { if (error.status !== 404) throw error; }
+        }
+        if (!trigger.isConnected || !trigger.closest('[open]')) return;
+        tab = tabs.get(draft.id);
+        if (tab?.saving || tab?.item.classList.contains('unsaved')) {
+            notify('The open editor changed while loading this draft.',true);
+            return;
+        }
+        if (!tab) {
+            await loadAce();
+            if (!trigger.isConnected || !trigger.closest('[open]') || tabs.has(draft.id)) return;
+            openEditor(draft.id, encodeContent(disk?.text ?? '', disk?.encoding ?? draft.encoding),
+                draft.id, !disk, disk?.revision ?? '');
+            tab = tabs.get(draft.id);
+        }
+        tab.base = disk ? draft.base : '';
+        tab.baseEncoding = draft.baseEncoding;
+        tab.revision = disk ? draft.revision : '';
+        tab.isNew = !disk;
+        tab.encoding = draft.encoding;
+        tab.editor.setValue(draft.text, -1);
+        markEdited(tab);
+        const copied = storeDraft(tab.draftKey,snapshotOf(tab));
+        if (copied && ![...tabs.values()].some(open => open.draftKey === draft.key)) removeDraft(draft.key);
+        closeWorkflow();
+        activate(tab);
+        if (disk && disk.revision !== draft.revision) notify('Draft recovered. Save to compare it with the current file.');
+        else notify('Draft recovered.');
+    } catch (error) { fail(error); }
+}
+
+const recoverButton = byId('recoverDrafts');
+drafts(); // Expire saved copies when the workspace opens.
+function renderDrafts(body) {
+    body.replaceChildren();
+    const label = document.createElement('label');
+    label.className = 'draftPreference';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = draftsEnabled();
+    label.append(checkbox,' Keep drafts in this browser');
+    const note = document.createElement('p');
+    note.textContent = 'Turn this on only on a trusted browser. Drafts never go to the server and expire after seven days. Sensitive paths and large drafts are skipped. Turning this off clears stored drafts for this workspace.';
+    body.append(label,note);
+    checkbox.onchange = () => {
+        try { setDraftsEnabled(checkbox.checked); }
+        catch (error) { fail(error); }
+        if (!draftsEnabled()) {
+            for (const tab of tabs.values()) if (tab.saveState === 'Draft saved in browser') saveState(tab,'Unsaved edits');
+        }
+        renderDrafts(body);
+        body.querySelector('input')?.focus();
+    };
+    const entries = drafts();
+    if (!entries.length) body.append(Object.assign(document.createElement('p'), {textContent:'No recoverable drafts.'}));
+    for (const draft of entries) {
+        const row = document.createElement('section');
+        row.className = 'draftEntry';
+        const name = Object.assign(document.createElement('strong'), {textContent:draft.id});
+        const time = Object.assign(document.createElement('time'), {textContent:new Date(draft.updated).toLocaleString()});
+        const restore = Object.assign(document.createElement('button'), {type:'button', textContent:'Recover'});
+        restore.onclick = () => recoverDraft(draft,restore);
+        const discard = Object.assign(document.createElement('button'), {type:'button', textContent:'Discard saved copy'});
+        discard.onclick = async () => {
+            if (!await decide('Discard this saved copy of ' + draft.id + '?', 'Discard', discard)) return;
+            removeDraft(draft.key);
+            row.remove();
+        };
+        row.append(name,time,restore,discard);
+        body.append(row);
+    }
+}
+recoverButton.onclick = () => {
+    for (const tab of tabs.values()) if (tab.editor) persistDraft(tab);
+    renderDrafts(workflow('Recoverable drafts'));
+    openWorkflow(recoverButton);
+};
 
 
 
@@ -630,6 +893,7 @@ export function openSourceDiff(key, id, build, review) {
 }
 
 export function newTab(directory) {
+    if (readOnly) return;
     let id;
     do {
         id = (directory === '/' ? '' : directory + '/') + 'new_file_' + (++counter) + '.txt';

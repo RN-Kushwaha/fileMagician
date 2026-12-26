@@ -11,7 +11,9 @@ if (!defined('FM_PUBLIC')) {
     exit;
 }
 use FileMagician\Uploads\Uploads;
+use FileMagician\Images\ImageEdits;
 
+session_write_close();
 respond(function () {
     $uploads = new Uploads(workspace());
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -19,5 +21,7 @@ respond(function () {
         FileMagician\Storage\Database::log('browse', $_GET['directory'] ?? '/');
         return $listing;
     }
-    return $uploads->receive($_POST['directory'] ?? $_GET['directory'] ?? '/', $_FILES['files'] ?? []);
+    return $uploads->receive($_POST['directory'] ?? $_GET['directory'] ?? '/', $_FILES['files'] ?? [],
+        !empty($_POST['stage']) || FileMagician\Storage\Projects::mode() === 'live',
+        ImageEdits::sceneUpload($_FILES['imageScene'] ?? null));
 });

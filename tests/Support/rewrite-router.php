@@ -9,6 +9,6 @@ if ($prefix !== '' && rawurldecode(substr($path, 0, strlen($prefix) + 1)) !== ra
 $relative = substr($path, strlen($prefix));
 if ($relative !== '/' && is_file($root . $relative)) return false;
 $_SERVER['SCRIPT_NAME'] = rawurldecode($prefix) . '/index.php';
-$_SERVER['FM_CLEAN_ROUTES'] = '1';
+if (!getenv('FM_TEST_NO_REWRITE_FLAG')) $_SERVER['FM_CLEAN_ROUTES'] = '1';
 unset($_SERVER['PATH_INFO']);
 require $root . '/index.php';

@@ -45,17 +45,21 @@ export function enableOptimization(id, originalSize, snapshot) {
             blob = result;
             name = id.split('/').pop().replace(/\.[^.]+$/, '') + '-optimized.' + format.value;
             const size = n => (n / 1024).toFixed(1) + ' KiB';
-            status.textContent = canvas.width + ' × ' + canvas.height + ' · ' + size(originalSize) + ' → ' + size(blob.size);
+            status.textContent = canvas.width + ' × ' + canvas.height + ' · '
+                + (originalSize === null ? '' : size(originalSize) + ' → ') + size(blob.size);
             save.disabled = download.disabled = false;
         }, mime, quality.valueAsNumber / 100);
     }
-    byId('optimize').onclick = () => {
+    const trigger = byId('optimize');
+    trigger.onclick = () => {
+        if (dialog.hasAttribute('open')) { hidePanel(dialog); return; }
         source = snapshot();
         width.value = width.max = source.width;
-        showPanel(dialog);
+        showPanel(dialog, trigger);
+        width.focus();
         encode();
     };
-    byId('closeOptimizer').onclick = () => hidePanel(dialog);
+    dialog.querySelector('form').onsubmit = event => event.preventDefault();
     dialog.addEventListener('close', () => { version++; source = blob = null; });
     dialog.oninput = encode;
     download.onclick = () => downloadCopy(name, blob);
@@ -64,7 +68,7 @@ export function enableOptimization(id, originalSize, snapshot) {
         try {
             const saved = await saveCopy(id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '/', name, blob);
             hidePanel(dialog);
-            notify('Saved ' + saved);
+            notify(saved.staged ? 'Staged ' + saved.name + ' in the Publish queue.' : 'Saved ' + saved.name);
         } catch (error) { status.textContent = error.message; save.disabled = false; }
     };
 }

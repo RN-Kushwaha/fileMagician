@@ -42,5 +42,5 @@ export const iconCollections = [
     }],
     ...extendedIcons,
 ].flatMap(([category, icons]) => Object.entries(icons).map(([key, icon]) => ({
-    name:key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([a-z])([0-9])/g, '$1 $2'), category, icon,
+    key, name:key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([a-z])([0-9])/g, '$1 $2'), category, icon,
 })));

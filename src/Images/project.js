@@ -6,6 +6,7 @@ import { FabricImage, Group, LayoutManager, IText, Rect, Path, Triangle, Ellipse
     Circle, Line, filters, Canvas2dFilterBackend, setFilterBackend, loadSVGFromString } from 'fabric';
 import { gradeFilters, validGrade } from './grade.js';
 import { ReplaceImageColor, validColorReplacement } from './replaceColor.js';
+import { Connector, connectorPointLimit, readConnector, validLayerId } from './connectors.js';
 
 // CPU filters also work on hosts without WebGL and for large photos.
 setFilterBackend(new Canvas2dFilterBackend());
@@ -63,7 +64,7 @@ async function imageFromPng(src) {
 
 const numeric = ['left','top','angle','scaleX','scaleY','skewX','skewY','width','height',
     'opacity','strokeWidth','rx','ry','radius','fontSize','x1','x2','y1','y2'];
-const flags = ['flipX','flipY','visible','underline','locked'];
+const flags = ['flipX','flipY','visible','underline','locked','canvasBackground'];
 const text = ['fontFamily','fontWeight','fontStyle','text','strokeLineCap','strokeLineJoin'];
 const fields = [...numeric, ...flags, ...text, 'label','originX','originY','fill','fillRule','stroke','strokeDashArray','points','path','effects','src'];
 
@@ -97,9 +98,14 @@ class SavedGroupLayout extends LayoutManager {
 }
 
 export function serialize(object) {
-    const data = object.toObject(['label','locked','effects']);
+    const data = object.toObject(['label','locked','effects','canvasBackground']);
     const layer = {type:data.type};
     for (const key of fields) if (data[key] != null) layer[key] = data[key];
+    if (object.layerId) layer.layerId = object.layerId;
+    if (object instanceof Connector) layer.connector = {
+        heads:[...object.heads], links:object.links.map(link => link && {...link}), curved:object.curved,
+        curves:object.curves.map(pair => pair && pair.map(({x,y}) => ({x,y}))),
+    };
     if (object instanceof FabricImage) {
         layer.effects = [...(object.effects || [])];
         if (Object.keys(object.grade ?? {}).length) layer.grade = {...object.grade};
@@ -142,6 +148,10 @@ function shape(item, type, options) {
     if (type === 'Polygon' || type === 'Polyline') {
         check(Array.isArray(item.points) && item.points.length <= 50000);
         const points = item.points.map(p => ({x:number(p.x), y:number(p.y)}));
+        if (type === 'Polyline' && item.connector !== undefined) {
+            check(points.length >= 2 && points.length <= connectorPointLimit);
+            return new Connector(points, options, readConnector(item.connector, points.length));
+        }
         return type === 'Polygon' ? new Polygon(points, options) : new Polyline(points, options);
     }
     if (type === 'Line') {
@@ -216,6 +226,10 @@ export async function restoreProject(project) {
             object = new Group(parts, {...opts, layoutManager:new SavedGroupLayout()});
         } else {
             object = shape(layer, layer.type, opts);
+        }
+        if (layer.layerId !== undefined) {
+            check(validLayerId(layer.layerId));
+            object.layerId = layer.layerId;
         }
         lock(object, !!layer.locked);
         return object;

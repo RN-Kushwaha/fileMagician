@@ -1,5 +1,11 @@
 /* Element defaults and controls shared by the application pages. */
-:root { font: 14px/1.5 system-ui, sans-serif; }
+:root {
+    font: 14px/1.5 system-ui, sans-serif;
+    --toolbar-control-size: 26px;
+    --toolbar-icon-size: 15px;
+    --toolbar-gap: 3px;
+}
+@media (pointer: coarse) { :root { --toolbar-control-size: 32px; } }
 [hidden] { display: none !important; }
 body, h1, h2 { margin: 0; }
 h1 { font-size: 1.55rem; letter-spacing: -.035em; }
@@ -18,6 +24,17 @@ button, input:not([type="checkbox"]), select, .primary {
     min-height: 36px;
     padding: 6px 12px;
 }
+input[type=color] {
+    width: 28px;
+    height: 28px;
+    min-height: 28px;
+    padding: 2px;
+    border-radius: 5px;
+    cursor: pointer;
+}
+input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+input[type=color]::-webkit-color-swatch { border: 0; border-radius: 3px; }
+input[type=color]::-moz-color-swatch { border: 0; border-radius: 3px; }
 /* Keep the native picker and inset its visible chevron from the control edge. */
 select:not([multiple], [size]:not([size="1"])) {
     --select-end-space: 28px;
@@ -54,11 +71,6 @@ button:disabled { opacity: .55; cursor: default; }
 .iconButton {
     display: inline-grid;
     place-items: center;
-    flex: none;
-    width: 28px;
-    height: 28px;
-    min-height: 28px;
-    padding: 0;
     border: 0;
     border-radius: 6px;
     background: transparent;
@@ -66,10 +78,8 @@ button:disabled { opacity: .55; cursor: default; }
     &:hover:enabled { color: var(--ink); background: var(--hover); }
     &[aria-pressed=true], &[aria-expanded=true] { color: var(--accent); background: var(--wash); }
     &.danger { color: var(--danger); }
-    svg { width: 15px; height: 15px; }
 }
-.compactButton { min-height: 28px; padding: 3px 8px; border-radius: 6px; font-size: 12px; gap: 5px; }
-.compactButton svg { width: 15px; height: 15px; }
+.compactButton { padding-inline: 8px; border-radius: 6px; }
 input[type=checkbox] {
     appearance: none;
     box-sizing: border-box;

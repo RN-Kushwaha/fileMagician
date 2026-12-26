@@ -104,6 +104,7 @@ export function renderDiff(container, before, after) {
     }
     const pre = document.createElement('pre');
     const previous = document.createElement('button'), next = document.createElement('button');
+    previous.type = next.type = 'button';
     const position = document.createElement('span');
     let page = firstChange;
     function render() {

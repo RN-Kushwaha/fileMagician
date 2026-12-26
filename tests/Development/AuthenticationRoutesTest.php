@@ -6,6 +6,69 @@ use Tests\SiteTest;
 
 final class AuthenticationRoutesTest extends SiteTest
 {
+    public function testNewCanvasLinkSurvivesSignIn(): void
+    {
+        $site = $this->server(router:realpath(self::PROJECT . '/tools/dev-router.php'));
+        $site->request('image/new', status:302);
+        self::assertSame('/login?back=' . rawurlencode('/image/new'), $site->headers['location']);
+        $site->signIn($this->password, ['back'=>'/image/new'], 'login');
+        self::assertSame('/image/new', $site->headers['location']);
+        self::assertStringContainsString('id="newCanvasForm"', $site->request('image/new'));
+        $site->request('image?directory=%2F', status:302);
+        self::assertSame('/image/new', $site->headers['location']);
+    }
+
+    public function testLocalFirstRunAndRecoveryUsePersistentAccount(): void
+    {
+        $state = $this->home . '/state';
+        $options = ['FILEMAGICIAN_STATE'=>$state, 'FILEMAGICIAN_DEV_HOME'=>$this->home];
+        $router = realpath(self::PROJECT . '/tools/dev-router.php');
+        $site = $this->server($options, hosting:true, router:$router);
+        $token = static function (string $form): string {
+            self::assertSame(1, preg_match('/name="token" value="([a-f0-9]+)"/', $form, $match));
+            return $match[1];
+        };
+        $firstRun = $site->request('login');
+        self::assertStringContainsString('Create your account', $firstRun);
+        self::assertStringNotContainsString('id="setupCode"', $firstRun);
+        self::assertSame([], glob($state . '/setup-code-*.txt'));
+        $fields = ['create'=>'y', 'email'=>self::EMAIL, 'password'=>$this->password, 'confirm'=>$this->password,
+            'workspaceMode'=>'folder', 'workspaceFolder'=>'workspace'];
+        $site->request('login', $fields, 403);
+        $setupToken = $token($firstRun);
+        $folders = $site->request('login', ['token'=>$setupToken, 'browseWorkspace'=>'1', 'workspaceFolder'=>'']);
+        self::assertContains('workspace', json_decode($folders, true, flags:JSON_THROW_ON_ERROR)['folders']);
+        $created = $site->request('login', ['token'=>$setupToken] + $fields, 201);
+        self::assertSame(1, preg_match('/id="setupBackupCodes"[^>]*>([^<]+)<\/textarea>/', $created, $codes));
+        self::assertFileExists($state . '/account.json');
+
+        $restarted = $this->server($options, hosting:true, router:$router);
+        $login = $restarted->request('login');
+        self::assertStringContainsString('name="signin"', $login);
+        self::assertStringNotContainsString('id="setupCode"', $login);
+        $restarted->login($this->password, 'login');
+        $restarted->request('logout', [], 302);
+
+        $useBackup = 'replacement-password-for-backup-test';
+        $restarted->request('forgot-password', [
+            'reset'=>'y', 'token'=>$token($restarted->request('forgot-password')),
+            'code'=>explode("\n", trim($codes[1]))[0], 'password'=>$useBackup, 'confirm'=>$useBackup,
+        ], 303);
+        $restarted->login($useBackup, 'login');
+        $restarted->request('logout', [], 302);
+
+        $recoveryForm = $restarted->request('forgot-password');
+        self::assertStringContainsString(htmlspecialchars(realpath($state)), $recoveryForm);
+        $codeFile = glob($state . '/recovery-code-*.txt')[0];
+        $temporaryPassword = 'replacement-password-for-file-test';
+        $restarted->request('forgot-password', [
+            'reset'=>'y', 'token'=>$token($recoveryForm), 'code'=>strtok(file_get_contents($codeFile), "\n"),
+            'password'=>$temporaryPassword, 'confirm'=>$temporaryPassword,
+        ], 303);
+        self::assertFileDoesNotExist($codeFile);
+        $restarted->login($temporaryPassword, 'login');
+    }
+
     public function testLocalWorkspaceDefaultsToDocumentRoot(): void
     {
         $site = $this->server(['FILEMAGICIAN_ROOT'=>''], router:realpath(self::PROJECT . '/tools/dev-router.php'));
@@ -17,7 +80,7 @@ final class AuthenticationRoutesTest extends SiteTest
 
     public function testCleanLoginRecoveryAndLogoutPaths(): void
     {
-        $site = $this->server(router: realpath(self::PROJECT . '/tools/dev-router.php'));
+        $site = $this->server(['FILEMAGICIAN_TERMINAL_URL'=>''], router: realpath(self::PROJECT . '/tools/dev-router.php'));
         $site->request(status: 302);
         self::assertSame('/login?back=.%2F', $site->headers['location']);
 
@@ -71,7 +134,7 @@ final class AuthenticationRoutesTest extends SiteTest
         self::assertSame('/login?back=' . rawurlencode($back), $site->headers['location']);
         $form = $site->request(ltrim($site->headers['location'], '/'));
         self::assertStringContainsString('name="back" value="' . htmlspecialchars($back) . '"', $form);
-        $site->request('login', ['signin'=>'y', 'email'=>self::EMAIL, 'password'=>$this->password, 'back'=>$back], 302);
+        $site->signIn($this->password, ['back'=>$back], 'login');
         self::assertSame($back, $site->headers['location']);
         self::assertStringContainsString('Image editor', $site->request($image));
         self::assertStringContainsString('Image editor', $site->request('image/scratch/Edited%20%2B%20copy.png'));
@@ -83,7 +146,7 @@ final class AuthenticationRoutesTest extends SiteTest
             $site = $this->server(router: realpath(self::PROJECT . '/tools/dev-router.php'));
             $site->request($path, status: 302);
             self::assertSame('/login?back=' . rawurlencode('/' . $destination), $site->headers['location']);
-            $site->request('login', ['signin'=>'y', 'email'=>self::EMAIL, 'password'=>$this->password, 'back'=>'/' . $destination], 302);
+            $site->signIn($this->password, ['back'=>'/' . $destination], 'login');
             self::assertSame('/' . $destination, $site->headers['location']);
             self::assertStringContainsString('id="settingsDrawer"', $site->request($path));
         }
@@ -96,7 +159,7 @@ final class AuthenticationRoutesTest extends SiteTest
         $site->request('review/scratch%2Fnotes.js?checkpoint=' . $checkpoint . '&line=123', status:302);
         $back = '/review/scratch/notes.js?checkpoint=' . $checkpoint . '&line=123';
         self::assertSame('/login?back=' . rawurlencode($back), $site->headers['location']);
-        $site->request('login', ['signin'=>'y', 'email'=>self::EMAIL, 'password'=>$this->password, 'back'=>$back], 302);
+        $site->signIn($this->password, ['back'=>$back], 'login');
         self::assertSame($back, $site->headers['location']);
         self::assertStringContainsString('src="/assets/js/manager.js"', $site->request('review/scratch%2Fnotes.js?line=123'));
         self::assertStringContainsString('src="/assets/js/manager.js"', $site->request('review/scratch/notes.js'));
@@ -110,7 +173,7 @@ final class AuthenticationRoutesTest extends SiteTest
         $site->request($path, status:302);
         $back = '/' . $path;
         self::assertSame('/login?back=' . rawurlencode($back), $site->headers['location']);
-        $site->request('login', ['signin'=>'y', 'email'=>self::EMAIL, 'password'=>$this->password, 'back'=>$back], 302);
+        $site->signIn($this->password, ['back'=>$back], 'login');
         self::assertSame($back, $site->headers['location']);
         self::assertStringContainsString('src="/assets/js/manager.js"', $site->request($path));
     }

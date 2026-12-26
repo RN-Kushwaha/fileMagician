@@ -11,11 +11,12 @@ final class BuildInfo
         return self::describe(
             defined('FM_VERSION') ? FM_VERSION : '',
             defined('FM_BUILD_KIND') ? FM_BUILD_KIND : '',
-            defined('FM_BUILD_ID') ? FM_BUILD_ID : ''
+            defined('FM_BUILD_ID') ? FM_BUILD_ID : '',
+            defined('FM_RELEASE_TAG') ? FM_RELEASE_TAG : ''
         );
     }
 
-    public static function describe(string $version, string $kind, string $id): array
+    public static function describe(string $version, string $kind, string $id, string $releaseTag = ''): array
     {
         if (!in_array($kind, ['tag', 'override', 'development'], true)) {
             $kind = $version === '' || str_starts_with($version, 'dev-') ? 'development' : 'override';
@@ -33,7 +34,10 @@ final class BuildInfo
         $label = $kind === 'development' ? ($id !== '' ? 'Dev ' . $id : 'Dev source')
             : ($kind === 'override' ? 'Unverified v' : 'v') . $version;
         $hint = $status . ($id !== '' ? '. Build ID: ' . $id : '') . '.';
+        $releaseUrl = $kind === 'tag' && $releaseTag !== ''
+            ? 'https://github.com/RN-Kushwaha/fileMagician/releases/tag/' . rawurlencode($releaseTag)
+            : null;
         return ['version'=>$displayVersion, 'buildId'=>$displayId, 'status'=>$status,
-            'kind'=>$kind, 'label'=>$label, 'hint'=>$hint];
+            'kind'=>$kind, 'label'=>$label, 'hint'=>$hint, 'releaseUrl'=>$releaseUrl];
     }
 }

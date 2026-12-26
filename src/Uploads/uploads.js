@@ -1,4 +1,4 @@
-import { routeUrl, withSettingsState } from '../Shared/js/routes.js';
+import { projectId, routeUrl, withSettingsState } from '../Shared/js/routes.js';
 import { configureFileDrag, highlightFileDropAt, isInternalFileDrag, makeFileDraggable, makeFolderDropTarget, retargetFileDrop } from '../Files/drag.js';
 /** Folder navigation, selection, toolbar actions and external file drops. */
 import {
@@ -17,6 +17,7 @@ import { copyLinks, copyPathActions } from '../Files/clipboard.js';
 import { formatDateTime, dateTimeLabel } from '../Shared/js/datetime.js';
 import { addBookmark } from '../Storage/shortcuts.js';
 import { writeLocalPreference } from '../Shared/js/preferences.js';
+import { openBatch } from '../Editor/saveReview.js';
 
 const list = byId('fileLists'), browser = byId('folderBrowser'), ancestors = byId('folderAncestors');
 const all = byId('selectAll'), search = byId('folderSearch');
@@ -25,7 +26,7 @@ const itemActions = [list, byId('folderItemActions'), byId('folderSelection'), b
 const views = {list:List, grid:LayoutGrid, columns:Columns3};
 const browserHistory = window.history;
 const trail = browserHistory.state?.workspace?.trail ?? crypto.randomUUID();
-const trailKey = 'fileMagician.navigation.' + document.body.dataset.routeBase;
+const trailKey = 'fileMagician.navigation.' + document.body.dataset.routeBase + (projectId ? ':' + projectId : '');
 let lastIndex = browserHistory.state?.workspace?.index ?? 0;
 try {
     const saved = JSON.parse(sessionStorage.getItem(trailKey));
@@ -447,7 +448,12 @@ function itemRow(file) {
         open.append(image);
     } else open.append(file.folder ? createElement(Folder) : fileIcon(file.name));
     open.append(caption);
-    row.append(check, open);
+    const remove = control('Delete ' + file.name, Trash2, () => removeItems([file]));
+    remove.className = 'itemDelete';
+    const nameCell = document.createElement('div');
+    nameCell.className = 'itemNameCell';
+    nameCell.append(open, remove);
+    row.append(check, nameCell);
     const details = document.createElement('div');
     details.className = 'itemDetails';
     for (const [key, value] of Object.entries({
@@ -483,9 +489,6 @@ function itemRow(file) {
         download.append(createElement(Download));
         actions.append(download);
     }
-    const remove = control('Delete ' + file.name, Trash2, () => removeItems([file]));
-    remove.className = 'itemDelete';
-    actions.append(remove);
     row.append(actions);
     return row;
 }
@@ -785,6 +788,8 @@ function refresh() {
     const panel = byId('uploader');
     if (!panel.hidden && !list.inert) showFolder(directory, {current:() => !panel.hidden, refresh:true}).catch(fail);
 }
+fileEvents.addEventListener('batchpublished', refresh);
+fileEvents.addEventListener('batchrestored', refresh);
 
 async function run(tasks, success) {
     let completed = 0;
@@ -825,7 +830,7 @@ async function permissions() {
     const info = await request(routeUrl('files', {operation:'metadata', id:item.id}));
     askName('Permissions for ' + item.name + ' (octal)', info.permission.slice(-3), mode => {
         run([['permissions',{id:item.id, expected:info.permission, mode}]], 'Permissions updated.');
-    }, folderMenuButton);
+    }, folderMenuButton, 'Permissions (octal)');
 }
 
 export function startFolders(select, getDirectory) {
@@ -946,7 +951,7 @@ export function startFolders(select, getDirectory) {
         askName('Move to folder (/ for root)',directory, value => {
             const parent = value.replace(/^\/+|\/+$/g,'') || '/';
             run(items.map(({id}) => ['move_node',{id,parent}]),'Moved.');
-        });
+        }, folderMenuButton, 'Workspace folder');
     });
     tool('permissions','Permissions',LockKeyhole, () => permissions().catch(fail));
     tool('compress','Create ZIP',FileArchive, () => {
@@ -1100,6 +1105,7 @@ function upload(files) {
     if (!progress.hidden) return notify('Wait for the current upload to finish.', 'info');
     const form = new FormData();
     form.append('directory',destination());
+    if (document.body.dataset.saveMode === 'review') form.append('stage','1');
     for (const file of files) form.append('files[]', file);
     const xhr = new XMLHttpRequest();
     xhr.open('POST',routeUrl('uploads'));
@@ -1114,6 +1120,11 @@ function upload(files) {
     };
     xhr.onloadend = () => {
         progress.hidden = true;
+        if (xhr.response?.staged) {
+            notify('Uploads staged for review.');
+            openBatch();
+            return;
+        }
         if (xhr.response?.files) notify('Upload complete.');
         else notify(xhr.response?.error || 'Upload failed.', true);
         refresh();

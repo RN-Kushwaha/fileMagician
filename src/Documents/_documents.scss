@@ -10,7 +10,6 @@
 .prose table, .prose :is(th,td) { border: 1px solid var(--line); }
 .sheet { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .gridBar { padding: 6px; background: var(--paper); border-bottom: 1px solid var(--line); }
-.gridBar button { font-size: 12px; min-height: 28px; padding: 3px 7px; }
 .gridBar small { color: var(--muted); margin-right: auto; }
 .gridScroll { overflow: auto; flex: 1; }
 .gridScroll table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; }
@@ -36,7 +35,7 @@
 .previewInfo { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
 .previewInfo :is(strong, small) { overflow: hidden; text-overflow: ellipsis; }
 .previewInfo small { color: var(--muted); font-size: 12px; }
-.previewAction { display: grid; flex: none; place-items: center; width: 28px; height: 28px; color: var(--muted); border-radius: 5px; }
+.previewAction { display: grid; place-items: center; color: var(--muted); border-radius: 5px; }
 .previewAction:hover { color: var(--accent); background: var(--wash); }
 .imagePreviewCanvas { flex: 1; min-height: 0; display: grid; place-items: center; overflow: auto; padding: 24px; }
 .imagePreviewCanvas img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 3px 16px #0002; background: repeating-conic-gradient(#fff 0 25%, #e4e4ea 0 50%) 0 / 20px 20px; }

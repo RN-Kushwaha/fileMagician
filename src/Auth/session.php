@@ -11,51 +11,75 @@ if (!defined('FM_PUBLIC')) {
     exit;
 }
 
+use FileMagician\Storage\Config;
 use FileMagician\Storage\Database;
 use FileMagician\Storage\State;
 
 $secure = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
 $development = PHP_SAPI === 'cli-server' && in_array($_SERVER['REMOTE_ADDR'], ['127.0.0.1', '::1'], true);
 if (!$secure && !$development) {
-    http_response_code(403);
+    httpResCode(403);
     exit('HTTPS required.');
 }
 if (!$development) ini_set('display_errors', '0');
 umask(0077);
-date_default_timezone_set(getenv('FILEMAGICIAN_TIMEZONE') ?: 'Asia/Kolkata');
+try {
+    Config::load();
+    if (!@date_default_timezone_set(Config::get('FILEMAGICIAN_TIMEZONE') ?: 'Asia/Kolkata')) {
+        throw new RuntimeException('Invalid fileMagician timezone setting.');
+    }
+} catch (RuntimeException $error) {
+    error_log($error->getMessage());
+    header('Cache-Control: no-store');
+    httpResCode(503);
+    exit('Check the private fileMagician configuration file and its permissions.');
+}
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
 header('X-Frame-Options: SAMEORIGIN');
-/** Allow the manager to add one validated terminal origin alongside local PDF previews. */
-function fileMagicianPolicy(string $terminalOrigin = '', ?int $localTerminalPort = null): void
+/** Extend the default policy for the terminal and project media where enabled. */
+function fileMagicianPolicy(string $terminalOrigin = '', ?int $localTerminalPort = null, bool $httpsImages = false, bool $httpsMedia = false,
+    bool $mapPreview = false, bool $socialPreview = false): void
 {
     $frames = "'self'" . ($terminalOrigin === '' ? '' : ' ' . $terminalOrigin);
+    if ($httpsMedia) $frames .= ' https://www.youtube-nocookie.com https://player.vimeo.com';
+    if ($mapPreview) $frames .= ' https://www.openstreetmap.org';
+    if ($socialPreview) $frames .= ' https://www.instagram.com https://platform.twitter.com';
     $connections = $localTerminalPort ? "; connect-src 'self' ws://127.0.0.1:$localTerminalPort" : '';
-    header("Content-Security-Policy: default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'; frame-src $frames; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:$connections");
+    $images = "'self' data: blob:" . ($httpsImages ? ' https:' : '');
+    $media = $httpsMedia ? "; media-src 'self' https:" : '';
+    header("Content-Security-Policy: default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'; frame-src $frames; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src $images; worker-src 'self' blob:$connections$media");
 }
 fileMagicianPolicy();
+header('Cache-Control: no-store');
 session_name('fm' . substr(hash('sha256', FM_PUBLIC), 0, 16));
-session_start([
+if (!session_start([
+    'cache_limiter' => '',
     'use_strict_mode' => true,
     'use_only_cookies' => true,
     'gc_maxlifetime' => max(Database::REMEMBER_LIFETIME, (int) ini_get('session.gc_maxlifetime')),
+    'cookie_domain' => '',
+    'cookie_lifetime' => 0,
     'cookie_secure' => $secure,
     'cookie_httponly' => true,
     'cookie_samesite' => 'Strict',
-]);
-header('Cache-Control: no-store');
+])) {
+    httpResCode(503);
+    exit('Session storage unavailable.');
+}
 
-function fileMagicianUsesEnvironment(): bool
+function usesEnvAccount(): bool
 {
-    return getenv('FILEMAGICIAN_EMAIL') !== false || getenv('FILEMAGICIAN_PASSWORD_HASH') !== false;
+    return Config::get('FILEMAGICIAN_EMAIL') !== false || Config::get('FILEMAGICIAN_PASSWORD_HASH') !== false;
 }
 
 /** Bind session validity to this installation, email and password hash so credential changes revoke access. */
-function fileMagicianCredentials(): ?array
+function loginCredentials(): ?array
 {
-    if (fileMagicianUsesEnvironment()) {
-        $email = getenv('FILEMAGICIAN_EMAIL');
-        $hash = getenv('FILEMAGICIAN_PASSWORD_HASH');
+    $backupCodes = [];
+    if (usesEnvAccount()) {
+        $email = Config::get('FILEMAGICIAN_EMAIL');
+        $hash = Config::get('FILEMAGICIAN_PASSWORD_HASH');
     } else {
         $path = State::directory() . '/account.json';
         if (is_link($path)) throw new RuntimeException('Invalid account path.');
@@ -63,6 +87,11 @@ function fileMagicianCredentials(): ?array
         $account = json_decode(file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
         $email = $account['email'] ?? null;
         $hash = $account['hash'] ?? null;
+        $stored = $account['backupCodes'] ?? [];
+        if (is_array($stored)) {
+            $backupCodes = array_values(array_filter(array_slice($stored,0,8),
+                static fn($code) => is_string($code) && preg_match('/^[a-f0-9]{64}$/D',$code)));
+        }
     }
     if (!is_string($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)
         || !is_string($hash) || !password_get_info($hash)['algo']) {
@@ -71,6 +100,7 @@ function fileMagicianCredentials(): ?array
     return [
         'email' => $email,
         'hash' => $hash,
+        'backupCodes' => $backupCodes,
         'sessionKey' => hash('sha256', FM_PUBLIC . "\0" . $email . "\0" . $hash),
     ];
 }
@@ -80,15 +110,26 @@ function sessionToken(): string
     return hash('sha256', session_id());
 }
 
+function fileMagicianSessionWindow(): array
+{
+    $remembered = ($_SESSION['remembered'] ?? false) === true;
+    $hardLimit = ($_SESSION['started'] ?? 0) + ($remembered ? Database::REMEMBER_LIFETIME : Database::SESSION_LIFETIME);
+    $idleLimit = ($_SESSION['last'] ?? 0) + Database::IDLE_LIFETIME;
+    $deadline = $remembered ? $hardLimit : min($idleLimit, $hardLimit);
+    return ['deadline'=>$deadline, 'renewable'=>!$remembered && $idleLimit < $hardLimit];
+}
+
+function fileMagicianSessionScope(array $credentials): string
+{
+    return hash('sha256', $credentials['email'] . "\0" . State::workspace() . "\0" . State::workspaceVersion());
+}
+
 function fileMagicianSignedIn(?array $credentials, bool $renew = true): bool
 {
     $now = time();
     $db = Database::open();
-    $remember = ($_SESSION['remembered'] ?? false) === true;
-    $expired = $remember ? $now - ($_SESSION['started'] ?? 0) >= Database::REMEMBER_LIFETIME
-        : $now - ($_SESSION['last'] ?? 0) >= 900 || $now - ($_SESSION['started'] ?? 0) >= 28800;
     if (!$credentials || ($_SESSION['auth'] ?? null) !== $credentials['sessionKey']
-        || $expired
+        || $now >= fileMagicianSessionWindow()['deadline']
         || ($_SESSION['indexed'] ?? false) !== (bool)$db) {
         unset($_SESSION['auth'], $_SESSION['started'], $_SESSION['last'], $_SESSION['csrf']);
         return false;
@@ -108,6 +149,14 @@ function fileMagicianSignedIn(?array $credentials, bool $renew = true): bool
     return true;
 }
 
+function fileMagicianSessionStatus(): never
+{
+    $credentials = requireSignIn(sessionStatus:true);
+    respond(static fn() => fileMagicianSessionWindow() + [
+        'serverTime'=>time(), 'scope'=>fileMagicianSessionScope($credentials), 'csrf'=>csrfToken(),
+    ]);
+}
+
 function fileMagicianLogin(array $credentials): ?string
 {
     // Keep the short throttle window portable across both modes.
@@ -118,7 +167,7 @@ function fileMagicianLogin(array $credentials): ?string
     $attempts = array_values(array_filter($attempts, fn($at) => $at > $now - 300));
     if (count($attempts) >= 5) {
         header('Retry-After: ' . ($attempts[0] + 300 - $now));
-        http_response_code(429);
+        httpResCode(429);
         Database::log('login', '', 429, '', 'Rate limited');
         return 'Too many attempts. Try again in a few minutes.';
     }

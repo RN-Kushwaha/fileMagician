@@ -5,8 +5,8 @@
     "license": "MIT",
     "require": {
         "php": "^8.4.1",
-        "ext-session": "*",
-        "ext-fileinfo": "*"
+        "ext-fileinfo": "*",
+        "ext-session": "*"
     },
     "require-dev": {
         "ext-curl": "*",

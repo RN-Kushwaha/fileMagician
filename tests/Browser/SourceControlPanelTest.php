@@ -200,6 +200,7 @@ final class SourceControlPanelTest extends SiteTest
             $page->click('#sourceWorking');
             $page->waitForSelector('#sourceChanges [aria-label="Modified"]');
             $page->setViewportSize(390,844);
+            $page->click('#toggleExplorer');
             $page->click('#sidebarSource');
             $page->click('#sourceChanges button[title="scratch/notes.txt"]');
             self::assertTrue($page->locator('#explorer')->isHidden());

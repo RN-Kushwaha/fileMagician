@@ -51,7 +51,9 @@ final class State
     public static function assertPrivate(string $path): void
     {
         $root = self::webRoot();
-        if ($root && (str_starts_with($path . '/', $root . '/') || str_starts_with($root . '/', $path . '/'))) {
+        $candidate = strtolower(rtrim($path,'/')) . '/';
+        $web = $root === null ? null : strtolower(rtrim($root,'/')) . '/';
+        if ($web !== null && (str_starts_with($candidate,$web) || str_starts_with($web,$candidate))) {
             throw new RuntimeException('Storage must be outside the web root.');
         }
     }
@@ -67,8 +69,16 @@ final class State
         return $dir;
     }
 
+    public static function configPath(): ?string
+    {
+        // Packaged CLI runs have no web document root. Recovery keeps its explicit environment settings.
+        if (PHP_SAPI === 'cli' && defined('FM_PACKAGED')) return null;
+        return self::base() . '/filemagician.ini';
+    }
+
     public static function workspace(): string
     {
+        if (($project = Projects::root()) !== null) return $project;
         if (($configured = self::workspaceOverride()) !== '') return $configured;
         if ($selection = self::workspaceSelection()) return $selection['path'];
         if (defined('FM_LOCAL_DEV') && ($configured = getenv('FILEMAGICIAN_DEV_WORKSPACE'))) return $configured;
@@ -87,7 +97,7 @@ final class State
 
     public static function workspaceOverride(): string
     {
-        return (string) getenv('FILEMAGICIAN_ROOT');
+        return (string) Config::get('FILEMAGICIAN_ROOT');
     }
 
     public static function canChooseWorkspace(): bool
@@ -120,6 +130,7 @@ final class State
     /** Change the token namespace after each switch, including a switch back. */
     public static function workspaceVersion(): string
     {
+        if (($project = Projects::version()) !== null) return $project;
         if (self::canChooseWorkspace() && ($selection = self::workspaceSelection())) return $selection['version'];
         if (defined('FM_LOCAL_DEV') && self::workspaceOverride() === '') return self::workspace();
         return '';
@@ -128,6 +139,10 @@ final class State
     /** Refuse to follow filesystem changes that redirect a saved selection. */
     public static function assertWorkspaceSelection(string $path): void
     {
+        if (Projects::root() !== null) {
+            Projects::verifyRoot($path);
+            return;
+        }
         if (self::canChooseWorkspace() && self::workspaceSelection() !== null && realpath($path) !== $path) {
             throw new RuntimeException('The saved workspace folder is no longer available. Choose a folder in Settings.', 400);
         }
@@ -175,11 +190,35 @@ final class State
         return $resolved;
     }
 
+    public static function projectBoundary(): string
+    {
+        $override = self::workspaceOverride();
+        $root = $override === '' ? self::developmentHome() ?? self::siteRoot() : realpath($override);
+        if (!$root || $root === '/') throw new RuntimeException('The project approval folder is unavailable.', 503);
+        return $root;
+    }
+
+    public static function projectFolder(mixed $relative): string
+    {
+        if (!is_string($relative) || $relative === '') throw new RuntimeException('Enter a folder path relative to the project approval folder.', 400);
+        return self::browseFolder(self::projectBoundary(), $relative === '.' ? '' : $relative);
+    }
+
     /** Show immediate subfolders only. Never return absolute paths or files. */
     public static function workspaceFolders(mixed $relative): array
     {
         if (!self::canChooseWorkspace()) throw new RuntimeException('The workspace is managed by the server configuration.', 403);
-        $root = self::developmentHome() ?? self::siteRoot();
+        return self::foldersWithin(self::developmentHome() ?? self::siteRoot(), $relative);
+    }
+
+    public static function projectFolders(mixed $relative): array
+    {
+        if (Projects::managed()) throw new RuntimeException('Approved projects are managed by the server configuration.', 403);
+        return self::foldersWithin(self::projectBoundary(), $relative);
+    }
+
+    private static function foldersWithin(string $root, mixed $relative): array
+    {
         $path = self::browseFolder($root, $relative);
         $state = self::directory();
         $folders = [];
@@ -212,19 +251,21 @@ final class State
         $version = bin2hex(random_bytes(16));
         $stage = $state . '/workspace-' . $version;
         $data = json_encode(compact('path', 'version'), JSON_THROW_ON_ERROR);
-        try {
-            if (file_put_contents($stage, $data) !== strlen($data) || !rename($stage, $state . '/workspace.json')) {
-                throw new RuntimeException('Could not save the workspace.');
-            }
-        } finally {
-            if (is_file($stage)) unlink($stage);
+        if (!Storage::replaceStagedFile($stage, $state . '/workspace.json', $data)) {
+            throw new RuntimeException('Could not save the workspace.');
         }
     }
 
     public static function directory(): string
     {
-        $path = getenv('FILEMAGICIAN_STATE') ?: self::base() . '/state';
-        if (!str_starts_with($path, '/') || is_link($path)) throw new RuntimeException('Invalid state path.');
+        $path = Config::get('FILEMAGICIAN_STATE') ?: self::base() . '/state';
+        if (!str_starts_with($path, '/') || preg_match('~(?:^|/)\.{1,2}(?:/|$)~D', $path) || is_link($path)) {
+            throw new RuntimeException('Invalid state path.');
+        }
+        $ancestor = rtrim($path,'/');
+        while (($parent = realpath($ancestor)) === false && $ancestor !== '/') $ancestor = dirname($ancestor);
+        if ($parent === false) throw new RuntimeException('Cannot verify the private state directory.');
+        self::assertPrivate(rtrim($parent,'/') . substr($path,strlen(rtrim($ancestor,'/'))));
         if (!is_dir($path) && !@mkdir($path, 0700, true) && !is_dir($path)) {
             throw new RuntimeException('Cannot create state directory.');
         }

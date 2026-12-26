@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace FileMagician\Server;
 
+use FileMagician\Storage\Storage;
 use RuntimeException;
 
 if (PHP_SAPI !== 'cli' && !defined('FM_PUBLIC')) {
@@ -94,15 +95,11 @@ final class IniSettings
             $text .= self::END;
         }
         $text .= "\n";
+        $mode = file_exists($file) ? (fileperms($file) & 0777) : 0644;
         $stage = tempnam(dirname($file), '.fm-ini-');
         if ($stage === false) throw new RuntimeException('Cannot stage configuration.');
-        try {
-            $mode = file_exists($file) ? (fileperms($file) & 0777) : 0644;
-            if (file_put_contents($stage, $text) !== strlen($text) || !chmod($stage, $mode) || !rename($stage, $file)) {
-                throw new RuntimeException('Cannot save configuration. Ask your hosting provider for access.');
-            }
-        } finally {
-            if (is_file($stage)) unlink($stage);
+        if (!Storage::replaceStagedFile($stage, $file, $text, $mode)) {
+            throw new RuntimeException('Cannot save configuration. Ask your hosting provider for access.');
         }
     }
 }

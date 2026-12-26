@@ -74,7 +74,7 @@ final class ActivityPanelTest extends SiteTest
             $page->waitForSelector('#sidebarExplorer[aria-selected="true"]');
             $page->click('#profileButton');
             $page->waitForSelector('#profileMenu #modeSwitch');
-            $page->waitForSelector('#profileMenu #configureTools');
+            self::assertSame(0, $page->locator('#profileMenu #configureTools, #hosting')->count());
             $page->waitForSelector('#profileMenu #logoutForm');
             self::assertSame(0, $page->locator('#activity, [data-profile-view], #infoHandler, #profileMenu a[href*="server"]')->count());
             $page->keyboard()->press('Escape');
@@ -165,7 +165,8 @@ final class ActivityPanelTest extends SiteTest
                 $page->waitForSelector('#activityResults progress');
                 self::assertTrue($page->evaluate('document.querySelector("#activity").scrollWidth <= 390'));
             } else {
-                self::assertSame(5, $page->locator('.systemNav [data-system-view]:not([data-system-view=server])')->count());
+                self::assertSame(['history', 'versions', 'trash', 'changes', 'recent', 'bookmarks'],
+                    $page->evaluate('Array.from(document.querySelectorAll(".systemNav [data-system-view]:not([data-system-view=server])"), link => link.dataset.systemView)'));
                 $page->click('.systemNav [data-system-view=recent]');
                 $page->waitForSelector('#shortcutNotice:has-text("Clearing site data")');
                 $page->click('#activityResults button[aria-label="Bookmark"]');

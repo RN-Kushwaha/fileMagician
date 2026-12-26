@@ -26,7 +26,7 @@ function normalizeReleaseVersion(string $tag): ?string
 }
 
 /** A clean checkout at exactly one valid release version may use its tag. */
-function releaseGitVersion(string $directory): ?string
+function releaseGitTag(string $directory): ?string
 {
     $root = releaseGit(['rev-parse', '--show-toplevel'], $directory);
     if ($root === null || realpath($root) !== realpath($directory)) return null;
@@ -40,7 +40,9 @@ function releaseGitVersion(string $directory): ?string
     $versions = [];
     foreach (preg_split('/\R/', $tags) as $tag) {
         $version = normalizeReleaseVersion($tag);
-        if ($version !== null) $versions[$version] = true;
+        if ($version !== null && (!isset($versions[$version]) || str_starts_with($tag, 'v'))) {
+            $versions[$version] = $tag;
+        }
     }
-    return count($versions) === 1 ? array_key_first($versions) : null;
+    return count($versions) === 1 ? reset($versions) : null;
 }

@@ -51,8 +51,11 @@ final class ManagerTest extends SiteTest
             $page = $this->page = $browser->newContext(['deviceScaleFactor'=>2])->newPage();
             $this->monitor($page);
             $page->setViewportSize(390, 844)->goto($site->url);
-            $code = $this->home . '/' . $page->locator('code')->textContent();
-            self::assertStringStartsWith(realpath($this->home) . '/filemagician-', realpath($code));
+            $directory = $page->locator('code.loginPath')->first()->textContent();
+            self::assertStringStartsWith(realpath($this->home) . '/filemagician-', $directory);
+            $codes = glob($directory . '/setup-code-*.txt');
+            self::assertCount(1, $codes);
+            [$code] = $codes;
             self::assertTrue($page->evaluate('document.documentElement.scrollWidth <= innerWidth'));
             $page->locator('#setupCode')->fill(file_get_contents($code));
             self::assertSame('site', $page->locator('#workspaceMode')->inputValue());
@@ -71,6 +74,10 @@ final class ManagerTest extends SiteTest
                 }))
                 JS));
             $page->locator('[name=create]')->click();
+            $page->waitForSelector('#setupBackupCodes');
+            $page->click('[data-backup-download]');
+            $page->locator('[data-backup-confirm] input')->check();
+            $page->click('[data-backup-continue]');
             $page->waitForSelector('[name=signin], [role=alert]');
             self::assertSame('', $page->evaluate('document.querySelector("[role=alert]")?.textContent ?? ""'));
             clearstatcache();
@@ -162,7 +169,7 @@ final class ManagerTest extends SiteTest
         $page->emulateMedia(['reducedMotion'=>'no-preference']);
     }
 
-    private function monitor(PageInterface $page): void
+    private function monitor(PageInterface $page, bool $allowDraftDiscard = false): void
     {
         $page->events()->onResponse(function ($response) {
             $path = parse_url($response->url(), PHP_URL_PATH);
@@ -171,7 +178,11 @@ final class ManagerTest extends SiteTest
                 $this->errors[] = $response->status() . ' ' . $path;
             }
         });
-        $page->events()->onDialog(function ($dialog) {
+        $page->events()->onDialog(function ($dialog) use ($allowDraftDiscard) {
+            if ($allowDraftDiscard && $dialog->type() === 'beforeunload') {
+                $dialog->accept();
+                return;
+            }
             $this->errors[] = 'Unexpected native dialog';
             $dialog->dismiss();
         });
@@ -215,7 +226,7 @@ JS));
         Expect::locator($page->locator('[data-path="scratch/source.txt"] svg[data-kind="text"]'))->toBeVisible();
         Expect::locator($page->locator('[data-path="scratch/sample.png"] svg[data-kind="image"]'))->toBeVisible();
         Expect::locator($page->locator('[data-path="scratch/notes.zip"] svg[data-kind="archive"]'))->toBeVisible();
-        Expect::locator($page->locator(':is(#treeNewFile,#treeNewFolder,#treeExpand,#treeCollapse) svg'))->toHaveCount(4);
+        Expect::locator($page->locator(':is(#treeExpand,#treeCollapse) svg'))->toHaveCount(2);
         $page->click('#fileLists .itemName[title="notes.zip"]');
         $page->click('#folderMoreButton')->click('#extract');
         Expect::locator($page->locator('#fileLists'))->toContainText('notes.txt');
@@ -320,14 +331,14 @@ JS));
         $page->click('[data-path="scratch/sample.png"]');
         $page->waitForSelector('#imageEditor img');
         $editor = $page->waitForPopup(fn() => $page->click('#editImage'));
-        $this->monitor($editor);
+        $this->monitor($editor, allowDraftDiscard: true);
         $editor->waitForSelector('html[data-mode=light][data-skin=green]');
         $editor->waitForSelector('.libraryItem');
         self::assertSame(0, $editor->locator('[data-library="all"], .libraryLabel')->count());
         self::assertSame('true', $editor->locator('[data-library="shapes"]')->getAttribute('aria-pressed'));
         Expect::locator($editor->locator('#libraryResults [data-shape]'))->toHaveCount(5);
         Expect::locator($editor->locator('#libraryResults [aria-label="Add Triangle"]'))->toHaveCount(1);
-        Expect::locator($editor->locator('#tools .libraryFilters > button'))->toHaveCount(1);
+        Expect::locator($editor->locator('#tools .libraryHeader > #libraryAdd'))->toBeVisible();
         self::assertSame(['shapes','icons','text','components'], $editor->locator('.libraryTabs')->evaluate(
             'nav => [...nav.querySelectorAll("button")].map(button => button.dataset.library)'
         ));
@@ -400,7 +411,7 @@ JS));
         Expect::locator($editor->locator('#layers > div'))->toHaveCount(1);
         $editor->locator('#librarySearch')->fill('star');
         $editor->click('[aria-label="Add Star"]');
-        Expect::locator($editor->locator('#msg'))->toContainText('Star added');
+        Expect::locator($editor->locator('#layers .selected'))->toHaveText('Star');
         $editor->click('#settingsHandler');
         $editor->waitForSelector('#settingsDrawer #settings[data-ready=true]');
         $editor->click('#settingsDrawer [data-close]');
@@ -465,7 +476,6 @@ JS));
         $layers = $editor->locator('#layers > div');
         $beforeGroup = $layers->count();
         $editor->click('[aria-label="Add Sale badge"]');
-        Expect::locator($editor->locator('#msg'))->toContainText('Sale badge added');
         Expect::locator($layers)->toHaveCount($beforeGroup + 1);
         Expect::locator($editor->locator('#layers .selected'))->toHaveText('Sale badge');
         $editor->click('#undo');
@@ -486,6 +496,7 @@ JS));
         $mouse->down();
         $mouse->move($box['x'] + $box['width']/2, $box['y'] + $box['height']/2, ['steps'=>6]);
         $mouse->up();
+        $editor->keyboard()->press('Enter');
         $hint = Expect::locator($editor->locator('#metadata #details'));
         $hint->toContainText('111 × 14');
         foreach (['undo','rotate','undo','redo'] as $button) {
@@ -620,7 +631,10 @@ JS);
     private function languageBundles(): void
     {
         $page = $this->page;
-        self::assertFalse($page->evaluate("performance.getEntriesByType('resource').some(r => r.name.includes('/js/ace-'))"));
+        self::assertSame([], $page->evaluate(<<<'JS'
+            () => performance.getEntriesByType('resource').map(resource => new URL(resource.name).pathname)
+                .filter(path => /\/ace-(web|code|php)\.js$/.test(path))
+            JS));
         self::assertSame(1, $page->evaluate(<<<'JS'
             () => performance.getEntriesByType('resource').filter(resource => new URL(resource.name).pathname.endsWith('/ace.js')).length
             JS));
@@ -673,7 +687,7 @@ JS, $modes));
         $tree->toBeHidden();
         Expect::locator($page->locator('#addFiles'))->toBeInViewport();
         $page->click('#toggleExplorer');
-        $page->click('#sidebarMore')->click('#consoleButton');
+        $page->click('#consoleButton');
         $page->waitForSelector('.xterm');
         Expect::locator($page->locator('#transcript'))->toContainText('Workspace');
         self::assertTrue($page->evaluate("document.querySelector('#console').scrollWidth <= innerWidth"));

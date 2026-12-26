@@ -62,7 +62,7 @@ final class CleanRoutesTest extends SiteTest
         $back = $prefix . '/' . $path . '?settings=image';
         $site->request($path . '?settings=image&image=ignored.png', status:302);
         self::assertSame($prefix . '/login?back=' . rawurlencode($back), $site->headers['location']);
-        $site->request('login', ['signin'=>'y', 'email'=>self::EMAIL, 'password'=>$this->password, 'back'=>$back], 302);
+        $site->signIn($this->password, ['back'=>$back], 'login');
         self::assertSame($back, $site->headers['location']);
         self::assertStringContainsString('Image editor', $site->request($path));
         $handle = $site->prepare('image/scratch/%2e%2e/test.png', null);
@@ -82,7 +82,7 @@ final class CleanRoutesTest extends SiteTest
         $back = $prefix . '/' . $path;
         $site->request($path . '&password=ignored', status:302);
         self::assertSame($prefix . '/login?back=' . rawurlencode($back), $site->headers['location']);
-        $site->request('login', ['signin'=>'y', 'email'=>self::EMAIL, 'password'=>$this->password, 'back'=>$back], 302);
+        $site->signIn($this->password, ['back'=>$back], 'login');
         self::assertSame($back, $site->headers['location']);
         self::assertStringContainsString('id="workspaceDatabase"', $site->request($path));
     }
@@ -97,9 +97,9 @@ final class CleanRoutesTest extends SiteTest
         $back = $prefix . '/' . $path;
         $site->request($path, status:302);
         self::assertSame($prefix . '/login?back=' . rawurlencode($back), $site->headers['location']);
-        $site->request('login', ['signin'=>'y', 'email'=>self::EMAIL, 'password'=>$this->password, 'back'=>$back], 302);
+        $site->signIn($this->password, ['back'=>$back], 'login');
         self::assertSame($back, $site->headers['location']);
-        self::assertStringContainsString('id="databaseRowDialog"', $site->request($path));
+        self::assertStringContainsString('id="dbRowDialog"', $site->request($path));
     }
     #[DataProvider('prefixes')]
     public function testReviewSignInKeepsPathAndCheckpointPair(string $prefix): void
@@ -112,7 +112,7 @@ final class CleanRoutesTest extends SiteTest
         $site->request('review/scratch%2Fexample%20%23%25.php?' . $query, status:302);
         $back = $prefix . '/review/scratch/example%20%23%25.php?' . $query;
         self::assertSame($prefix . '/login?back=' . rawurlencode($back), $site->headers['location']);
-        $site->request('login', ['signin'=>'y','email'=>self::EMAIL,'password'=>$this->password,'back'=>$back], 302);
+        $site->signIn($this->password, ['back'=>$back], 'login');
         self::assertSame($back, $site->headers['location']);
         self::assertStringContainsString('data-route-config=', $site->request('review/scratch/example%20%23%25.php?' . $query));
         $site->request('review/scratch%2F%2E%2E%2Fexample.php', status:404);
@@ -124,9 +124,9 @@ final class CleanRoutesTest extends SiteTest
         $site = $this->server(prefix:'manager%20space/');
         $query = '?review=scratch%2Fexample%20%23.php&line=123';
         $site->request($query, status:302);
-        $back = './' . $query;
-        self::assertSame('?route=login&back=' . rawurlencode($back), $site->headers['location']);
-        $site->request('?route=login', ['signin'=>'y','email'=>self::EMAIL,'password'=>$this->password,'back'=>$back], 302);
+        $back = '/manager%20space/' . $query;
+        self::assertSame('/manager%20space/?route=login&back=' . rawurlencode($back), $site->headers['location']);
+        $site->signIn($this->password, ['back'=>$back], '?route=login');
         self::assertSame($back, $site->headers['location']);
         self::assertStringContainsString('data-clean-routes="0"', $site->request($query));
     }
@@ -136,10 +136,47 @@ final class CleanRoutesTest extends SiteTest
         $this->unpack('manager space');
         $site = $this->server(prefix:'manager%20space/');
         $site->request(status:302);
-        self::assertSame('?route=login&back=.%2F', $site->headers['location']);
+        self::assertSame('/manager%20space/?route=login&back=.%2F', $site->headers['location']);
         $site->login($this->password);
         $body = $site->request('?route=files&operation=get_node&id=%2F');
         self::assertContains('scratch', array_column(json_decode($body, true, flags:JSON_THROW_ON_ERROR), 'text'));
+    }
+
+    #[DataProvider('prefixes')]
+    public function testWorkspacePanelSurvivesSignIn(string $prefix): void
+    {
+        $app = $this->unpack(rawurldecode(ltrim($prefix, '/')));
+        foreach ([false, true] as $clean) {
+            $settings = ['FM_TEST_ROOT'=>$app, 'FM_TEST_PREFIX'=>$prefix];
+            if (!$clean) $settings['FM_TEST_NO_REWRITE_FLAG'] = '1';
+            $site = $this->server($settings, prefix:ltrim($prefix, '/') . ($prefix ? '/' : ''),
+                router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'));
+            $target = $prefix . '/?panel=source';
+            $site->request('?panel=source', status:302);
+            self::assertSame($prefix . ($clean ? '/login?back=' : '/?route=login&back=') . rawurlencode($target), $site->headers['location']);
+            $site->signIn($this->password, ['back'=>$target], $clean ? 'login' : '?route=login');
+            self::assertSame($target, $site->headers['location']);
+            foreach (['bookmarks', 'terminal'] as $panel) {
+                $back = $prefix . '/?panel=' . $panel;
+                $site->request(($clean ? 'login' : '?route=login') . ($clean ? '?' : '&') . 'back=' . rawurlencode($back), status:302);
+                self::assertSame($back, $site->headers['location']);
+            }
+        }
+    }
+
+    #[DataProvider('prefixes')]
+    public function testPrettyServerSectionBackIsCanonicalizedWhenUsingFallback(string $prefix): void
+    {
+        $app = $this->unpack(rawurldecode(ltrim($prefix, '/')));
+        $site = $this->server(['FM_TEST_ROOT'=>$app, 'FM_TEST_PREFIX'=>$prefix, 'FM_TEST_NO_REWRITE_FLAG'=>'1'],
+            prefix:ltrim($prefix, '/') . ($prefix ? '/' : ''), router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'));
+        $back = $prefix . '/server/history?settings=shortcuts';
+        $target = $prefix . '/?route=server&view=history&settings=shortcuts';
+        $form = $site->request('?route=login&back=' . rawurlencode($back));
+        self::assertStringContainsString('name="back" value="' . htmlspecialchars($target) . '"', $form);
+        $site->signIn($this->password, ['back'=>$back]);
+        self::assertSame($target, $site->headers['location']);
+        self::assertStringContainsString('data-activity-view="history"', $site->request('?route=server&view=history'));
     }
 
     public function testEquivalentPercentEncodingInSubfolder(): void
@@ -150,7 +187,7 @@ final class CleanRoutesTest extends SiteTest
         $site->request(status:302);
         self::assertSame('/m%C3%A9/login?back=.%2F', $site->headers['location']);
         $back = '/m%c3%a9/image/scratch/test.png?settings=image';
-        $site->request('login', ['signin'=>'y', 'email'=>self::EMAIL, 'password'=>$this->password, 'back'=>$back], 302);
+        $site->signIn($this->password, ['back'=>$back], 'login');
         self::assertSame('/m%C3%A9/image/scratch/test.png?settings=image', $site->headers['location']);
     }
 

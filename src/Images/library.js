@@ -9,6 +9,7 @@ import { groupAsset, raster, restoreProject } from './project.js';
 import { presets, presetLayer, presetPreview } from './presets.js';
 import { readIcons, readPresets, removeIcon, removePreset, saveIcon, savePreset } from './userLibrary.js';
 import { canFillShape, closedShapeElement, shapePaint, styleShapePreview } from './shapeFinish.js';
+import { Connector } from './connectors.js';
 
 const textStyles = [
     ['Display','Make it count','Arial','bold','normal',1.4],
@@ -78,7 +79,7 @@ const primitives = [
     {name:'Rectangle', category:'Shapes', icon:RectangleHorizontal},
     {name:'Ellipse', category:'Shapes', icon:Ellipse},
     {name:'Triangle', category:'Shapes', icon:Triangle},
-    {name:'Line', category:'Shapes', icon:Minus},
+    {name:'Line', category:'Lines', icon:Minus},
     {name:'Arrow', category:'Arrows', icon:MoveRight},
 ];
 const shapeItems = [
@@ -93,6 +94,24 @@ const shapeVariants = shapeItems.flatMap(shape => {
         ...shape,name:shape.name + ' · ' + label,finish:label.toLowerCase(),
     }));
 });
+const lineIcon = [['path', {d:'M2 12h20', key:'line'}]];
+const lineItems = [
+    ['Thin line', 1],
+    ['Medium line', 3],
+    ['Thick line', 6],
+    ['Extra-thick line', 12],
+    ['Dashed line', 2, [6,4]],
+    ['Dotted line', 2, [0,5]],
+    ['Dash-dot line', 2, [6,4,0,4]],
+].map(([name, width, dash]) => ({
+    name, category:'Lines', type:'shapes', primitive:'Line', icon:lineIcon, lineStyle:{name,width,dash},
+}));
+const connectorItems = [
+    {name:'Straight connector', icon:Minus, connector:[[0,.5],[1,.5]]},
+    {name:'Elbow connector', icon:[['path', {d:'M2 6h10v12h10',key:'elbow'}]], connector:[[0,0],[.5,0],[.5,1],[1,1]]},
+    {name:'Arrow connector', icon:MoveRight, connector:[[0,.5],[1,.5]], heads:['none','arrow']},
+    {name:'Curved connector', icon:[['path', {d:'M2 18C5 3 19 3 22 18',key:'curve'}]], connector:[[0,.5],[1,.5]], curved:true},
+].map(item => ({...item,category:'Connectors',type:'shapes'}));
 
 export function setupLibrary({add, addShape, size, onCategory}) {
     const search = byId('librarySearch');
@@ -100,13 +119,14 @@ export function setupLibrary({add, addShape, size, onCategory}) {
     const results = byId('libraryResults');
     const count = byId('libraryCount');
     const addButton = byId('libraryAdd');
-    const finishes = document.querySelector('.shapeFinishes');
-    let finish = 'all';
+    const finish = byId('libraryFinish');
     let customIcons = [];
     let customPresets = [];
     let category = 'shapes';
     const items = [
         ...shapeItems,
+        ...lineItems,
+        ...connectorItems,
         ...shapeVariants,
         ...shapes.filter(shape => shape.category === 'Icons').map(shape => ({...shape, category:'Symbols', type:'icons'})),
         ...iconCollections.map(icon => ({...icon, type:'icons'})),
@@ -115,7 +135,7 @@ export function setupLibrary({add, addShape, size, onCategory}) {
         ...components.map(component => ({name:component[0], category:componentFamily[component[3]], type:'components', component})),
         ...presets.map(preset => ({...preset, type:'components', preset})),
     ];
-    const itemFinish = item => item.type === 'shapes' ? (item.finish ?? (finish === 'all' ? 'outline' : finish)) : 'outline';
+    const itemFinish = item => item.type === 'shapes' ? (item.finish ?? (finish.value === 'all' ? 'outline' : finish.value)) : 'outline';
 
     function renderFamilies() {
         const families = new Set(items.filter(item => item.type === category).map(item => item.category));
@@ -145,7 +165,7 @@ export function setupLibrary({add, addShape, size, onCategory}) {
             layer.label = item.name + (layers.length > 1 ? ' ' + (index+1) : '');
             layer.setCoords();
         }
-        if (add([groupAsset(layers,item.name)])) notify(item.name + ' added.');
+        add([groupAsset(layers,item.name)]);
     }
 
     function insertText(item) {
@@ -175,7 +195,7 @@ export function setupLibrary({add, addShape, size, onCategory}) {
             layers.splice(1,0,new Circle({left,top:top-h*.12,originX:'center',originY:'center',
                 radius:Math.min(h*.18,w*.15),fill:'#ffffff',opacity:.8,label:'Profile placeholder'}));
         }
-        if (add([groupAsset(layers,item.name)])) notify(item.name + ' added.');
+        add([groupAsset(layers,item.name)]);
     }
 
     async function insertCustom(icon) {
@@ -194,7 +214,7 @@ export function setupLibrary({add, addShape, size, onCategory}) {
         }
         object.label = icon.name;
         object.setCoords();
-        if (add([object])) notify(icon.name + ' added.');
+        add([object]);
     }
 
     function assetButton(item) {
@@ -203,7 +223,7 @@ export function setupLibrary({add, addShape, size, onCategory}) {
         button.className = 'libraryItem';
         button.title = 'Add ' + item.name;
         button.setAttribute('aria-label','Add ' + item.name);
-        if (item.primitive && !item.finish) button.dataset.shape = item.primitive;
+        if (item.primitive && !item.finish && !item.lineStyle) button.dataset.shape = item.primitive;
         const preview = document.createElement('span');
         preview.className = 'libraryPreview ' + (item.preset ? 'libraryPreset' : item.type);
         preview.setAttribute('aria-hidden', 'true');
@@ -215,7 +235,10 @@ export function setupLibrary({add, addShape, size, onCategory}) {
             preview.append(img);
         } else if (item.icon) {
             const svg = createElement(item.icon, {'aria-hidden':'true'});
-            if (item.type === 'shapes') styleShapePreview(svg,itemFinish(item));
+            if (item.lineStyle) {
+                svg.style.strokeWidth = item.lineStyle.width;
+                if (item.lineStyle.dash) svg.setAttribute('stroke-dasharray', item.lineStyle.dash.join(' '));
+            } else if (item.type === 'shapes') styleShapePreview(svg,itemFinish(item));
             preview.append(svg);
         }
         else if (item.style) {
@@ -236,12 +259,15 @@ export function setupLibrary({add, addShape, size, onCategory}) {
             button.disabled = true;
             try {
                 if (item.custom) await insertCustom(item.custom);
-                else if (item.primitive) addShape(item.primitive,itemFinish(item));
+                else if (item.connector) {
+                    const {width,height} = size();
+                    const points = item.connector.map(([x,y]) => ({x:width*(.25+x*.5),y:height*(.4+y*.2)}));
+                    add([new Connector(points, {label:item.name,stroke:byId('color').value,strokeWidth:3,strokeLineJoin:'round',
+                        strokeLineCap:'round'}, {heads:item.heads,curved:item.curved})]);
+                } else if (item.primitive) addShape(item.primitive,itemFinish(item),item.lineStyle);
                 else if (item.icon) await insertShape(item);
                 else if (item.style) insertText(item);
-                else if (item.preset) {
-                    if (add([presetLayer(item.preset,size())])) notify(item.name + ' added.');
-                }
+                else if (item.preset) add([presetLayer(item.preset,size())]);
                 else insertComponent(item);
             } catch (error) { fail(error); }
             finally { button.disabled = false; }
@@ -279,7 +305,7 @@ export function setupLibrary({add, addShape, size, onCategory}) {
             ...customPresets.map(custom => ({name:custom.name, category:'Saved', type:custom.type, custom})),
         ];
         const filtered = [...localItems, ...items].filter(item =>
-            (finish === 'all' || !item.finish) &&
+            (finish.value === 'all' || !item.finish) &&
             (global || (item.type === category && (!family.value || item.category === family.value))) &&
             (item.name + ' ' + item.category + ' ' + item.type + ' ' + (item.style?.[1] ?? '')).toLocaleLowerCase().includes(query));
         results.dataset.category = category;
@@ -317,11 +343,7 @@ export function setupLibrary({add, addShape, size, onCategory}) {
     }
     search.addEventListener('input', render);
     family.addEventListener('change', render);
-    finishes.onclick = event => {
-        const button = event.target.closest('[data-shape-finish]');
-        if (!button) return;
-        finish = button.dataset.shapeFinish;
-        for (const option of finishes.querySelectorAll('button')) option.setAttribute('aria-pressed',String(option === button));
+    finish.onchange = () => {
         const scroll = results.scrollTop;
         render();
         results.scrollTop = scroll;
@@ -329,7 +351,7 @@ export function setupLibrary({add, addShape, size, onCategory}) {
     const tabs = document.querySelectorAll('[data-library]');
     function showCategory(next, filter = '') {
         category = next;
-        finishes.hidden = category !== 'shapes';
+        finish.hidden = category !== 'shapes';
         search.value = '';
         onCategory(category);
         for (const tab of tabs) {

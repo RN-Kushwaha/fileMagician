@@ -18,12 +18,12 @@ final class Client
 
     public function __construct(public readonly string $url) {}
 
-    public function request(string $path = '', ?array $form = null, int $status = 200): string
+    public function request(string $path = '', ?array $form = null, int|array $status = 200): string
     {
         $handle = $this->prepare($path, $form);
         $body = curl_exec($handle);
         Assert::assertNotFalse($body, curl_error($handle));
-        Assert::assertSame($status, curl_getinfo($handle, CURLINFO_RESPONSE_CODE), $path . ' ' . substr($body, 0, 120));
+        Assert::assertContains(curl_getinfo($handle, CURLINFO_RESPONSE_CODE), (array) $status, $path . ' ' . substr($body, 0, 120));
         return $body;
     }
 
@@ -63,7 +63,7 @@ final class Client
 
     public function login(string $password, string $path = '?route=login'): string
     {
-        $this->request($path, ['signin'=>'y', 'email'=>SiteTest::EMAIL, 'password'=>$password], 302);
+        $this->signIn($password, path:$path);
         Assert::assertSame('./', $this->headers['location']);
         $home = $this->request();
         Assert::assertSame(1, preg_match('/name="csrf-token" content="([a-f0-9]+)"/', $home, $match));
@@ -71,6 +71,15 @@ final class Client
         return $home;
     }
 
+    public function signIn(string $password, array $fields = [], string $path = '?route=login', int $status = 302): string
+    {
+        $page = $this->request($path, status:$status === 302 ? [200, 302] : 200);
+        if (isset($this->headers['location'])) return $page;
+        Assert::assertSame(1, preg_match('/name="loginCsrf" value="([a-f0-9]+)"/', $page, $match));
+        return $this->request($path, $fields + [
+            'signin'=>'y', 'email'=>SiteTest::EMAIL, 'password'=>$password, 'loginCsrf'=>$match[1],
+        ], $status);
+    }
     public function files(string $operation, array $data, int $status = 200): array
     {
         $url = '?route=files&operation=' . $operation;

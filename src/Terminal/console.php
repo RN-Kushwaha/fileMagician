@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Workspace prompt, optional provider panel and saved links. The embedded
+ * Workspace prompt and optional provider panel. The embedded
  * terminal only loads after a click and handles its own login and commands.
  */
 if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
@@ -11,28 +11,28 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
     <div id="terminalGrip" class="resizeGrip" role="separator" aria-label="Terminal height" aria-orientation="horizontal" tabindex="0"></div>
     <header>
         <?php if ($provider || $localTerminalPort): ?>
-        <div class="terminalModes" role="group" aria-label="Terminal mode">
-            <button id="workspaceMode" aria-pressed="true" title="Workspace file commands">Workspace</button>
+        <div class="terminalModes toolbarControls" role="group" aria-label="Terminal mode">
+            <button id="terminalWorkspaceMode" aria-pressed="true" title="Workspace file commands">Workspace</button>
             <button id="systemMode" aria-pressed="false" title="Open the system terminal"
                     data-port="<?= $localTerminalPort ?? '' ?>">System</button>
         </div>
         <?php endif ?>
         <div id="terminalTabs" role="tablist" aria-label="Terminal tabs"></div>
-        <div class="terminalActions" role="group" aria-label="Terminal controls">
+        <div class="terminalActions toolbarControls" role="group" aria-label="Terminal controls">
             <button id="newConsole" title="New tab (Alt+T)" aria-label="New terminal tab"><i data-lucide="plus"></i></button>
-            <div id="terminalTools">
-                <div class="terminalToolGroup" role="group" aria-label="Split panes">
+            <div id="terminalTools" class="toolbarControls">
+                <div class="terminalToolGroup toolbarControls" role="group" aria-label="Split panes">
                     <button id="splitRight" title="Split right (Alt+D)" aria-label="Split vertically"><i data-lucide="columns-2"></i></button>
                     <button id="splitDown" title="Split down (Alt+Shift+D)" aria-label="Split horizontally"><i data-lucide="rows-2"></i></button>
                     <button id="closePane" title="Close pane (Alt+W)" aria-label="Close pane"><i data-lucide="trash-2"></i></button>
                 </div>
-                <div class="terminalToolGroup" role="group" aria-label="Terminal font size">
+                <div class="terminalToolGroup toolbarControls" role="group" aria-label="Terminal font size">
                     <button id="terminalFontDown" title="Decrease terminal font size" aria-label="Decrease terminal font size"></button>
                     <button id="terminalFontUp" title="Increase terminal font size" aria-label="Increase terminal font size"></button>
                 </div>
                 <?php if ($provider && !$localTerminalPort): ?>
                 <a id="providerLink" hidden target="_blank" rel="noopener noreferrer" title="Open System terminal separately"
-                   aria-label="Open System terminal separately" href="<?= htmlspecialchars($provider['url']) ?>"><i data-lucide="external-link"></i></a>
+                   aria-label="Open System terminal separately" href="<?= h($provider['url']) ?>"><i data-lucide="external-link"></i></a>
                 <?php endif ?>
                 <button id="minimizeConsole" title="Hide terminal" aria-label="Hide terminal"><i data-lucide="minus"></i></button>
             </div>
@@ -64,4 +64,3 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
         <small>Workspace uses file commands. System uses the provider’s shortcuts. Browsers may reserve some keys.</small>
     </div>
 </section>
-<?php require __DIR__ . '/hosting.php'; ?>

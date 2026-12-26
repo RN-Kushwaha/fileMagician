@@ -6,7 +6,7 @@ dev:
 	@npm run typecheck
 	@node tools/dev.mjs
 
-release:
+release: $(PHPUNIT)
 	@npm ci --include=dev --ignore-scripts --no-fund --no-audit
 	@npm run release
 

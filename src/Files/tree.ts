@@ -1,4 +1,4 @@
-import { routeUrl } from '../Shared/js/routes.js';
+import { projectId, routeUrl } from '../Shared/js/routes.js';
 import { makeFileDraggable, makeFolderDropTarget } from './drag.js';
 /**
  * Build the file tree on demand and remember expanded folders for this session. Route
@@ -27,7 +27,10 @@ const menu = document.querySelector<HTMLElement>('#actions')!;
 const search = document.querySelector<HTMLInputElement>('#searchString')!;
 const dialog = document.querySelector<HTMLElement>('#nameDialog')!;
 const name = dialog.querySelector('input')!;
-const expanded = new Set<string>(JSON.parse(sessionStorage.getItem('explorer.expanded') ?? '["/"]'));
+const treeScope = projectId ? '.' + projectId : '';
+const expandedKey = 'explorer.expanded' + treeScope;
+const selectionKey = 'explorer.selection' + treeScope;
+const expanded = new Set<string>(JSON.parse(sessionStorage.getItem(expandedKey) ?? '["/"]'));
 const children = new Map<string, Entry[]>();
 const nodes = new Map<string, TreeNode>();
 const pendingLoads = new Map<string, {generation: number; promise: Promise<void>}>();
@@ -114,7 +117,7 @@ export function refreshTree() {
 }
 
 function remember() {
-    sessionStorage.setItem('explorer.expanded', JSON.stringify([...expanded]));
+    sessionStorage.setItem(expandedKey, JSON.stringify([...expanded]));
 }
 
 function toggle(id: string) {
@@ -128,7 +131,7 @@ function toggle(id: string) {
 /** Follow right-pane navigation even when the destination has not been expanded yet. */
 export function revealFolder(id: string, folder = id) {
     selected = id;
-    sessionStorage.setItem('explorer.selection', id);
+    sessionStorage.setItem(selectionKey, id);
     expanded.add('/');
     let path = '';
     if (folder !== '/') {
@@ -144,7 +147,7 @@ export function revealFolder(id: string, folder = id) {
 
 function select(node: TreeNode) {
     selected = node.id;
-    sessionStorage.setItem('explorer.selection', selected);
+    sessionStorage.setItem(selectionKey, selected);
     if (node.type !== 'file' && !expanded.has(node.id)) toggle(node.id);
     else render();
     onSelect(node).catch(fail);
@@ -194,6 +197,21 @@ function row(node: TreeNode, level: number, match: boolean, open: boolean) {
         actions(node, event.clientX, event.clientY);
     };
     item.append(label);
+    if (type !== 'file') {
+        item.classList.add('entry-folder');
+        const controls = document.createElement('div');
+        controls.className = 'entry-folder-actions';
+        for (const [kind, title, glyph] of [
+            ['file', 'New file', FilePlus2], ['default', 'New folder', FolderPlus],
+        ] as const) {
+            const create = button(title + ' in ' + text, () => edit(node, title, create, kind));
+            create.append(createElement(glyph, {'aria-hidden':'true'}));
+            controls.append(create);
+        }
+        controls.append(more);
+        item.append(controls);
+        return item;
+    }
     if (id !== '/') {
         const remove = button('Delete ' + text, async () => {
             if (await decide('Move ' + node.text + ' to private trash?', 'Move to trash', remove)) {
@@ -209,7 +227,8 @@ function row(node: TreeNode, level: number, match: boolean, open: boolean) {
 }
 
 function render() {
-    const focused = tree.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.path : null;
+    const focused = tree.contains(document.activeElement)
+        ? document.activeElement?.closest('.entry')?.querySelector<HTMLElement>('.entry-name')?.dataset.path : null;
     const query = search.value.trim().toLocaleLowerCase();
     const list = document.createDocumentFragment();
     function visit(id: string, depth: number) {
@@ -254,8 +273,9 @@ function transfer(id: string, parent: string, copy: boolean) {
     return change(copy ? 'copy_node' : 'move_node', {id, parent}, parent);
 }
 
-export function askName(title: string, initial: string, submit: (value: string) => void, anchor = document.activeElement) {
+export function askName(title: string, initial: string, submit: (value: string) => void, anchor = document.activeElement, label = 'Name') {
     dialog.querySelector('h2')!.textContent = title;
+    dialog.querySelector('[data-name-label]')!.textContent = label;
     name.value = initial;
     dialog.querySelector('form')!.onsubmit = event => {
         event.preventDefault();
@@ -328,12 +348,6 @@ function actions(node: TreeNode, x: number, y: number) {
 
 export async function startTree(open: typeof onSelect, changed: typeof onChange) {
     onSelect = open;
-    const folder = () => {
-        const node = nodes.get(selected) ?? nodes.get('/')!;
-        return node.type === 'file' ? nodes.get(node.parent)! : node;
-    };
-    document.querySelector('#treeNewFile')!.addEventListener('click', event => edit(folder(), 'New file', event.currentTarget as Element, 'file'));
-    document.querySelector('#treeNewFolder')!.addEventListener('click', event => edit(folder(), 'New folder', event.currentTarget as Element, 'default'));
     document.querySelector('#treeCollapse')!.addEventListener('click', () => {
         expanded.clear(); expanded.add('/'); remember(); render();
     });
@@ -366,8 +380,8 @@ export async function startTree(open: typeof onSelect, changed: typeof onChange)
     dismissContextMenu(menu);
     document.querySelector('#logoutForm')!.addEventListener('submit', event => {
         if (event.defaultPrevented) return;
-        sessionStorage.removeItem('explorer.expanded');
-        sessionStorage.removeItem('explorer.selection');
+        sessionStorage.removeItem(expandedKey);
+        sessionStorage.removeItem(selectionKey);
     });
     await refresh();
 }

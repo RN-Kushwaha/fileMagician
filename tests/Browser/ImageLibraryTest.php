@@ -39,6 +39,14 @@ final class ImageLibraryTest extends SiteTest
             $page->waitForSelector('#profileButton');
             $page->goto($site->url . '?route=image&image=sample.png', ['waitUntil'=>'domcontentloaded']);
             $page->waitForSelector('#tools:not([disabled])');
+            self::assertTrue($page->evaluate(<<<'JS'
+() => {
+    const tabs = [...document.querySelectorAll('.inspectorTabs button')];
+    return tabs.map(button => button.dataset.inspector).join(' ') === 'properties grade size tools export' &&
+        tabs.every(button => button.getAttribute('aria-label') === button.title &&
+        button.querySelector('svg')?.getBoundingClientRect().width > 0 && button.offsetTop === tabs[0].offsetTop);
+}
+JS));
             $this->checkCenteredZoom($page);
             $fitted = $page->locator('#zoomLevel')->textContent();
             $page->click('#zoomIn');
@@ -46,20 +54,60 @@ final class ImageLibraryTest extends SiteTest
             $page->click('#zoomFit');
             Expect::locator($page->locator('#zoomLevel'))->toHaveText($fitted);
             $page->click('[data-inspector="size"]');
+            self::assertTrue($page->evaluate(<<<'JS'
+                () => {
+                    const resize = document.querySelector('#canvasResize button[type=submit]');
+                    const background = document.querySelector('#editCanvasBackground');
+                    const rotate = document.querySelector('#rotate');
+                    const size = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-control-size'));
+                    return [resize, background, rotate].every(button => button.offsetHeight === size)
+                        && resize.offsetWidth + background.offsetWidth < resize.parentElement.clientWidth
+                        && resize.offsetTop === background.offsetTop;
+                }
+                JS));
             $page->locator('#canvasWidth')->fill('256');
             Expect::locator($page->locator('#canvasHeight'))->toHaveValue('256');
             $page->click('#canvasResize button[type="submit"]');
             Expect::locator($page->locator('#canvasDimensions'))->toHaveText('256 × 256 px');
             $page->click('#undo');
             Expect::locator($page->locator('#canvasWidth'))->toHaveValue('512');
-            $page->click('[data-inspector="create"]');
-            $page->click('#createText');
+            $page->click('[data-library="text"]');
+            $page->click('#libraryAdd');
             Expect::locator($page->locator('#textComposer'))->toBeVisible();
             $page->click('#cancelTextComposer');
-            $page->click('[data-browse-assets="shapes"]');
+            $page->click('[data-library="shapes"]');
             $results = $page->locator('#libraryResults');
             Expect::locator($page->locator('#tools .libraryHeading'))->toHaveCount(0);
-            Expect::locator($page->locator('#tools [data-shape-finish="all"]'))->toHaveAttribute('aria-pressed','true');
+            Expect::locator($page->locator('#libraryFinish'))->toHaveValue('all');
+            self::assertTrue($page->locator('.assetLibrary')->evaluate(<<<'JS'
+                library => {
+                    const header = library.querySelector('.libraryHeader').getBoundingClientRect();
+                    const filters = library.querySelector('.libraryFilters').getBoundingClientRect();
+                    const results = library.querySelector('#libraryResults').getBoundingClientRect();
+                    const tabs = library.querySelector('.libraryTabs').getBoundingClientRect();
+                    const add = library.querySelector('#libraryAdd').getBoundingClientRect();
+                    return header.top === tabs.top && tabs.top === add.top && header.bottom <= filters.top
+                        && results.top - header.top < 65;
+                }
+                JS));
+            self::assertTrue($page->locator('.assetLibrary')->evaluate(<<<'JS'
+                library => {
+                    const root = document.documentElement.style;
+                    const original = root.getPropertyValue('--sidebar-width');
+                    root.setProperty('--sidebar-width', '190px');
+                    try {
+                        const header = library.querySelector('.libraryHeader');
+                        const filters = library.querySelector('.libraryFilters');
+                        const tabs = [...library.querySelectorAll('.libraryTabs button')];
+                        return header.scrollWidth === header.clientWidth && filters.scrollWidth === filters.clientWidth
+                            && tabs.every(button => getComputedStyle(button.querySelector('span')).display === 'none'
+                                && button.querySelector('svg').getBoundingClientRect().width > 0);
+                    } finally {
+                        if (original) root.setProperty('--sidebar-width', original);
+                        else root.removeProperty('--sidebar-width');
+                    }
+                }
+                JS));
             $page->click('[data-inspector="grade"]');
             $page->click('[aria-label="Decrease brightness"]');
             Expect::locator($page->locator('output[for="grade-brightness"]'))->toHaveText('-1%');
@@ -78,7 +126,7 @@ JS));
             Expect::locator($page->locator('#grade-brightness'))->toHaveValue('0');
             $page->click('[data-grade-look="Warm"]');
             Expect::locator($page->locator('#grade-warmth'))->toHaveValue('32');
-            $action = $page->locator('.libraryFilters > #libraryAdd');
+            $action = $page->locator('.libraryHeader > #libraryAdd');
             Expect::locator($action->locator('svg'))->toBeVisible();
             Expect::locator($action)->toHaveAttribute('aria-label','Add SVG shape');
             self::assertLessThanOrEqual(30, $action->boundingBox()['width']);
@@ -97,7 +145,7 @@ JS);
             self::assertGreaterThanOrEqual(300, $results->locator('.libraryItem')->count());
             $page->locator('#libraryFamily')->selectOption('Geometry');
             Expect::locator($results->locator('[aria-label="Add Trapezoid · Solid"]'))->toBeVisible();
-            $page->click('[data-shape-finish="tinted"]');
+            $page->locator('#libraryFinish')->selectOption('tinted');
             $page->click('[aria-label="Add Trapezoid"]');
             Expect::locator($page->locator('#layers .selected'))->toHaveText('Trapezoid');
             Expect::locator($page->locator('#fillStrength'))->toHaveValue('22');
@@ -111,6 +159,7 @@ JS);
             Expect::locator($page->locator('#layerMenu'))->toBeHidden();
 
             $page->click('[data-library="icons"]');
+            Expect::locator($page->locator('#libraryFinish'))->toBeHidden();
             Expect::locator($action)->toHaveAttribute('aria-label','Add icon or image');
             foreach (['libraryIconFile','overlayFile'] as $field) {
                 $action->click();
@@ -154,13 +203,117 @@ JS);
             Expect::locator($results->locator('.libraryItem'))->toHaveCount(8);
             $page->click('[aria-label="Add Editorial headline"]');
             Expect::locator($page->locator('#layers .selected'))->toHaveText('Editorial headline');
+            Expect::locator($page->locator('#msg .toastMessage:text-is("Editorial headline added.")'))->toHaveCount(0);
             $page->click('#ungroup');
             Expect::locator($page->locator('#layers'))->toContainText('A closer look');
+            $page->click('[data-library="shapes"]');
+            $page->locator('#libraryFamily')->selectOption('Lines');
+            $linePresets = ['Thin line'=>[1, null], 'Medium line'=>[3, null], 'Thick line'=>[6, null],
+                'Extra-thick line'=>[12, null], 'Dashed line'=>[2, [6, 4]], 'Dotted line'=>[2, [0, 5]],
+                'Dash-dot line'=>[2, [6, 4, 0, 4]]];
+            foreach ($linePresets as $label=>[$width, $dash]) {
+                $button = $results->getByRole('button', ['name'=>'Add ' . $label, 'exact'=>true]);
+                self::assertSame($dash === null ? null : implode(' ', $dash), $button->locator('svg')->getAttribute('stroke-dasharray'));
+                $button->click();
+                Expect::locator($page->locator('#layers .selected'))->toHaveText($label);
+                Expect::locator($page->locator('#brushSize'))->toHaveValue((string)$width);
+            }
+            $page->locator('#libraryFamily')->selectOption('');
+            foreach ([['Rectangle', 120, 160], ['Ellipse', 392, 350]] as [$name, $x, $y]) {
+                $results->getByRole('button', ['name'=>'Add ' . $name, 'exact'=>true])->click();
+                foreach (['X'=>$x, 'Y'=>$y] as $axis=>$position) {
+                    $page->locator('#layer' . $axis)->fill((string)$position);
+                    $page->locator('#layer' . $axis)->press('Tab');
+                }
+            }
+            $page->locator('#libraryFamily')->selectOption('Connectors');
+            $results->getByRole('button', ['name'=>'Add Straight connector', 'exact'=>true])->click();
+            Expect::locator($page->locator('#connectorSettings'))->toBeVisible();
+            $page->locator('#connectorStartHead')->selectOption('circle');
+            $page->locator('#connectorEndHead')->selectOption('arrow');
+            $page->click('#connectorAddBend');
+            $artboard = $page->locator('#canvas .upper-canvas')->boundingBox();
+            $move = static function (float $x, float $y) use ($page, $artboard): void {
+                $page->mouse()->move($artboard['x'] + $x*$artboard['width']/512,
+                    $artboard['y'] + $y*$artboard['height']/512, ['steps'=>5]);
+            };
+            foreach ([[256,256,256,220], [128,256,235,160], [384,256,277,350]] as [$x,$y,$nextX,$nextY]) {
+                $move($x,$y);
+                $page->mouse()->down();
+                $move($nextX,$nextY);
+                $page->mouse()->up();
+            }
+            $move(266.5,285);
+            $page->mouse()->down();
+            $page->mouse()->up();
+            $move(266.5,285);
+            $page->mouse()->down();
+            $move(312,273);
+            $page->mouse()->up();
+            $page->click('#connectorAddBend');
+            $page->click('#connectorAddBend');
+
+            $results->getByRole('button', ['name'=>'Add Curved connector', 'exact'=>true])->click();
+            Expect::locator($page->locator('#connectorPath'))->toHaveValue('curved');
+            foreach ([[213.3,184.3,185,120], [128,256,235,160], [384,256,277,350]] as [$x,$y,$nextX,$nextY]) {
+                $move($x,$y);
+                $page->mouse()->down();
+                $move($nextX,$nextY);
+                $page->mouse()->up();
+            }
+            $page->locator('#connectorPath')->selectOption('straight');
+            $page->locator('#connectorPath')->selectOption('curved');
+            $page->click('#layers button[aria-label="Ellipse"]');
+            $page->locator('#layerX')->fill('410');
+            $page->locator('#layerX')->press('Tab');
             $page->click('[data-inspector="export"]')->click('#saveProject');
             Expect::locator($page->locator('#msg'))->toContainText('sample.fm.json');
             $project = json_decode(file_get_contents($this->workspace . '/sample.fm.json'),true,flags:JSON_THROW_ON_ERROR);
             self::assertSame(32,$project['layers'][0]['grade']['warmth']);
             self::assertStringContainsString(',0.35)',$project['layers'][1]['fill']);
+            $layers = array_column($project['layers'], null, 'label');
+            foreach ($linePresets as $label=>[$width, $dash]) {
+                self::assertSame($width, $layers[$label]['strokeWidth']);
+                self::assertSame($dash, $layers[$label]['strokeDashArray'] ?? null);
+            }
+            $connector = $layers['Straight connector'];
+            self::assertSame(['circle','arrow'], $connector['connector']['heads']);
+            self::assertCount(6, $connector['points']);
+            self::assertTrue(in_array(312, array_map(static fn($point) => (int)round($point['x']), $connector['points']), true));
+            self::assertSame([
+                ['id'=>$layers['Rectangle']['layerId'], 'side'=>'right'],
+                ['id'=>$layers['Ellipse']['layerId'], 'side'=>'left'],
+            ], $connector['connector']['links']);
+            self::assertEqualsWithDelta(295, end($connector['points'])['x'], 2);
+            $curve = $layers['Curved connector'];
+            self::assertTrue($curve['connector']['curved']);
+            self::assertEqualsWithDelta(-136, $curve['connector']['curves'][0][0]['y'], 2);
+            self::assertSame($connector['connector']['links'], $curve['connector']['links']);
+            $reopened = $page->context()->newPage();
+            $reopened->goto($site->url . '?route=image&image=sample.fm.json');
+            $reopened->click('#layers button[aria-label="Straight connector"]');
+            Expect::locator($reopened->locator('#connectorEndHead'))->toHaveValue('arrow');
+            $reopened->click('#layers button[aria-label="Curved connector"]');
+            Expect::locator($reopened->locator('#connectorPath'))->toHaveValue('curved');
+            $reopened->click('#layers button[aria-label="Ellipse"]');
+            $reopened->locator('#layerX')->fill('385');
+            $reopened->locator('#layerX')->press('Tab');
+            $reopened->click('[data-inspector="export"]')->click('#saveProject');
+            Expect::locator($reopened->locator('#msg'))->toContainText('sample (1).fm.json');
+            $copy = json_decode(file_get_contents($this->workspace . '/sample (1).fm.json'),true,flags:JSON_THROW_ON_ERROR);
+            $copiedLayers = array_column($copy['layers'],null,'label');
+            foreach (['Straight connector','Curved connector'] as $label) {
+                self::assertEqualsWithDelta(270, $copiedLayers[$label]['points'][array_key_last($copiedLayers[$label]['points'])]['x'], 2);
+            }
+            self::assertSame($curve['connector']['curves'], $copiedLayers['Curved connector']['connector']['curves']);
+            $reopened->click('#layers button[aria-label="Curved connector"]');
+            $reopened->click('#connectorAddBend');
+            $reopened->click('#connectorAddBend');
+            $reopened->click('#connectorRemoveBend');
+            Expect::locator($reopened->locator('#connectorRemoveBend'))->toBeEnabled();
+            $reopened->click('#connectorRemoveBend');
+            Expect::locator($reopened->locator('#connectorRemoveBend'))->toBeDisabled();
+            $reopened->close();
             $this->checkColorReplacement($page,$site->url);
             $page->setViewportSize(700, 750);
             $this->checkCenteredZoom($page);

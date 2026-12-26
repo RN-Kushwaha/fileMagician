@@ -1,16 +1,22 @@
 /**
  * Watch browser assets and start a loopback development server after the first build.
- * Generate temporary credentials only when both login settings are absent.
+ * Use browser account setup unless credentials are supplied in the environment.
  */
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute } from 'node:path';
 import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 
 const env = { ...process.env };
+const environmentAccount = 'FILEMAGICIAN_EMAIL' in env || 'FILEMAGICIAN_PASSWORD_HASH' in env;
+if (environmentAccount && (!env.FILEMAGICIAN_EMAIL || !env.FILEMAGICIAN_PASSWORD_HASH)) {
+    console.error('Set both FILEMAGICIAN_EMAIL and FILEMAGICIAN_PASSWORD_HASH or unset both.');
+    process.exit(1);
+}
 env.FILEMAGICIAN_DEV_HOME = homedir();
 delete env.FILEMAGICIAN_DEV_WORKSPACE;
 const localConfig = new URL('../storage/dev.json', import.meta.url);
@@ -33,6 +39,8 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) {
     throw new Error('FILEMAGICIAN_DEV_PORT must be between 1024 and 65535.');
 }
 env.FILEMAGICIAN_DEV_PORT = String(port);
+const state = env.FILEMAGICIAN_STATE || fileURLToPath(new URL('../storage/state', import.meta.url));
+
 delete env.FILEMAGICIAN_DEV_TERMINAL_PORT;
 delete env.FILEMAGICIAN_DEV_TERMINAL_SECRET;
 let terminal;
@@ -46,18 +54,6 @@ if (env.FILEMAGICIAN_DEV_TERMINAL !== '0') {
     } catch (error) {
         console.error('Local System terminal unavailable:', error.message);
     }
-}
-
-let temporaryPassword;
-if (!env.FILEMAGICIAN_EMAIL && !env.FILEMAGICIAN_PASSWORD_HASH) {
-    temporaryPassword = randomBytes(16).toString('hex');
-    env.FILEMAGICIAN_EMAIL = 'dev@filemagician.com';
-    env.FILEMAGICIAN_PASSWORD_HASH = execFileSync('php', [
-        '-r', 'echo password_hash(stream_get_contents(STDIN), PASSWORD_DEFAULT);',
-    ], { input: temporaryPassword, encoding: 'utf8' });
-} else if (!env.FILEMAGICIAN_EMAIL || !env.FILEMAGICIAN_PASSWORD_HASH) {
-    console.error('Set both FILEMAGICIAN_EMAIL and FILEMAGICIAN_PASSWORD_HASH or unset both.');
-    process.exit(1);
 }
 
 // Vite performs the initial build and keeps watching the same inputs.
@@ -97,12 +93,15 @@ watcher.on('event', event => {
         console.error(line);
         if (announced || !line.includes('Development Server (http://' + address + ') started')) return;
         announced = true;
-        console.error('\nLocal sign-in: http://' + address + '/login');
+        const login = 'http://' + address + '/login';
+        console.error('\nLocal sign-in: ' + login);
+        console.error('Private state: ' + state);
+        if (!environmentAccount) {
+            console.error('Use your existing account or create one on the first visit.\n');
+            return;
+        }
         console.error('Local email: ' + env.FILEMAGICIAN_EMAIL);
-        console.error(temporaryPassword
-            ? 'Local password: ' + temporaryPassword + '\n'
-            : 'Local password: use the password for your configured FILEMAGICIAN_PASSWORD_HASH.\n');
-        temporaryPassword = undefined;
+        console.error('Use the password for your configured FILEMAGICIAN_PASSWORD_HASH.\n');
     });
     server.on('error', error => {
         console.error(error.message);

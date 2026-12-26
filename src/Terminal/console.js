@@ -2,7 +2,6 @@
  * Coordinate terminal tabs, pane focus and the optional provider. Workspace
  * commands use the file API. A provider handles its own keys and authentication.
  */
-import './hosting.js';
 import { createElement, X, Maximize, Minimize, ZoomIn, ZoomOut } from 'lucide';
 import { byId, csrf, fileEvents, fail } from '../Shared/js/api.js';
 import { workspace } from './workspace.js';
@@ -12,7 +11,7 @@ const panel = byId('console');
 const toggle = byId('consoleButton');
 const expand = byId('expandConsole');
 const provider = byId('providerLink');
-const workspaceMode = byId('workspaceMode');
+const workspaceMode = byId('terminalWorkspaceMode');
 const systemMode = byId('systemMode');
 const port = Number(systemMode?.dataset.port);
 const fontDown = byId('terminalFontDown'), fontUp = byId('terminalFontUp');
@@ -58,8 +57,7 @@ function hide() {
     restore();
     panel.hidden = true;
     toggle.setAttribute('aria-expanded','false');
-    const overflow = byId('sidebarOverflow');
-    (overflow?.contains(toggle) && !overflow.matches(':popover-open') ? byId('sidebarMore') : toggle).focus();
+    toggle.focus();
 }
 function closeTab(tab) {
     const index = tabs.indexOf(tab);

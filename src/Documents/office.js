@@ -101,7 +101,7 @@ function editCopy(source, id, directory) {
                 dialog.classList.remove('dirty');
                 hidePanel(dialog);
                 refreshTree();
-                notify('Saved ' + saved);
+                notify(saved.staged ? 'Staged ' + saved.name + ' in the Publish queue.' : 'Saved ' + saved.name);
             }
         } catch (error) { status.textContent = error.message; }
         finally { if (dialog.hasAttribute('open')) dialog.inert = false; }

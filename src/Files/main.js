@@ -4,10 +4,10 @@ import { routeUrl, workspaceItemFromUrl } from '../Shared/js/routes.js';
  * counter prevents late responses from replacing the current view.
  */
 import { showPanel, hidePanel, decide } from '../Shared/js/panels.js';
-import { createIcons, FileDiff, FolderPlus, ChevronsUpDown, ChevronsDownUp, FilePlus2, FolderUp, LogOut, Ellipsis, FolderTree, GitBranch, Bookmark, History, Pencil, Columns2, Rows2, Keyboard, Minus, Maximize, X, Check, Info, ExternalLink, PanelLeft, Plus, RefreshCw, Search, Replace, Download, Image as ImageIcon, Settings, Server, Save, Trash2, ArchiveRestore, Sparkles, Terminal, UserRound, Link2 } from 'lucide';
+import { createIcons, FileClock, ChevronDown, TextSearch, ListChecks, FileDiff, FolderPlus, ChevronsUpDown, ChevronsDownUp, FilePlus2, FolderUp, LogOut, Ellipsis, FolderTree, GitBranch, Bookmark, History, Pencil, Columns2, Rows2, Keyboard, Minus, Maximize, X, Check, Info, ExternalLink, PanelLeft, Plus, RefreshCw, Search, Replace, Download, Image as ImageIcon, Settings, Server, Save, Trash2, ArchiveRestore, Sparkles, Terminal, UserRound, Link2 } from 'lucide';
 import { startTree, refreshTree, revealFolder } from './tree';
 import { byId, fail, fileEvents, metadata, request, setStatusDetails, show, statusSeparator } from '../Shared/js/api.js';
-import { activateOpenTab, loadAce, newTab, openEditor, refreshRestoredTab } from '../Editor/editor.js';
+import { activateOpenTab, goToEditorLine, loadAce, newTab, openEditor, refreshRestoredTab } from '../Editor/editor.js';
 import { parentOf, recordLocation, renderFolderPath, showFolder, startFolders } from '../Uploads/uploads.js';
 import { switchSidebar } from './sidebar.js';
 import { preference } from '../Shared/js/preferences.js';
@@ -15,6 +15,7 @@ import { binding, matchesShortcut, shortcutLabel } from '../Shared/js/keybinding
 import { startSourceControl } from '../SourceControl/panel.js';
 import { reviewFromUrl } from '../SourceControl/review-url.js';
 import { startBookmarks } from '../Storage/bookmarks.js';
+import { startProjectNotes } from '../Storage/project-notes.js';
 import { startConsole } from '../Terminal/console.js';
 import { openOffice } from '../Documents/office.js';
 import { showSkeleton } from '../Shared/js/loading.js';
@@ -22,6 +23,9 @@ import { mediaPreview } from './media-preview.js';
 import { copyLinks, copyPathActions } from './clipboard.js';
 import { closeProfile, startProfile } from '../Auth/profile.js';
 import { startSettingsDrawer } from '../Shared/js/systemView.js';
+import { allowDiscardingDrafts } from '../Shared/js/session.js';
+import { startWorkspaceSearch } from './workspace-search.js';
+import { startWorkspaceBackup } from './workspace-backup.js';
 
 let directory = '/';
 let selection = 0;
@@ -216,7 +220,7 @@ byId('imageZoom').onclick = () => {
     control.setAttribute('aria-label', control.title);
 };
 
-createIcons({icons: {FileDiff, FolderPlus, ChevronsUpDown, ChevronsDownUp, FolderTree, GitBranch, Bookmark, History, Pencil, Columns2, Rows2, Keyboard, Minus, Maximize, X, Check, Info, ExternalLink, FilePlus2, FolderUp, LogOut, Ellipsis, PanelLeft, Plus, RefreshCw, Search, Replace, Download, Image:ImageIcon, Settings, Server, Save, Trash2, ArchiveRestore, Sparkles, Terminal, UserRound, Link2}});
+createIcons({icons: {FileClock, ChevronDown, TextSearch, ListChecks, FileDiff, FolderPlus, ChevronsUpDown, ChevronsDownUp, FolderTree, GitBranch, Bookmark, History, Pencil, Columns2, Rows2, Keyboard, Minus, Maximize, X, Check, Info, ExternalLink, FilePlus2, FolderUp, LogOut, Ellipsis, PanelLeft, Plus, RefreshCw, Search, Replace, Download, Image:ImageIcon, Settings, Server, Save, Trash2, ArchiveRestore, Sparkles, Terminal, UserRound, Link2}});
 
 function refreshPanel() {
     const version = selection;
@@ -231,6 +235,13 @@ byId('refreshHandler').onclick = () => {
     if (!byId('sourcePanel').hidden) refreshSource();
 };
 startFolders(select, () => directory);
+startWorkspaceSearch(async item => {
+    try {
+        await select({id:item.id, type:'file', text:item.id.split('/').at(-1), parent:parentOf(item.id)});
+        goToEditorLine(item.id,item.line);
+    } catch (error) { fail(error); }
+});
+startWorkspaceBackup();
 byId('new-tab').onclick = byId('newFile').onclick = async () => {
     const version = ++selection;
     try {
@@ -241,17 +252,19 @@ byId('new-tab').onclick = byId('newFile').onclick = async () => {
     }
 };
 byId('sidebarExplorer').onclick = () => switchSidebar('sidebarExplorer');
+byId('sidebarWorkspace').onclick = () => switchSidebar('sidebarExplorer');
 const settingsDrawer = startSettingsDrawer();
-for (const id of ['sidebarExplorer', 'sidebarSource', 'sidebarBookmarks', 'consoleButton']) {
-    byId(id).addEventListener('click', () => hidePanel(settingsDrawer), true);
+for (const id of ['sidebarWorkspace', 'sidebarExplorer', 'sidebarSource', 'sidebarBookmarks', 'sidebarNotes', 'consoleButton']) {
+    byId(id)?.addEventListener('click', () => hidePanel(settingsDrawer), true);
 }
 const logout = byId('logoutForm');
 let confirmedLogout = false;
 logout.onsubmit = async event => {
-    if (confirmedLogout || !document.querySelector('.tab.unsaved, .officeDraft.dirty')) return;
+    if (confirmedLogout || !document.querySelector('.tab.unsaved, .officeDraft.dirty, #notesPanel[data-unsaved]')) return;
     event.preventDefault();
     if (await decide('Discard unsaved edits and sign out?', 'Sign out', closeProfile())) {
         confirmedLogout = true;
+        allowDiscardingDrafts();
         logout.requestSubmit();
     }
 };
@@ -262,6 +275,7 @@ const refreshSource = startSourceControl(path => {
     refreshRestoredTab(path).catch(fail);
 }, path => select({id:path, type:'file', text:path.split('/').at(-1), parent:parentOf(path)}).catch(fail));
 startBookmarks(select, switchSidebar);
+startProjectNotes();
 startConsole(() => directory, select, refreshPanel);
 byId('consoleButton').addEventListener('click', () => { if (mobile.matches) explorer(false); });
 function restoreLocation(entry) {

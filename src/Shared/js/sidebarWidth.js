@@ -1,7 +1,7 @@
 // Load the saved width before the browser lays out the sidebar.
 (() => {
-    const key = 'fileMagician.sidebarWidth';
     const root = document.documentElement;
+    const key = root.dataset.sidebarWidthKey ?? 'fileMagician.sidebarWidth';
     function restoreSidebarWidth() {
         try {
             const width = Number(localStorage.getItem(key));

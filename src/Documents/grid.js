@@ -4,7 +4,7 @@
  */
 export function grid(container, rows, changed) {
     const bar = document.createElement('div');
-    bar.className = 'toolbar gridBar';
+    bar.className = 'toolbar gridBar toolbarControls';
     const area = document.createElement('div');
     area.className = 'gridScroll';
     const count = document.createElement('small');

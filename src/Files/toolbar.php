@@ -3,17 +3,20 @@ declare(strict_types=1);
 
 /** File navigation, selection and preview controls for the shared titlebar. */
 if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
-?>
-    <div class="folderControls" id="folderNav" role="group" aria-label="Workspace navigation"></div>
-    <div id="folderToolbar" aria-label="Folder toolbar" role="group" hidden>
+
+function renderFileToolbar(): void
+{
+    ?>
+    <div class="folderControls toolbarControls" id="folderNav" role="group" aria-label="Workspace navigation"></div>
+    <div id="folderToolbar" class="toolbarControls" aria-label="Folder toolbar" role="group" hidden>
         <h1 id="folderName"></h1>
-        <div class="folderControls" id="folderTools" role="group" aria-label="Create and upload">
-            <div class="folderControls" id="folderCreateTools" role="group" aria-label="Create items"></div>
+        <div class="folderControls toolbarControls" id="folderTools" role="group" aria-label="Create and upload">
+            <div class="folderControls toolbarControls" id="folderCreateTools" role="group" aria-label="Create items"></div>
         </div>
-        <div class="folderControls" id="folderSelection" role="group" aria-label="Selection">
+        <div class="folderControls toolbarControls" id="folderSelection" role="group" aria-label="Selection">
             <button type="button" id="selectAll" title="Select all" aria-label="Select all" aria-pressed="false" disabled></button>
         </div>
-        <div class="folderControls" id="folderViews" role="group" aria-label="Folder views"></div>
+        <div class="folderControls toolbarControls" id="folderViews" role="group" aria-label="Folder views"></div>
         <button id="folderMoreButton" popovertarget="folderMore" title="More folder actions" aria-label="More folder actions"></button>
         <div id="folderMore" class="menu" popover aria-label="Folder actions">
             <div id="folderItemActions" role="group" aria-label="Item actions"></div>
@@ -43,7 +46,7 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
             <label class="hiddenFilesOption"><input type="checkbox" id="folderHidden"> Show hidden files</label>
         </div>
     </div>
-    <div id="previewToolbar" role="group" aria-label="File preview toolbar" hidden>
+    <div id="previewToolbar" class="toolbarControls" role="group" aria-label="File preview toolbar" hidden>
         <div class="previewInfo"><strong id="previewName"></strong><small id="previewDetails"></small></div>
         <button id="imageZoom" class="previewAction" data-image-action type="button" title="Show image at actual size" aria-label="Show image at actual size">Fit</button>
         <a id="downloadImage" class="previewAction" data-image-action aria-label="Download image" title="Download image"><i data-lucide="download"></i></a>
@@ -54,3 +57,5 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
             <div data-copy-path></div>
         </div>
     </div>
+    <?php
+}

@@ -7,14 +7,35 @@ const encodeSegment = value => encodeURIComponent(value).replace(/[!'()*]/g, c =
 let encodedReviewSlashes = true;
 let reviewProbe;
 
+function routeSegments(route) {
+    const baseSegments = base.split('/').filter(Boolean);
+    const segments = location.pathname.split('/').slice(1);
+    const matches = baseSegments.every((part, index) => decodeURIComponent(part) === decodeURIComponent(segments[index] || ''));
+    return matches && segments[baseSegments.length] === route && segments.length > baseSegments.length + 1
+        ? segments.slice(baseSegments.length + 1) : null;
+}
+
+function workspacePathFromUrl(route, parameter) {
+    try {
+        const segments = routeSegments(route);
+        if (segments === null) return new URLSearchParams(location.search).get(parameter);
+        const parts = segments.map(decodeURIComponent);
+        return parts.every(part => part && part !== '.' && part !== '..' && !part.includes('/') && !part.includes('\\')) ? parts.join('/') : null;
+    } catch { return null; }
+}
+
+function validWorkspaceItem(path) {
+    const parts = path.split('/');
+    const bytes = new TextEncoder();
+    return path !== '' && bytes.encode(path).length <= 2048 && parts.length <= 32 && parts.every(part =>
+        bytes.encode(part).length <= 255 && !['', '.', '..', '.git', '.gitkeep'].includes(part.toLowerCase())
+        && !/[\\\p{Cc}\uD800-\uDFFF]/u.test(part));
+}
+
 export function reviewItemFromUrl() {
     try {
-        const baseSegments = base.split('/').filter(Boolean);
-        const pathSegments = location.pathname.split('/').slice(1);
-        const matchesBase = baseSegments.every((part, index) => decodeURIComponent(part) === decodeURIComponent(pathSegments[index] || ''));
-        if (matchesBase && pathSegments[baseSegments.length] === config.reviewItems && pathSegments.length > baseSegments.length + 1) {
-            return decodeURIComponent(pathSegments.slice(baseSegments.length + 1).join('/'));
-        }
+        const segments = routeSegments(config.reviewItems);
+        if (segments !== null) return decodeURIComponent(segments.join('/'));
         return new URLSearchParams(location.search).get('review');
     }
     catch { return null; }
@@ -29,24 +50,12 @@ export function ensureReviewPath() {
 }
 
 export function workspaceItemFromUrl() {
-    const prefix = base + config.workspaceItems + '/';
-    if (location.pathname.startsWith(prefix)) {
-        return location.pathname.slice(prefix.length).split('/').map(decodeURIComponent).join('/');
-    }
-    return new URLSearchParams(location.search).get('open');
+    return workspacePathFromUrl(config.workspaceItems, 'open');
 }
 
 export function imageItemFromUrl() {
-    try {
-        const baseSegments = base.split('/').filter(Boolean);
-        const segments = location.pathname.split('/').slice(1);
-        const matchesBase = baseSegments.every((part, index) => decodeURIComponent(part) === decodeURIComponent(segments[index] || ''));
-        if (matchesBase && segments[baseSegments.length] === config.paths.image && segments.length > baseSegments.length + 1) {
-            const parts = segments.slice(baseSegments.length + 1).map(decodeURIComponent);
-            return parts.every(part => part && part !== '.' && part !== '..' && !part.includes('/') && !part.includes('\\')) ? parts.join('/') : null;
-        }
-        return new URLSearchParams(location.search).get('image');
-    } catch { return null; }
+    if (location.pathname === base + config.paths.imageNew || new URLSearchParams(location.search).get('route') === 'imageNew') return null;
+    return workspacePathFromUrl(config.paths.image, 'image');
 }
 
 export function settingsSectionFromUrl() {
@@ -64,17 +73,19 @@ export function withSettingsState(url, section = settingsSectionFromUrl()) {
 }
 
 export const assetUrl = path => base + config.assets + path;
+export const projectId = config.projectId ?? config.project;
 
 export function routeUrl(route, values = {}) {
     if (!Object.hasOwn(config.paths, route)) throw new Error('Unknown route: ' + route);
     const params = new URLSearchParams(values);
     params.delete('route');
+    if (config.project && !params.has('project') && !['login', 'recover', 'projects'].includes(route)) params.set('project', config.project);
     if (!clean) {
-        if (route === 'manager') return params.size ? '?' + encodeQuery(params) : './';
+        if (route === 'manager') return base + (params.size ? '?' + encodeQuery(params) : '');
         if (route === 'recover') { route = 'login'; params.set('recover', '1'); }
         const query = new URLSearchParams({route});
         for (const [key, value] of params) query.append(key, value);
-        return '?' + encodeQuery(query);
+        return base + '?' + encodeQuery(query);
     }
     let path = config.paths[route];
     const key = config.pageSections[route];
@@ -94,9 +105,8 @@ export function routeUrl(route, values = {}) {
     }
     if (route === 'image' && params.has('image')) {
         const id = params.get('image');
-        const parts = id.split('/');
-        if (id && parts.every(part => part && part !== '.' && part !== '..' && !part.includes('\\'))) {
-            path += '/' + parts.map(encodeSegment).join('/');
+        if (path + '/' + id !== config.paths.imageNew && validWorkspaceItem(id)) {
+            path += '/' + id.split('/').map(encodeSegment).join('/');
             params.delete('image');
         }
     }

@@ -4,13 +4,26 @@ declare(strict_types=1);
 /** Render controls for the requested settings section. */
 if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
 ?>
-<?php if ($section === 'workspace'): ?>
+<?php if ($section === 'backup'): ?>
+    <?php
+    $account = loginCredentials();
+    $environmentManaged = usesEnvAccount();
+    $recent = ($_SESSION['started'] ?? 0) >= time() - 300;
+    $error = null;
+    $remaining = count($account['backupCodes'] ?? []);
+    backupCodeControls(error: $error, environmentManaged: $environmentManaged, remaining: $remaining, recent: $recent, account: $account);
+    ?>
+<?php elseif ($section === 'workspace' && !$hasWorkspace): ?>
+    <p>Open a project to view its workspace folder.</p>
+<?php elseif ($section === 'workspace'): ?>
     <?php
     $currentWorkspace = FileMagician\Storage\State::workspace();
     $canChooseWorkspace = FileMagician\Storage\State::canChooseWorkspace();
     ?>
-    <p>Current folder <code><?= htmlspecialchars($currentWorkspace) ?></code></p>
-    <?php if ($canChooseWorkspace): ?>
+    <p>Current folder <code><?= h($currentWorkspace) ?></code></p>
+    <?php if (FileMagician\Storage\Projects::id() !== null): ?>
+        <p><a href="<?= h(routeUrl('projects', ['from'=>FileMagician\Storage\Projects::slug()])) ?>" target="_blank" rel="noopener">Manage projects</a></p>
+    <?php elseif ($canChooseWorkspace): ?>
         <?php
         $sitePath = FileMagician\Storage\State::siteRoot();
         $developmentHome = FileMagician\Storage\State::developmentHome();
@@ -25,7 +38,7 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
         };
         ?>
         <form id="workspaceSettings" class="options" inert>
-            <?php require __DIR__ . '/workspaceFields.php'; ?>
+            <?php workspaceFields($workspaceMode, $workspaceFolder, developmentHome: $developmentHome); ?>
             <button type="submit" class="primary">Save and switch</button>
             <p role="status" id="workspaceSettingsStatus" hidden></p>
         </form>

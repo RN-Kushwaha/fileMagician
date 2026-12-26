@@ -16,35 +16,71 @@ try {
 } catch (RuntimeException) {
     $workspaceRoot = false;
 }
+$projectName = FileMagician\Storage\Projects::name();
+$projectSlug = FileMagician\Storage\Projects::slug();
+$projectsUrl = routeUrl('projects', $projectSlug === null ? [] : ['from'=>$projectSlug]);
+try {
+    $approvedProjects = FileMagician\Storage\Projects::all();
+} catch (RuntimeException) {
+    $approvedProjects = [];
+}
+$projectMode = FileMagician\Storage\Projects::mode();
+$saveMode = match ($projectMode) { 'live'=>'review', 'readonly'=>'readonly', default=>'immediate' };
+$draftScope = hash('sha256', FM_PUBLIC . "\0" . ($workspaceRoot ?: '') . "\0" . loginCredentials()['email']);
 ?>
 <!doctype html>
 <html lang="en">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="csrf-token" content="<?= csrfToken() ?>">
-    <title>fileMagician</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="<?= htmlspecialchars(publicAssetUrl('favicon-32x32.png')) ?>">
-    <link rel="apple-touch-icon" sizes="180x180" href="<?= htmlspecialchars(publicAssetUrl('apple-touch-icon.png')) ?>">
-    <link rel="stylesheet" href="<?= htmlspecialchars(publicAssetUrl('assets/css/style.css')) ?>">
-    <script src="<?= htmlspecialchars(publicAssetUrl('assets/js/sidebar-width.js')) ?>"></script>
+    <?php renderPageHead($projectName === null ? 'fileMagician' : $projectName . ' · fileMagician', csrfToken(), sidebar: true); ?>
 </head>
-<body data-route-config="<?= htmlspecialchars(json_encode(routeConfig(), JSON_THROW_ON_ERROR), ENT_QUOTES) ?>" data-route-base="<?= htmlspecialchars(appBase()) ?>" data-clean-routes="<?= cleanRoutes() ? '1' : '0' ?>" class="manager" data-editor-preferences="<?= htmlspecialchars(json_encode(FileMagician\Storage\Database::open()?->preferences())) ?>" data-shortcut-scope="<?= browserShortcutScope() ?>" data-login-url="<?= htmlspecialchars(authUrl()) ?>"
-      data-workspace-root="<?= htmlspecialchars($workspaceRoot ?: '', ENT_QUOTES) ?>" data-path-separator="<?= DIRECTORY_SEPARATOR ?>">
-<?php require __DIR__ . '/../Shared/php/pagebar.php'; ?>
+<body data-route-config="<?= h(json_encode(routeConfig(), JSON_THROW_ON_ERROR), ENT_QUOTES) ?>" data-route-base="<?= h(appBase()) ?>" data-clean-routes="<?= cleanRoutes() ? '1' : '0' ?>" class="manager" data-editor-preferences="<?= h(json_encode(FileMagician\Storage\Database::open()?->preferences())) ?>" data-shortcut-scope="<?= browserShortcutScope() ?>" data-login-url="<?= h(authUrl()) ?>"
+      data-workspace-root="<?= h($workspaceRoot ?: '', ENT_QUOTES) ?>" data-path-separator="<?= DIRECTORY_SEPARATOR ?>"
+      data-save-mode="<?= $saveMode ?>" data-project-name="<?= h($projectName ?? '', ENT_QUOTES) ?>" data-draft-scope="<?= $draftScope ?>">
+<?php renderPagebar(); ?>
 
 <div class="workspace" id="workspaceFiles">
     <aside class="workspaceSidebar" id="explorer" aria-label="Files">
-        <div class="explorerHeader"><h2>Explorer</h2>
-            <button id="treeNewFile" title="New file" aria-label="New file"><i data-lucide="file-plus-2"></i></button>
-            <button id="treeNewFolder" title="New folder" aria-label="New folder"><i data-lucide="folder-plus"></i></button>
-            <button id="treeExpand" title="Expand all folders" aria-label="Expand all folders"><i data-lucide="chevrons-up-down"></i></button>
-            <button id="treeCollapse" title="Collapse all folders" aria-label="Collapse all folders"><i data-lucide="chevrons-down-up"></i></button>
+        <div class="explorerHeader toolbarControls">
+            <button type="button" class="projectContext" id="projectContextButton" popovertarget="projectContextMenu"
+                title="<?= h($projectName ?? 'Projects') ?>" aria-label="<?= h(($projectName ?? 'Workspace') . ' project menu') ?>">
+                <strong><?= h($projectName ?? 'Workspace') ?></strong>
+                <i data-lucide="chevron-down"></i>
+            </button>
+            <div id="projectContextMenu" class="menu" popover aria-label="Project options">
+                <?php if ($projectSlug !== null): ?>
+                    <p class="projectMenuMode"><span class="projectMode" data-mode="<?= $projectMode ?>"><?= FileMagician\Storage\Projects::modeLabels()[$projectMode] ?></span></p>
+                <?php endif ?>
+                <?php if ($projectSlug !== null && !FileMagician\Storage\Projects::managed()): ?>
+                    <a href="<?= h(routeUrl('projects', ['edit'=>$projectSlug, 'from'=>$projectSlug])) ?>#projectApproval" target="_blank" rel="noopener">Edit project</a>
+                <?php endif ?>
+                <a href="<?= h($projectsUrl) ?>" target="_blank" rel="noopener">Manage projects</a>
+                <?php foreach ($approvedProjects as $approvedProject): ?>
+                    <?php if ($approvedProject['slug'] === $projectSlug) continue; ?>
+                    <a href="<?= h(routeUrl('manager', ['project'=>$approvedProject['slug']])) ?>" target="_blank" rel="noopener"
+                        aria-label="<?= h('Open workspace for ' . $approvedProject['name']) ?>" title="Open in a new tab"><?= h($approvedProject['name']) ?></a>
+                <?php endforeach ?>
+            </div>
+            <div class="explorerTabs toolbarControls" role="tablist" aria-label="Explorer sections">
+                <button type="button" id="sidebarExplorer" role="tab" aria-selected="true" aria-controls="explorerContent" aria-label="Explorer" title="Explorer"><?= titlebarIcon('folder-tree') ?></button>
+                <button type="button" id="sidebarSource" role="tab" aria-selected="false" aria-controls="sourcePanel" aria-label="Source control" title="Source control" tabindex="-1"><?= titlebarIcon('git-branch') ?></button>
+                <button type="button" id="sidebarBookmarks" role="tab" aria-selected="false" aria-controls="bookmarkPanel" aria-label="Bookmarks" title="Bookmarks" tabindex="-1"><?= titlebarIcon('bookmark') ?></button>
+            </div>
+            <button type="button" id="explorerMore" popovertarget="explorerMoreMenu" title="More file actions" aria-label="More file actions"><i data-lucide="ellipsis"></i></button>
+            <div id="explorerMoreMenu" class="menu" popover aria-label="File actions">
+                <button id="treeExpand"><i data-lucide="chevrons-up-down"></i>Expand all folders</button>
+                <button id="treeCollapse"><i data-lucide="chevrons-down-up"></i>Collapse all folders</button>
+                <button type="button" id="recoverDrafts"><i data-lucide="file-clock"></i>Drafts</button>
+                <button type="button" id="reviewPublish" <?= $saveMode === 'readonly' ? 'hidden' : '' ?>><i data-lucide="list-checks"></i>Publish queue</button>
+                <button type="button" id="workspaceBackup"><i data-lucide="archive-restore"></i>Backup &amp; verify</button>
+            </div>
         </div>
-        <label class="search">
-            <i data-lucide="search"></i>
-            <input type="search" id="searchString" placeholder="Search files" aria-label="Search files">
-        </label>
+        <div class="explorerSearch toolbarControls">
+            <label class="search">
+                <i data-lucide="search"></i>
+                <input type="search" id="searchString" placeholder="Filter files" aria-label="Search files">
+            </label>
+            <button type="button" id="workspaceSearch" title="Search file contents" aria-label="Search workspace"><i data-lucide="text-search"></i></button>
+        </div>
         <div id="fileTree"></div>
         <section id="bookmarkPanel" role="tabpanel" aria-labelledby="sidebarBookmarks" hidden>
             <h2>Bookmarks</h2>
@@ -52,19 +88,20 @@ try {
             <div id="sidebarBookmarkPager"></div>
         </section>
     </aside>
-    <?php require __DIR__ . '/../Shared/php/sidebarGrip.php'; ?>
+    <?php renderSidebarGrip(); ?>
     <main id="right_panel">
         <section id="fileLoading" aria-label="File preview" hidden></section>
         <div id="tabs" hidden>
             <div class="tabbar">
                 <div id="filesTab"></div>
                 <button id="new-tab" title="New text file" aria-label="New text file"><i data-lucide="plus"></i></button>
-                <div class="editorActions" role="group" aria-label="Editor actions">
+                <div class="editorActions toolbarControls" role="group" aria-label="Editor actions">
                     <button id="togglePreview" hidden></button>
                     <a id="visualEdit" hidden target="_blank" rel="noopener noreferrer" title="Image editor" aria-label="Image editor"><i data-lucide="image"></i></a>
                     <button id="findTab" title="Find (Ctrl+F or Cmd+F)" aria-label="Find"><i data-lucide="search"></i></button>
                     <button id="replaceTab" title="Find and replace" aria-label="Find and replace"><i data-lucide="replace"></i></button>
                     <button id="saveTab" title="Save file (Ctrl+S or Cmd+S)" aria-label="Save file"><i data-lucide="save"></i></button>
+                    <output id="editorSaveStatus" aria-live="polite"></output>
                     <button id="tabMenuButton" title="Tab actions" aria-label="Tab actions" aria-controls="tabMenu"><i data-lucide="ellipsis"></i></button>
                 </div>
             </div>
@@ -101,21 +138,27 @@ try {
     <div id="uploadDrop" hidden><i data-lucide="folder-up"></i><span></span></div>
     <progress id="progress" hidden max="100"></progress>
 </div>
-<?php require __DIR__ . '/../Settings/drawer.php'; ?>
+<?php settingsDrawer(); ?>
 <?php require __DIR__ . '/../Terminal/console.php'; ?>
-<?php require __DIR__ . '/../Shared/php/statusBar.php'; ?>
-<?php require __DIR__ . '/../Shared/php/toast.php'; ?>
+<?php renderStatusBar(); ?>
+<?php renderToast(); ?>
 <div id="actions" class="menu" popover="manual"></div>
 <div id="folderContext" class="menu" popover="manual" aria-label="Item actions"></div>
-<section hidden class="inlinePanel" id="nameDialog" aria-labelledby="nameTitle">
+<section hidden class="inlinePanel compactFormPanel" id="nameDialog" role="dialog" aria-labelledby="nameTitle">
     <form>
         <h2 id="nameTitle"></h2>
-        <input id="entryName" aria-label="Name" required autofocus autocomplete="off">
+        <label class="compactField"><span data-name-label>Name</span>
+            <input id="entryName" required autofocus autocomplete="off">
+        </label>
         <div class="toolbar">
             <button type="button" data-close title="Cancel" aria-label="Cancel"><i data-lucide="x"></i></button>
             <button class="primary" title="Save" aria-label="Save"><i data-lucide="check"></i></button>
         </div>
     </form>
+</section>
+<section class="drawer" id="editorWorkflow" hidden aria-labelledby="editorWorkflowTitle">
+    <header><h2 id="editorWorkflowTitle"></h2><button type="button" data-close aria-label="Close editor panel">×</button></header>
+    <div class="editorWorkflowBody" id="editorWorkflowBody"></div>
 </section>
 <section class="drawer" id="splitDiff" hidden aria-labelledby="diffTitle">
     <header>
@@ -132,10 +175,10 @@ try {
     </div>
     <footer><button id="diffPrevious">Previous</button><span id="diffPosition" role="status"></span><button id="diffNext">Next</button></footer>
 </section>
-<section hidden class="drawer" id="sourcePanel" aria-labelledby="sourceTitle">
-    <header class="sourceToolbar">
+<section hidden class="drawer" id="sourcePanel" role="tabpanel" aria-labelledby="sidebarSource">
+    <header class="sourceToolbar toolbarControls">
         <h2 id="sourceTitle" title="Source control">Source control</h2>
-        <nav aria-label="Source control views">
+        <nav class="toolbarControls" aria-label="Source control views">
             <button id="sourceWorking" aria-pressed="true" aria-label="Workspace changes" title="Workspace changes"><i data-lucide="file-diff"></i></button>
             <button id="sourceHistory" aria-pressed="false" aria-label="Checkpoint history" title="Checkpoint history"><i data-lucide="history"></i></button>
         </nav>
@@ -163,6 +206,6 @@ try {
     <div id="sourceRecords" hidden></div>
     <section id="sourceDiff" aria-live="polite"></section>
 </section>
-<script type="module" src="<?= htmlspecialchars(publicAssetUrl('assets/js/manager.js')) ?>"></script>
+<script type="module" src="<?= h(assetUrl('assets/js/manager.js')) ?>"></script>
 </body>
 </html>

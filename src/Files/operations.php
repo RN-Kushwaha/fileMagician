@@ -11,17 +11,48 @@ if (!defined('FM_PUBLIC')) {
     exit;
 }
 use FileMagician\Archives\ArchiveExtractor;
+use FileMagician\Archives\BackupVerification;
 use FileMagician\Archives\ZipCreator;
 use FileMagician\Images\Images;
+use FileMagician\Images\ImageEdits;
 use FileMagician\Files\Workspace;
+use FileMagician\Files\PublishBatch;
+use FileMagician\Files\WorkspaceSearch;
 
+session_write_close();
+if (($_GET['operation'] ?? '') === 'download_backup') {
+    requireMethod('POST');
+    try { (new ZipCreator(workspace()))->downloadBackup(); }
+    catch (Throwable $error) { respond(static function () use ($error) { throw $error; }); }
+    exit;
+}
 respond(function () {
     $operation = $_GET['operation'] ?? $_GET['action'] ?? '';
     $fs = workspace();
     $activity = new FileMagician\Storage\Activity($fs);
+    if ($operation === 'search_workspace' || $operation === 'preview_replacements') {
+        requireMethod('POST');
+        $search = new WorkspaceSearch($fs);
+        return $operation === 'search_workspace'
+            ? $search->search($_POST['q'] ?? '', ($_POST['kind'] ?? '') === 'text')
+            : $search->preview($_POST['q'] ?? '', $_POST['replacement'] ?? '');
+    }
+    if ($operation === 'publish_queue' || $operation === 'publish_preview') {
+        requireMethod('GET');
+        $batch = new PublishBatch($fs);
+        return $operation === 'publish_queue' ? $batch->listing() : $batch->preview($_GET['token'] ?? '');
+    }
     if ($operation === 'metadata') {
         requireMethod('GET');
         return $fs->metadata($_GET['id'] ?? '/');
+    }
+    if ($operation === 'get_image_edit') {
+        requireMethod('GET');
+        $id = $_GET['id'] ?? '';
+        if (!is_string($id) || $id === '') throw new RuntimeException('Choose an image.', 400);
+        $data = (new ImageEdits($fs))->open($id);
+        $activity->track('open', $id);
+        return $data;
     }
     if (in_array($operation, ['get_node', 'get_content'], true)) {
         $id = $_GET['id'] ?? '/';
@@ -32,12 +63,22 @@ respond(function () {
     }
 
     requireMethod('POST');
+    if ($operation === 'save_content' && FileMagician\Storage\Projects::mode() === 'live') {
+        throw new RuntimeException('Stage this text edit in Review & Publish.',403);
+    }
     $id = $_POST['id'] ?? '/';
     $parent = $_POST['parent'] ?? '/';
     $name = $_POST['text'] ?? '';
     $result = match ($operation) {
         'save_content' => $fs->save($id, $_POST['content'] ?? null, !empty($_POST['newfile']), $_POST['revision'] ?? null),
-        'save_image' => Images::save($fs, $id, $_POST['img'] ?? '', $_POST['revision'] ?? null),
+        'stage_content' => (new PublishBatch($fs))->stageText($id, $_POST['content'] ?? null, !empty($_POST['newfile']), $_POST['revision'] ?? null, $_POST['staged'] ?? ''),
+        'discard_staged' => (new PublishBatch($fs))->discard($_POST['token'] ?? ''),
+        'publish_batch' => (new PublishBatch($fs))->publish($_POST['reviewed'] ?? ''),
+        'rollback_batch' => (new PublishBatch($fs))->rollback($_POST['batch'] ?? ''),
+        'stage_replacements' => (new WorkspaceSearch($fs))->stage($_POST['q'] ?? '', $_POST['replacement'] ?? '', $_POST['reviewed'] ?? ''),
+        'verify_backup' => (new BackupVerification($fs))->restore($_FILES['backup'] ?? []),
+        'save_image' => Images::save($fs, $id, $_POST['img'] ?? '', $_POST['revision'] ?? null,
+            ImageEdits::sceneUpload($_FILES['imageScene'] ?? null)),
         'create_node' => $fs->create($id, $name, ($_POST['type'] ?? '') !== 'file'),
         'rename_node' => $fs->transfer($id, Workspace::parent($id), $name),
         'permissions' => $fs->permissions($id, $_POST['mode'] ?? '', $_POST['expected'] ?? ''),

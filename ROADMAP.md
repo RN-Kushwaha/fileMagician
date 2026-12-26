@@ -1,0 +1,647 @@
+# fileMagician roadmap
+
+## Forms, email and subscribers
+
+**Goal** — A site owner can design a form, test its emails locally, deploy it on shared PHP hosting and manage the conversation from fileMagician. A visitor can confirm a subscription and unsubscribe. A failed email must never cost the owner a submission.
+
+Page Builder owns form design and actions. The proposed **Mail** workspace owns connections, delivery history, submissions, subscribers and connected mailboxes. The **Email Designer** and **Mail Catcher** should open independently and from the form being edited. Reuse the existing title bar, sidebars, theme, accessible icon controls and footer across these tools.
+
+### Start here when resuming work
+
+Read the [product brainstorm](#product-brainstorm) for intent, including the [security checklist](#9-security-and-trust) and [architecture diagram](#10-how-everything-connects). See the [implementation notes](#implementation-notes) for design constraints and the [tracker](#tracking-and-priorities) for progress. **Only rows marked Done describe implemented behavior.** The diagrams below describe the intended system. The phases are a suggested build order. Open questions at the end still need decisions.
+
+The primary user is a freelancer or small business owner who builds locally and deploys a ZIP to ordinary PHP hosting. They may have no shell, Git, cron, database or paid email service. They need to see a customer's enquiry even if their SMTP password expired yesterday. A developer needs to test the same workflow without emailing real customers.
+
+| Design decision | Why it matters |
+| --- | --- |
+| Preserve standalone form capture | A website should keep accepting enquiries without a running fileMagician session, a mail connection or a third-party form endpoint. Keep static and external-URL exports available. |
+| Keep sending optional and explicit | A site owner can start with the inbox alone, then enable notifications, replies or verification separately. Importing a draft or deploying a ZIP must never silently enable real sending. |
+| Configure mail from the builder and reuse it elsewhere | A user editing a form should be able to create a connection, design a reply and test it without losing the selected block. Central settings prevent each form from keeping its own password. |
+| Separate local testing from production | A local copy of a live site must be safe to exercise with realistic data. Capture, disabled and live modes must be visible before a user presses Send. |
+| Build transactional email first | A single enquiry exercises capture, templates, routing, delivery and recovery. Full mailbox synchronization and bulk campaigns add separate operational responsibilities and can ship later. |
+| Keep hosting claims precise | Project permissions govern fileMagician actions. Executable PHP runs with the hosting account's permissions. Explain that boundary wherever users configure deployment or private mail storage. |
+
+## Product brainstorm
+
+The ten sections below preserve the original proposal, examples and diagrams. Use the [implementation tracker](#tracking-and-priorities) for current status. Record later decisions under [implementation notes](#implementation-notes) so they remain distinguishable from the proposal.
+
+The proposal adds a **Mail workspace** alongside Editor, Database, Image Editor and Page Builder. A freelancer should be able to build a client site, design the forms and emails, test them locally, deploy to shared hosting and manage enquiries from the same application.
+
+### 1. Email delivery settings
+
+Centralize delivery settings across fileMagician applications. Let owners save multiple connections, select a default per project and configure a connection directly from Page Builder.
+
+| Delivery method | Use case |
+| --- | --- |
+| PHP `mail()` | Basic shared hosting |
+| Custom SMTP | Existing business email accounts |
+| Brevo | Transactional and marketing emails |
+| Postmark | Transactional emails |
+| Amazon SES | High-volume delivery |
+| Resend | Developer-focused delivery |
+| SendGrid | Transactional and marketing emails |
+| Local mail catcher | Development and testing |
+| Disabled | Prevent outgoing emails |
+
+**Connection settings**
+
+- Sender name, email and reply-to address
+- Host, port, authentication and encryption
+- Provider-specific configuration
+- Daily sending limits
+- Retry policy and timeout
+- Send test email
+- Connection diagnostics
+- Delivery history and failure reasons
+- Optional fallback provider
+
+Credentials should remain in private server-side storage and be excluded from builder JSON, browser storage and exported website archives.
+
+### 2. Advanced form actions
+
+Every form should support multiple submission actions, configurable through Page Builder. A contact form could automatically perform the following steps.
+
+1. Validate the submission.
+2. Save it to the inbox.
+3. Notify the business owner.
+4. Send a personalized acknowledgement.
+5. Assign the submission to a department.
+6. Redirect the visitor to a thank-you page.
+
+#### Conditional actions
+
+Users should be able to build rules visually.
+
+```text
+WHEN
+  Department equals Sales
+
+THEN
+  Send notification to sales@example.com
+  Send Sales acknowledgement template
+  Add tag "Sales lead"
+
+OTHERWISE
+  Send notification to support@example.com
+```
+
+Other useful actions include webhooks, downloadable confirmations, lead categorization and appointment acknowledgements.
+
+### 3. Dedicated email template designer
+
+Provide a standalone tool that can also open directly from Page Builder. Reuse the builder's editing experience and supply components designed for email clients.
+
+```text
+┌──────────────────────────────────────────────────────────┐
+│ Templates   Desktop  Mobile   Preview   Test   Save      │
+├────────────┬──────────────────────────────┬───────────────┤
+│ Components │                              │ Properties    │
+│            │        Brand logo            │               │
+│ Header     │                              │ Background    │
+│ Text       │    Hello {{name}},           │ Typography    │
+│ Image      │                              │ Spacing       │
+│ Button     │    Thanks for contacting us. │ Alignment     │
+│ Columns    │                              │               │
+│ Divider    │       [View request]         │ Dynamic data  │
+│ Social     │                              │               │
+│ Footer     │        Social icons          │               │
+├────────────┴──────────────────────────────┴───────────────┤
+│ HTML  •  Plain text  •  Sample data  •  Delivery checks │
+└──────────────────────────────────────────────────────────┘
+```
+
+#### Dynamic placeholders
+
+Provide an insertable placeholder picker with autocomplete. Custom form fields should automatically become available as placeholders.
+
+| Placeholder | Value |
+| --- | --- |
+| `{{name}}` | Visitor's name |
+| `{{email}}` | Submitted email |
+| `{{message}}` | Submitted message |
+| `{{form.name}}` | Form name |
+| `{{submission.id}}` | Reference number |
+| `{{submission.date}}` | Submission date |
+| `{{site.name}}` | Website name |
+| `{{site.logo}}` | Brand logo |
+| `{{verification_url}}` | Newsletter verification link |
+| `{{unsubscribe_url}}` | Unsubscribe link |
+
+#### Designer capabilities
+
+- Drag-and-drop email components
+- Responsive, email-compatible HTML
+- Inline CSS generation
+- Visual and HTML editing
+- Automatic plain-text version
+- Shared headers, footers and brand settings
+- Conditional content
+- Placeholder fallback values
+- Preview with sample or real submission data
+- Test email and local capture
+- Version history
+- HTML and `.eml` export
+- Checks for missing placeholders, images and links
+
+Include professionally designed starter templates for verification, welcome messages, contact acknowledgements, quotations, invoices, password resets, newsletters and order confirmations.
+
+### 4. Newsletter management
+
+Support lightweight subscriber management for standalone newsletter forms and shared footer signups.
+
+#### Double opt-in workflow
+
+```text
+Visitor subscribes
+        ↓
+Pending subscriber
+        ↓
+Verification email
+        ↓
+Visitor confirms address
+        ↓
+Active subscriber
+        ↓
+Welcome email
+```
+
+- Single or double opt-in
+- Configurable verification expiry
+- Resend verification
+- Duplicate detection
+- Subscriber lists and tags
+- Consent history
+- Custom confirmation pages
+- Unsubscribe links
+- Suppression lists
+- Bounce and complaint tracking where supported
+- CSV import and export
+
+Subscriber statuses include **Pending, Active, Unsubscribed, Bounced, Complained and Blocked**.
+
+### 5. Unified inbox and submission management
+
+Expand the current Form inbox into a communication workspace with SQLite storage and a file-based fallback.
+
+```text
+┌──────────────┬──────────────────────┬─────────────────────┐
+│ Inbox     12 │ John Smith           │ Website enquiry     │
+│ Starred      │ Website enquiry      │                     │
+│ Forms      8 │                      │ Hello, I would like │
+│ Subscribers  │ Sarah Williams       │ a quotation for...  │
+│ Sent         │ Pricing request      │                     │
+│ Drafts       │                      │ Submitted fields    │
+│ Scheduled    │ David Brown          │ Delivery history    │
+│ Failed     2 │ Newsletter signup    │                     │
+│ Spam         │                      │ Reply  Forward      │
+│ Trash        │                      │ Archive  Delete     │
+└──────────────┴──────────────────────┴─────────────────────┘
+```
+
+- Search and advanced filters
+- Conversation threads
+- Reply, forward and compose
+- Internal notes
+- Labels, priorities and statuses
+- Bulk actions
+- Saved replies
+- Attachments
+- Submission metadata
+- Email delivery timeline
+- Export and retention policies
+
+Link a form submission, its acknowledgement, outgoing replies and incoming responses into one conversation.
+
+### 6. Local mail catcher
+
+Provide a built-in Mailpit-style experience. When developing locally, capture emails so developers can inspect them without sending to real recipients.
+
+| Feature | Purpose |
+| --- | --- |
+| HTML preview | Inspect rendered email |
+| Mobile preview | Check responsive layout |
+| Plain text | Inspect alternative content |
+| Raw source | Debug MIME and headers |
+| Attachments | Inspect generated documents |
+| Link inspection | Test verification and reset links |
+| Spam checks | Identify common delivery issues |
+| Resend | Deliver a captured email deliberately |
+| Failure simulation | Test application error handling |
+| SMTP listener | Capture messages from other local applications |
+
+The catcher should have two modes.
+
+- **Embedded capture** for emails generated by fileMagician and its exported forms. This can work entirely through PHP.
+- **Local SMTP server** for Laravel, WordPress, Node.js and other applications configured to send through it. This requires a running local service.
+
+### 7. Real email inbox on hosted servers
+
+Provide an email client inside fileMagician. Users could connect accounts such as `support@example.com`, `sales@example.com` and `hello@example.com`.
+
+| Connection | Purpose |
+| --- | --- |
+| IMAP | Read and synchronize an existing mailbox |
+| SMTP | Send and reply to emails |
+| Provider APIs | Integrate supported email services |
+| Inbound webhooks | Receive messages through supporting providers |
+| Local capture | Inspect development emails |
+
+#### Features
+
+- Multiple mailboxes
+- Unified inbox
+- Folder management
+- Conversation view
+- Rich-text composer
+- Signatures
+- Reply and forward
+- Attachment management
+- Scheduled sending
+- Email templates
+- Automatic filtering and tagging
+
+**Hosting boundary** — Receiving arbitrary email addresses requires an existing mailbox, configured catch-all address, or inbound email provider. Installing fileMagician alone cannot make a shared hosting account receive email for a domain. Building a public mail server is outside scope.
+
+### 8. SQLite storage and delivery queue
+
+Introduce a shared private storage system for the following records.
+
+- Mail accounts
+- Templates and revisions
+- Form submissions
+- Subscribers and consent records
+- Conversations
+- Outgoing messages
+- Delivery attempts
+- Scheduled messages
+- Suppression lists
+
+A delivery queue would allow failed messages to be retried without losing the original form submission.
+
+| Environment | Processing |
+| --- | --- |
+| Local development | Embedded catcher or local worker |
+| Basic shared hosting | Immediate delivery and request-triggered retries |
+| Shared hosting with cron | Scheduled queue processing |
+| VPS or dedicated server | Continuous background worker |
+
+Without cron or a worker, scheduled delivery cannot be guaranteed at an exact time. The UI should make that clear.
+
+### 9. Security and trust
+
+Email introduces additional responsibilities. I would build these safeguards into the design from the beginning.
+
+- Private credential storage
+- Masked secrets and credential rotation
+- Sender identity verification
+- Protection against email header injection
+- Safe placeholder rendering
+- Sanitized incoming email previews
+- Remote email images blocked by default
+- Submission and sending rate limits
+- Restricted automatic reply recipients
+- Expiring, single-use verification links
+- Protection against automated reply loops
+- Configurable data retention
+- Separate development and production configurations
+- Explicit confirmation before sending bulk emails
+
+A prominent **Capture mode** indicator would help developers avoid accidentally sending test messages to real customers.
+
+### 10. How everything connects
+
+```text
+                  Page Builder
+                       │
+                  Form Designer
+                       │
+               Submission Engine
+                  ┌────┴────┐
+                  │         │
+              Form Inbox   Rules
+                  │         │
+               SQLite       ├── Notifications
+                  │         ├── Auto replies
+                  │         └── Verification
+                  │                  │
+                  │          Email Templates
+                  │                  │
+                  └────────── Delivery Queue
+                                     │
+                     ┌───────────────┼──────────────┐
+                     │               │              │
+                 PHP Mail          SMTP        Provider API
+                     │               │              │
+                     └───────────────┼──────────────┘
+                                     │
+                            Delivery History
+```
+
+### Recommended tools and priorities
+
+| Tool | Responsibility |
+| --- | --- |
+| **Form Designer** | Collect information and configure workflows |
+| **Email Designer** | Create reusable personalized emails |
+| **Mail** | Manage conversations, submissions and subscribers |
+| **Mail Catcher** | Test and debug email locally |
+
+Prioritize transactional email, form workflows, template design and local testing before expanding into a full email client or newsletter campaign platform. Those capabilities directly complement the existing builder and remain useful on inexpensive shared hosting.
+
+## Implementation notes
+
+The diagram in section 10 shows the original product concept. Its branches describe responsibilities. Save the submission before dispatching mail, keep file storage available when SQLite is missing and route local captures away from live transports. Incoming replies enter through a connected mailbox or webhook and join the conversation in Mail.
+
+| Brainstorm section | Tracker coverage |
+| --- | --- |
+| [1. Email delivery settings](#1-email-delivery-settings) | M01–M06, E01 |
+| [2. Advanced form actions](#2-advanced-form-actions) | A01–A05, E03 |
+| [3. Dedicated email template designer](#3-dedicated-email-template-designer) | T01–T05 |
+| [4. Newsletter management](#4-newsletter-management) | N01–N05, E01 |
+| [5. Unified inbox and submission management](#5-unified-inbox-and-submission-management) | F04–F05, S01–S05, I01–I02 |
+| [6. Local mail catcher](#6-local-mail-catcher) | C01–C03, E02 |
+| [7. Real email inbox on hosted servers](#7-real-email-inbox-on-hosted-servers) | I01–I04, E04 |
+| [8. SQLite storage and delivery queue](#8-sqlite-storage-and-delivery-queue) | S01–S05, E04 |
+| [9. Security and trust](#9-security-and-trust) | All phases. Apply the security checklist and release checks to each affected feature. |
+| [10. How everything connects](#10-how-everything-connects) | End-to-end verification across forms, storage, rules, templates, queue, transports and history. |
+
+### Submission and deployment examples
+
+**Example journey** — A visitor selects Sales on the contact form. The receiver saves the enquiry and gives it a reference. A rule tags it as a sales lead, notifies the configured sales address and sends the visitor a personalized acknowledgement. The owner sees both outcomes beside the submission. If only the acknowledgement fails, retry that action alone. Once a mailbox is connected, the visitor's reply joins the same conversation.
+
+**Newsletter journey** — A shared footer and a standalone signup can feed the same list. Record a pending signup, send the verification template, let the visitor confirm on a dedicated page, activate membership once and send one welcome email. Unsubscribe and suppression checks apply even to already queued campaigns. Existing signup CSVs contain addresses without verification evidence.
+
+**Deployment boundary** — The ZIP carries form definitions, selected actions, required template content and connection references. Resolve secrets privately on the destination host. If a reference is missing, retain the submission, show the owner which connection needs setup and keep the affected action from sending. An external URL continues to hand processing to that service. fileMagician cannot claim receipt or delivery for that path without a separate integration.
+
+### Storage compatibility and delivery recovery
+
+Today the PHP receiver and Form inbox share private, per-deployment JSON files. The folder key depends on the absolute deployment path. Preserve that history through upgrades, document path changes and keep draft deletion separate from submission deletion. SQLite is proposed for searchable history and coordinated writes. The file-backed path must keep working on hosts without the extension.
+
+| Records | What must remain linked |
+| --- | --- |
+| Site and mail accounts | Deployment, environment, connection reference, sender identity and defaults. Keep credentials in private host configuration. |
+| Forms and submissions | Form and page identity, submitted answers, receipt time, tags, read state and the reference shown to the visitor. |
+| Templates and revisions | Subject, HTML, plain text, placeholders and the version used for a queued message. Editing a template should not silently rewrite pending mail. |
+| Jobs and delivery attempts | Submission, action, recipient, connection, attempt times, outcome, provider reference, redacted error and next retry. |
+| Subscribers and consent | List membership, consent wording and source, confirmation, unsubscribe history and suppression reasons. |
+| Conversations and messages | Original submission, acknowledgements, inbound replies, sent messages, attachments and internal notes. |
+
+Save the enquiry before contacting any provider. Recover interrupted work without creating a second job for the same submission and action. If the provider may have accepted a message before the connection failed, flag it for review. Blind retries can send duplicates. Keep **captured**, **accepted**, **delivered** and **bounced** distinct in the UI.
+
+| Environment | How work runs | What the user can expect |
+| --- | --- | --- |
+| Local development | Embedded capture by default, optional local worker or SMTP listener | Inspect and replay test messages without external delivery. |
+| Basic shared hosting | Attempt immediately after saving, retry on later requests or by manual action | Idle sites may have overdue jobs. Show the last run, queue age and a manual processing control. |
+| Shared hosting with cron | Run due jobs at configured intervals | Show the interval and last successful run. Timing depends on the host's scheduler. |
+| VPS or dedicated server | Optional continuous worker | Show worker health and recover interrupted jobs after restart. |
+
+### Mail settings, templates and local testing
+
+The intended workflow is **choose a connection → compose with form data → capture a sample → explicitly test delivery → enable the action**. The builder should show the same saved connections and templates as Mail. Keep the basic setup short and put TLS details, rate limits, retries and fallback under advanced settings.
+
+| User task | Expected experience |
+| --- | --- |
+| Choose a sender | Offer Disabled, Capture, host PHP `mail()`, custom SMTP and provider presets. A preset fills connection settings. Provider APIs and delivery callbacks are separate capabilities. |
+| Diagnose a connection | Distinguish configuration errors, failed authentication, transport acceptance and evidence of delivery. A test to an explicitly chosen address should show the stage reached. |
+| Design an email | Use a component palette, central canvas and properties sidebar. Switch between desktop, mobile, HTML and plain text. Reuse brand elements and generate email-compatible markup with inline CSS. |
+| Insert dynamic values | Offer fields from the selected form, submission and site through a picker. Preview `Hello {{name}}` with sample data, supply a fallback for a missing name and warn when a field is renamed. Offer verification and unsubscribe links only in applicable templates. |
+| Test locally | Inspect rendered mail, headers, source, attachments and links. Check for missing content and common spam indicators. Simulate failures. An optional local SMTP listener can later capture mail from Laravel, WordPress or Node.js. |
+
+### Mailbox integration details
+
+The existing **Form inbox** reads submissions from a deployed site. A **Mail Catcher** records test messages. A **connected mailbox** receives real correspondence for an address the user controls. These sources can share a conversation view, but connecting SMTP alone does not enable incoming mail.
+
+| Capability | Intended behavior |
+| --- | --- |
+| Account setup | Connect existing support, sales or personal accounts. Use IMAP for mailbox access and SMTP for sending, or supported provider APIs. Explain required host extensions and outbound connectivity before setup. |
+| Inbox layout | Show accounts and folders on the left, a searchable message list in the center and a reading or reply pane on the right. Offer unified and per-account views with unread counts. |
+| Folders and organization | Include Inbox, Starred, Forms, Subscribers, Sent, Drafts, Scheduled, Failed, Spam, Archive and Trash. Support filters, automatic labels, priorities, assignment, internal notes and bulk actions. |
+| Compose and reply | Choose a sending identity, use signatures and saved replies, attach files, save drafts and follow the sent message in the conversation. Keep internal notes out of outgoing mail. |
+| Synchronization | Support manual refresh on basic hosting, scheduled sync where available and reconnection without duplicating messages. Show stale data and the last successful sync. |
+| Inbound routing | Match replies to the right site and conversation using message references. Leave ambiguous messages unlinked for review. Forwarding, catch-all addresses and inbound webhooks require configuration with the domain or mail provider. |
+
+Operating a public mail server is outside scope. A site owner should still have a useful submission inbox when their host provides no mailbox access.
+
+### Security requirements for implementation
+
+Treat public visitors, incoming messages and imported drafts as untrusted inputs. The site owner controls sender identities, notification destinations and whether an action can deliver real mail. Apply these boundaries as each feature ships.
+
+| Risk | Product decision |
+| --- | --- |
+| Accidental live delivery | Show the environment, mode and sender before tests. Require explicit confirmation for live replay and bulk sends. Capture and Disabled must never fall back to a live connection. |
+| Credential exposure | Keep credentials outside the web root and out of templates, browser storage, logs, drafts and exports. Mask saved values, support rotation and avoid returning stored secrets to the browser. |
+| Spam and impersonation | Verify sender identities where supported. Use the configured sender and validated Reply-To. Restrict auto-replies to approved fields and templates, reject header injection, apply rate limits and prevent reply loops. |
+| Unsafe content | Escape placeholders according to context. Sanitize and isolate incoming HTML, block remote images by default, handle attachments defensively and keep internal notes private. |
+| Unauthorized access | Scope reads and changes to the signed-in workspace and deployed site. Enforce read-only mode and CSRF protection. Public handlers must never expose inbox data or administrative actions. |
+| Consent and privacy | Use expiring, single-use verification tokens, require deliberate confirmation and respect suppression before dispatch. Define retention, deletion and backup behavior for submissions, mail, consent history and logs. |
+
+## Tracking and priorities
+
+Use **Planned**, **In progress**, **Blocked** or **Done** in the status column. Keep IDs stable when reordering work. When starting a row, link its issue or PR in the status cell. For blocked work, record what would unblock it. Mark a row **Done** after verifying its completion criteria and updating the relevant usage or deployment documentation.
+
+| Phase | Outcome | Depends on |
+| --- | --- | --- |
+| P0 | Preserve working form capture and existing sites | Current release |
+| P1 | Configure delivery, store submissions reliably and test without sending real mail | P0 |
+| P2 | Design branded emails and automate form notifications and replies | P1 |
+| P3 | Verify newsletter subscriptions and manage consent | P1–P2 |
+| P4 | Organize conversations and connect real mailboxes | P1–P2 |
+| P5 | Extend provider support, automation and developer tools | Relevant earlier features |
+
+**First release target** — P1 and P2 together. A contact form should work end to end before we expand into mailbox synchronization or bulk campaigns. P3 and P4 can proceed independently once their dependencies are ready.
+
+### P0 · Existing Page Builder features
+
+See [Page Builder forms on shared hosting](README.md#page-builder-forms-on-shared-hosting) for the current deployment workflow and storage limits.
+
+| ID | Feature | Behavior to preserve | Status |
+| --- | --- | --- | --- |
+| F01 | Form designer | Drag, click or reorder 12 field types. Configure labels, widths, choices, required fields, limits and conditional visibility. | Done |
+| F02 | Submission routing | Contact forms, newsletter blocks and shared footer signups support external URLs or an exported PHP receiver. Preview never submits. | Done |
+| F03 | Hosted capture | The standalone receiver validates fields, applies spam and rate checks and saves JSON outside the web root without a database or shell. | Done |
+| F04 | Form inbox | Open a deployed folder in the current workspace, view submissions, filter unread entries, mark read or unread and delete with confirmation. Respect read-only projects. | Done |
+| F05 | Signup export | Download unique newsletter addresses as CSV, excluding contact submissions. Existing records contain no proof of email ownership. | Done |
+
+### P1 · Storage and delivery reliability
+
+| ID | Feature | Completion criteria | Status |
+| --- | --- | --- | --- |
+| S01 | Optional SQLite storage | Store submissions, answers, timestamps and status by deployed site. Keep private file storage usable on hosts without SQLite. Both the exported receiver and inbox use the selected store. | Planned |
+| S02 | Migration and recovery | Import existing JSON without duplicates. Preserve IDs and read state, verify totals, support backup and restore, and document moving a site to a different path. | Planned |
+| S03 | Outgoing queue | Save the submission before delivery. Track each action separately, prevent duplicate dispatch on retries, recover interrupted jobs and flag uncertain outcomes for review. | Planned |
+| S04 | Shared hosting execution | Support immediate sending, request-triggered retries, manual processing, optional cron and a background worker. Show the active method and last run. Explain timing limits when no scheduler is available. | Planned |
+| S05 | Delivery history | Show queued, attempted, accepted, failed and retry states per submission. Show delivery or bounce only with supporting evidence. Allow controlled retries and cancellation of queued jobs. | Planned |
+
+### P1 · Mail settings and transport
+
+| ID | Feature | Completion criteria | Status |
+| --- | --- | --- | --- |
+| M01 | Central connection manager | Configure named connections in Mail settings or directly from Page Builder. Select defaults per project, site and environment, with per-action overrides. | Planned |
+| M02 | Delivery methods | Offer Disabled, Capture, PHP `mail()` and authenticated SMTP. Configure sender name, From, Reply-To, host, port, TLS, authentication and timeout. Explain unavailable host features. | Planned |
+| M03 | Provider presets | Provide editable SMTP presets for Brevo, Postmark, Amazon SES, SendGrid and Resend. Keep custom SMTP available. Track provider-specific API support separately. | Planned |
+| M04 | Deployment setup | Export connection references only. Let the owner bind them to private credentials on the destination host without shell access. Missing connections keep submissions available and surface a setup warning. | Planned |
+| M05 | Test email and diagnostics | Check configuration and connection, then send to an explicitly chosen test address. Show capture, transport acceptance or failure, with actionable errors and redacted logs. | Planned |
+| M06 | Sending controls | Configure daily limits, timeouts, retry intervals and maximum attempts. Allow explicit fallback only for confirmed failures. Never route disabled or captured mail to a live provider. | Planned |
+
+### P1 · Local mail catcher
+
+| ID | Feature | Completion criteria | Status |
+| --- | --- | --- | --- |
+| C01 | Embedded capture | Default local testing to capture. Show a persistent mode indicator. Generated forms and test emails appear locally with no outbound delivery. | Planned |
+| C02 | Message inspection | Inspect desktop and mobile HTML, plain text, headers, recipients, raw MIME, links and attachments. Check for common spam indicators. Download an EML file and clear test messages. | Planned |
+| C03 | Workflow testing | Exercise verification and reset links locally, simulate temporary and permanent delivery failures, and require explicit confirmation before resending a captured message through a live connection. | Planned |
+
+### P2 · Email template designer
+
+| ID | Feature | Completion criteria | Status |
+| --- | --- | --- | --- |
+| T01 | Visual editor | Drag and reorder headers, logos, text, images, buttons, columns, dividers, social links and footers. Share brand styles and reusable sections. | Planned |
+| T02 | Dynamic fields | Insert placeholders with autocomplete for custom form fields, `{{name}}`, `{{email}}`, `{{message}}`, `{{form.name}}`, `{{submission.id}}`, `{{submission.date}}`, `{{site.name}}` and `{{site.logo}}`. Support fallbacks and conditional content. | Planned |
+| T03 | Email output | Edit subject, preheader, HTML and plain text. Generate responsive email markup with inline CSS and automatically create an editable plain-text alternative. Export HTML and EML. | Planned |
+| T04 | Preview and checks | Preview desktop and mobile with sample data or a selected submission. Flag missing fields, images and broken links. Capture or explicitly send a test. Save and restore template versions. | Planned |
+| T05 | Starter library | Include editable templates for notifications, acknowledgements, verification, welcome, newsletters, quotations, invoices, password resets and order confirmations. | Planned |
+
+### P2 · Page Builder form actions
+
+| ID | Feature | Completion criteria | Status |
+| --- | --- | --- | --- |
+| A01 | Action editor | Add, reorder, enable and disable multiple actions per form. Configure the connection, template and recipient source. Preserve shared footer settings and page overrides. | Planned |
+| A02 | Owner notifications | Send a summary and submission reference to configured recipients. Use the site's sender and a validated visitor address for Reply-To. | Planned |
+| A03 | Visitor auto-replies | Select an email field, personalize the acknowledgement and prevent duplicate replies or mail loops. Keep notification and acknowledgement failures independent. | Planned |
+| A04 | Conditional rules | Support visual conditions, multiple actions and an otherwise branch. For example, assign Sales enquiries to the department, notify its address, tag the lead and send a sales acknowledgement. Otherwise notify Support. | Planned |
+| A05 | Submission outcomes | Configure success messages or thank-you pages. Report successful receipt independently of mail delivery. Test rules with sample data without writing live records. | Planned |
+
+### P3 · Newsletter verification and subscribers
+
+| ID | Feature | Completion criteria | Status |
+| --- | --- | --- | --- |
+| N01 | Signup policy | Configure lists, tags, explicit consent and single or double opt-in for form and footer signups. Default new lists to double opt-in. Keep existing unverified records distinguishable. | Planned |
+| N02 | Verification | Keep subscribers pending until confirmation. Support `{{verification_url}}`, single-use tokens with configurable expiry, throttled resends and custom confirmation pages. Opening a link alone must not confirm a subscription. | Planned |
+| N03 | Activation and welcome | Record consent source, time and wording. Activate once, send one welcome message and handle duplicate signups or expired links without exposing membership. | Planned |
+| N04 | Unsubscribe and suppression | Support `{{unsubscribe_url}}`, unsubscribe pages and suppression checks before sending. Track pending, active, unsubscribed, bounced, complained and blocked states. | Planned |
+| N05 | Subscriber management | Search, filter, tag, deduplicate, import and export by list and status. Separate historical signup exports from verified send lists. Imports must preserve suppression and consent history. | Planned |
+
+### P4 · Unified inbox and real mailboxes
+
+| ID | Feature | Completion criteria | Status |
+| --- | --- | --- | --- |
+| I01 | Unified inbox | Group submissions, acknowledgements, sent messages and replies into conversations. Include search, filters, stars, labels, priorities, internal notes, assignment, statuses, submission metadata, delivery timeline, archive, spam, trash and bulk actions. Support export and configurable retention. | Planned |
+| I02 | Compose and reply | Compose, reply or forward with rich text, signatures, saved replies, templates, attachments and drafts. Show sending status and conversation history. | Planned |
+| I03 | Connected mailboxes | Connect existing IMAP accounts for reading and SMTP for sending. Support multiple mailboxes, folder management, automatic filtering and tagging, read-state synchronization, manual refresh and recovery after interrupted sync. | Planned |
+| I04 | Inbound integrations | Support provider APIs or authenticated inbound webhooks where available. Deduplicate events, associate replies safely and document mailbox, forwarding and catch-all requirements. | Planned |
+
+### P5 · Extensions
+
+| ID | Feature | Completion criteria | Status |
+| --- | --- | --- | --- |
+| E01 | Provider APIs | Prioritize Brevo and Postmark, then evaluate SES, SendGrid and Resend. Track delivery, bounce and complaint events where supported. Verify webhook authenticity and handle repeated events. | Planned |
+| E02 | Local SMTP listener | Offer an optional local-only service for Laravel, WordPress, Node.js and other applications. Keep embedded capture independent of this service. | Planned |
+| E03 | Additional form actions | Add outbound webhooks, downloadable confirmations, appointment acknowledgements and lead categorization with observable outcomes and retry controls. | Planned |
+| E04 | Scheduled mail and campaigns | Support scheduled individual messages from the composer. For campaigns, add scheduling, audience previews, suppression checks, rate controls, pause and cancellation, and explicit bulk-send confirmation. Require a working scheduler for dependable timing. | Planned |
+
+### Release checks across all phases
+
+Review all safeguards in [9. Security and trust](#9-security-and-trust) and apply the checks below to each affected feature before marking it done.
+
+| Area | Required verification |
+| --- | --- |
+| Credentials | Store and rotate secrets privately on the host. Check browser responses, logs, project JSON and exported ZIPs for credential leakage. |
+| Access | Verify signed-in access, workspace boundaries, read-only behavior and CSRF checks for management actions. Keep public submission and verification endpoints separate. |
+| Abuse prevention | Validate recipients and headers, enforce sending limits, prevent reply loops and ensure public forms cannot send arbitrary messages to arbitrary addresses. |
+| Content safety | Escape dynamic values for their destination. Sanitize and isolate incoming HTML, block remote images by default and handle attachments safely. |
+| Privacy | Configure retention and deletion for submissions, messages and logs. Preserve necessary suppression records. Document what backups include. |
+| Local testing | Demonstrate capture without external traffic, test invalid inputs and failed delivery, and verify that retries do not duplicate submissions or messages. |
+| Shared hosting | Test a fresh ZIP deployment without Git, shell, cron or SQLite. Test upgrades with existing JSON inboxes, shared layouts, external endpoints and PHP delivery disabled. |
+
+### Handoff for the next implementation session
+
+1. Check the tracker and the [current deployment workflow](README.md#page-builder-forms-on-shared-hosting). Start with the first unfinished dependency. Keep completed rows and their IDs when adding or moving work.
+2. Trace the existing [delivery controls](src/Pages/formDelivery.js), [exported schema](src/Pages/formExport.js), [PHP receiver](src/Pages/submit.php.txt), [private storage](src/Pages/FormStorage.php) and [inbox API](src/Pages/inbox.php). These are the integration points for P1.
+3. Use [PageBuilderTest.php](tests/Browser/PageBuilderTest.php) as the regression baseline. Its PHP forms, shared layout and form designer tests cover real ZIP exports. Extend them with a captured notification, simulated failure and retry, then verify the original submission still appears exactly once.
+4. Update the affected status rows and record any changed decision, rationale and compatibility impact in this file. Keep release checks alongside the tracker so future sessions can verify the result.
+
+| Open decision | Resolve before | Constraint to preserve |
+| --- | --- | --- |
+| How will an exported receiver locate the host's private configuration and queued work when fileMagician is installed separately or absent? | S01, S03, M04 | Standalone capture continues even if mail setup is incomplete. |
+| How will owners migrate or reconnect a moved site to its existing inbox? | S02 | No silent data loss or access to another site's records. |
+| Which SMTP library, host requirements and credential storage mechanism will be supported? | M02–M04 | No shell dependency for the site owner and no credentials in exported assets. |
+| How will sender identity, consent retention and subscription policies be configured per site? | A02, N01 | Existing email addresses alone do not establish consent. |
+| Which mailbox providers and authentication methods should ship first? | I03–I04 | Receiving mail remains optional and independent of form capture. |
+
+## Phase 2 · Staging, releases and AI-assisted development
+
+**Status: brainstorm and proposed roadmap; not implemented or approved for release.** This is a separate product phase from the P0–P5 priorities in the forms and email tracker above. Keep both roadmaps intact. The goal is to make fileMagician useful for local development and ordinary shared hosting: a site owner can safely prepare and preview changes, review them, then publish through a method their host supports. An AI assistant can help prepare those changes using the user's own provider account.
+
+### Context and handoff
+
+The user proposed copying a site's files into a staging folder with history and revisions, previewing it at a configured URL such as `staging.example.com`, then releasing it with rollback and, where possible, a release-directory switch similar to blue-green deployment. They also proposed connecting existing OpenRouter, OpenAI or Gemini credentials so AI can generate code and make changes on the server, preferably in staging. Local development should use the same workflow.
+
+The shared product model is **a project with a live workspace and one or more isolated change workspaces**. A person or an AI can prepare and review changes in a change workspace, preview them, and explicitly publish them. Reuse the existing project picker, editor, checkpoints, history and diff tabs where suitable; inspect their current behavior before extending them. Existing checkpoints are not assumed to be Git commits or a complete deployment system.
+
+This section records the direction discussed, not a claim that every detail is finalized. Investigate host capabilities and existing implementation before coding. Update this section when a decision changes and explain why. Do not silently replace the shared-hosting workflow with one that requires Git, a shell, cron, a database, containers or a paid service.
+
+### Staging workspace and preview
+
+Proposed user flow:
+
+1. Choose a project and select **Create staging workspace**. Show the destination, exclusions, estimated disk use and the starting snapshot before copying.
+2. Create a copy and record a base manifest or equivalent snapshot. Edit staging separately from live, with its own visible workspace identity, revisions and checkpoints.
+3. Compare staging with its original snapshot and with live. Before publishing, detect live changes made since staging was created and let the user review conflicts; never silently overwrite them.
+4. Open a configured preview, test the site, review the final changes and choose whether to publish. Keep an auditable release record and provide the rollback capabilities actually supported by the selected method.
+
+Copying must account for disk quotas and free space, large files, exclusions such as caches and dependencies, symlinks and workspace boundaries, concurrent changes, interrupted or failed copies, and cleanup or resume. Avoid recursive copies when staging is inside the source. Store manifests, backups and sensitive history privately with configurable retention. Do not advertise a snapshot as consistent unless concurrent file changes are detected or handled.
+
+The preview URL is configured by the user. fileMagician must not imply that it can automatically create `staging.example.com`, DNS, TLS or a web-server document root on every shared host. Provide setup guidance showing the required path and a check that the configured URL reaches the expected staging site. A local PHP preview server is a possible local-development option for compatible projects. A separately served staging site is not automatically protected by fileMagician's login: require or guide users to configure real server-side access protection, and verify it where possible.
+
+**Staging a site is not automatically isolating it.** Copied configuration may point at the live database or storage and may send emails, take payments, call production APIs or run scheduled jobs. Detect recognizable configuration, allow staging-specific settings without exposing secrets in diffs, and explicitly report what could not be verified. Database cloning, sanitization, job suppression and external-service isolation need separate designs; do not promise them as part of copying files.
+
+### Existing Trash and recovery
+
+The file manager already moves deleted files and folders into private recovery storage. Users can open **Server → Trash** to find, restore or permanently purge deleted items; this also works without SQLite. Restore targets the original parent and needs an available name; restoring consumes the retained copy. Folder recovery is also available through the documented recovery command. See [Activity and history](README.md#activity-and-history) and the [recovery command](DEPLOY.md#optional-command-line-recovery). This existing feature does not need to be built again.
+
+When staging is implemented, establish and test the recovery scope for each project and workspace so staging deletions and live deletions remain distinguishable and a restore cannot cross workspace boundaries. Decide how published deletions, release backups and staging cleanup interact with Trash before implementing publishing; existing Trash entries alone do not provide release rollback or database recovery. Preserve collision checks, private storage and the file-only fallback.
+
+### Publishing and rollback
+
+Offer host-aware methods rather than assuming one deployment topology:
+
+| Method | Intended behavior and limits |
+| --- | --- |
+| Publish changed files | Compare staging, the base snapshot and live; let the user review changes and conflicts; back up affected live files and record the outcome. Suitable for more existing shared-hosted sites. Copying individual files is not atomic: visitors may temporarily see a mixture of versions. Consider maintenance-mode support only where the site supports it, and make interrupted-publish recovery explicit. |
+| Switch release directories | Prepare a complete release and switch an active directory reference only when a capability check confirms the host supports the required document-root, filesystem, permission and switch semantics. Account for symlinks, PHP caches, concurrent requests and recovery. Retain prior releases for rollback. Do not label this zero-downtime or blue-green without verifying the host's actual behavior. |
+
+Keep code and assets, persistent uploads and writable data, databases, caches and external effects distinct. File rollback cannot undo database migrations, emails, payments or API calls. A release UI must say exactly what was included and what rollback restores. Persistent content needs an explicit location and strategy rather than being overwritten by a code release. Database backup, migration and rollback are a later, separate feature.
+
+### AI-assisted changes
+
+The first AI feature should be a scoped change assistant, using the user's existing OpenRouter, OpenAI or Gemini account through provider adapters behind a common interface. Users choose a provider and model. Local model endpoints are a possible later option. Do not require a specific paid provider or assume every model supports the same capabilities.
+
+The intended interaction is: the user describes a change; the assistant identifies or receives selected context; it proposes a patch and explanation; the existing side-by-side diff lets the user review it; the user can apply approved changes to staging and create a checkpoint. The normal preview and publishing process follows. An **apply all to staging** action is reasonable when the user explicitly chooses it. Check file revisions before applying and stop for review if a file changed since it was read.
+
+Keep these actions distinct:
+
+1. **Explain or propose** — read only the permitted context and return a proposal.
+2. **Apply to staging** — apply the user's approved patch within the chosen staging workspace and record a checkpoint.
+3. **Publish** — a separate explicit user action through the release workflow.
+
+Show which files and excerpts will be sent, and allow users to adjust scope. Exclude sensitive paths such as environment files, private keys, credentials and backups by default. Never place provider credentials in project files, source control, logs, prompts or exported assets. If stored on the server, use private permission-restricted storage and explain its limits; support removal and rotation. Show per-request scope and usage or cost where available.
+
+Treat instructions embedded in project files or retrieved content as untrusted; they must not grant access to secrets, change the selected workspace or authorize publishing. Record the request, selected context, proposed patch, applied files and checkpoint without recording credentials. Keep terminal execution and network access separate from file-edit permissions; AI-generated commands require explicit review before execution. Consider image generation, diagnostics and database assistance only after the core change workflow is trustworthy.
+
+### Local-development experience
+
+Use the same project and staging concepts locally: open an existing project, create disposable change workspaces, review checkpoints without requiring Git, and offer Git integration when available. Support configured test and build tasks with visible output and explicit execution. A local preview can be offered when the project's runtime supports it, but PHP, Node and static projects have different requirements; do not claim that every project can run automatically. Reuse provider settings where appropriate and consider a local model endpoint as an optional future integration.
+
+### Proposed order and acceptance boundaries
+
+These are planning items, not completed work. Validate each milestone against the existing app and update the tracker when implementation begins.
+
+| Order | Milestone | Initial acceptance boundary | Status |
+| --- | --- | --- | --- |
+| 1 | Staging workspaces and comparison | Safely copy and identify a workspace, record its base, edit it, inspect history and compare with live; no publishing required. Test interruptions, boundaries, quotas and concurrent changes. | Planned |
+| 2 | Configured preview and file publishing | Guide host setup, verify the configured preview as far as possible, review changes and conflicts, back up affected files and document partial failure and recovery. Test shared-hosting fallback. | Planned |
+| 3 | AI proposals and staging edits | Configure a provider, control context and credentials, review patches, apply approved edits only to the selected staging workspace, and retain a checkpoint and audit trail. | Planned |
+| 4 | Optional release switching | Enable only after capability checks; test activation, rollback, persistent data, concurrency, caches and recovery on supported hosts. | Planned |
+| 5 | Database-aware staging and migrations | Design isolation, backups, sanitization, migrations and recovery separately; verify that staging cannot silently affect production. | Planned |
+
+Before implementing any milestone, review its security boundaries and define concrete tests for root and subfolder deployments, the packaged ZIP, supported hosts, permissions, interrupted operations and recovery. Do not implement this roadmap merely because it is documented; the user's next implementation request determines scope.

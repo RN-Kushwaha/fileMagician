@@ -12,9 +12,11 @@ final class AuthenticationTest extends SiteTest
 {
     public function testDevelopmentRouterServesPublicLogo(): void
     {
-        $client = $this->server(router:realpath(self::PROJECT . '/tools/dev-router.php'));
-        self::assertSame(file_get_contents(self::PROJECT . '/public/images/logo.png'), $client->request('images/logo.png'));
-        $client->request('images/missing.png', status:404);
+        $router = getenv('FM_TEST_RELEASE') === '1' ? null : realpath(self::PROJECT . '/tools/dev-router.php');
+        $client = $this->server(router:$router);
+        $images = $this->root === self::PROJECT . '/public' ? 'images/' : $this->assetDirectory($this->root) . 'img/';
+        self::assertSame(file_get_contents(self::PROJECT . '/public/images/logo.png'), $client->request($images . 'logo.png'));
+        $client->request($images . 'missing.png', status:404);
     }
 
     public function testServerInformationRequiresSignInAndSupportsSearch(): void
@@ -58,18 +60,16 @@ final class AuthenticationTest extends SiteTest
         self::assertSame('./', $client->headers['location']);
 
         $client->cookie = '';
-        $client->request('?route=login', ['signin'=>'y', 'email'=>self::EMAIL, 'password'=>$this->password,
-            'back'=>'//example.invalid/'], 302);
+        $client->signIn($this->password, ['back'=>'//example.invalid/']);
         self::assertSame('./', $client->headers['location']);
         $client->cookie = '';
         $client->request('?route=files&operation=save_content', ['id'=>'private.txt'], 302);
-        self::assertSame('?route=login', $client->headers['location']);
+        self::assertSame('/?route=login', $client->headers['location']);
     }
     public function testRememberedSessionSurvivesIdleTimeout(): void
     {
         $client = $this->server();
-        $client->request('?route=login',
-            ['signin'=>'y', 'email'=>self::EMAIL, 'password'=>$this->password, 'remember'=>'1'], 302);
+        $client->signIn($this->password, ['remember'=>'1']);
         self::assertSame(1, preg_match('/Max-Age=(\d+)/', $client->headers['set-cookie'], $match));
         self::assertGreaterThanOrEqual(86395, (int)$match[1]);
         self::assertLessThanOrEqual(86400, (int)$match[1]);
@@ -80,6 +80,71 @@ final class AuthenticationTest extends SiteTest
         $client->request();
         file_put_contents($file, preg_replace('/started\|i:\d+;/', 'started|i:1;', $session));
         $client->request(status:302);
+    }
+
+    public function testSessionStatusChecksWithoutRenewingAndKeepAliveRequiresCsrf(): void
+    {
+        $route = '?route=session';
+        $client = $this->signedIn();
+        $now = time();
+        $seen = $now - 1800;
+        $file = $this->home . '/sess_' . explode('=', $client->cookie)[1];
+        $session = preg_replace('/last\|i:\d+;/', "last|i:$seen;", file_get_contents($file));
+        file_put_contents($file, $session);
+        if (is_file($this->home . '/state/database.sqlite')) {
+            $db = new PDO('sqlite:' . $this->home . '/state/database.sqlite');
+            $db->exec("UPDATE sessions SET seen=$seen");
+        }
+
+        $before = json_decode($client->request($route), true);
+        self::assertSame($seen + 3600, $before['deadline']);
+        self::assertTrue($before['renewable']);
+        self::assertSame($client->csrf, $before['csrf']);
+        $csrf = $client->csrf;
+        $path = $this->workspace . '/draft.txt';
+        file_put_contents($path, 'original');
+        foreach (['', 'invalid'] as $invalidToken) {
+            $client->csrf = $invalidToken;
+            $client->request($route, ['keep'=>'1'], 403);
+            $client->request('?route=files&operation=save_content', [
+                'id'=>'draft.txt', 'content'=>base64_encode('changed'), 'revision'=>hash_file('sha256', $path),
+            ], 403);
+            self::assertSame('original', file_get_contents($path));
+            self::assertSame($before['deadline'], json_decode($client->request($route), true)['deadline']);
+        }
+        $client->csrf = $csrf;
+        $after = json_decode($client->request($route, ['keep'=>'1']), true);
+        self::assertSame($after['serverTime'] + 3600, $after['deadline']);
+
+        $started = $now - 28700;
+        file_put_contents($file, preg_replace('/started\|i:\d+;/', "started|i:$started;", file_get_contents($file)));
+        if (isset($db)) $db->exec("UPDATE sessions SET started=$started");
+        $capped = json_decode($client->request($route, ['keep'=>'1']), true);
+        self::assertFalse($capped['renewable']);
+        self::assertSame($started + 28800, $capped['deadline']);
+        $started -= 101;
+        file_put_contents($file, preg_replace('/started\|i:\d+;/', "started|i:$started;", file_get_contents($file)));
+        if (isset($db)) $db->exec("UPDATE sessions SET started=$started");
+        $client->request($route, ['keep'=>'1'], 401);
+    }
+
+    public function testEnvironmentAccountCanFindBackupCodeGuidance(): void
+    {
+        $client = $this->signedIn();
+        self::assertStringContainsString('>Backup codes</a>', $client->request());
+        $client->request('?route=backupCodes', status:404);
+        $client->request('backup-codes', status:404);
+        $route = '?route=settings&section=backup';
+        $drawer = $client->prepare($route, null);
+        curl_setopt($drawer, CURLOPT_HTTPHEADER, ['X-FileMagician-View: workspace']);
+        $page = curl_exec($drawer);
+        self::assertSame(200, curl_getinfo($drawer, CURLINFO_RESPONSE_CODE));
+        self::assertStringContainsString('This sign-in uses credentials from the server configuration.', $page);
+        self::assertStringNotContainsString('Generate backup codes', $page);
+        $write = $client->prepare($route, ['action'=>'replace']);
+        curl_setopt($write, CURLOPT_HTTPHEADER, ['X-FileMagician-View: backup-codes', 'X-CSRF-Token: ' . $client->csrf]);
+        curl_exec($write);
+        self::assertSame(403, curl_getinfo($write, CURLINFO_RESPONSE_CODE));
     }
 
     public function testPrivateRecoveryCodeResetsPasswordAndRevokesSession(): void
@@ -93,7 +158,11 @@ final class AuthenticationTest extends SiteTest
         $route = '?route=login&recover=1';
         $form = $recovery->request($route);
         self::assertSame(1, preg_match('/name="token" value="([a-f0-9]{64})"/', $form, $match));
-        $path = $this->home . '/state/recovery-code.txt';
+        $path = glob($this->home . '/state/recovery-code-*.txt')[0];
+        self::assertMatchesRegularExpression('/^recovery-code-[a-f0-9]{32}\.txt$/D', basename($path));
+        self::assertSame(0600, fileperms($path) & 0777);
+        self::assertStringNotContainsString(basename($path), $form);
+        $recovery->request('state/' . basename($path), status:404);
         $code = explode("\n", file_get_contents($path))[0];
         self::assertStringNotContainsString($code, $form);
         $password = bin2hex(random_bytes(16));
@@ -107,13 +176,14 @@ final class AuthenticationTest extends SiteTest
     }
     public function testTerminalRequiresTrustedServerConfiguration(): void
     {
+        $notesPlayers = ' https://www.youtube-nocookie.com https://player.vimeo.com';
         foreach ([null, 'http://shell.example.test/', 'https://user@console.example.test/',
             'https://shell.example.test/?token=secret', 'https://127.0.0.1:9443/', 'https://127.1/',
             "https://shell.example.test/; script-src *", 'javascript:alert(1)'] as $url) {
-            $client = $this->server($url === null ? [] : ['FILEMAGICIAN_TERMINAL_URL'=>$url]);
+            $client = $this->server(['FILEMAGICIAN_TERMINAL_URL'=>$url ?? '']);
             $home = $client->login($this->password);
             self::assertStringNotContainsString('id="systemMode"', $home);
-            self::assertStringContainsString("frame-src 'self';", $client->headers['content-security-policy']);
+            self::assertStringContainsString("frame-src 'self'" . $notesPlayers . ';', $client->headers['content-security-policy']);
         }
         $url = 'https://shell.example.test:8443/terminal/';
         $client = $this->server(['FILEMAGICIAN_TERMINAL_URL'=>$url]);
@@ -122,7 +192,7 @@ final class AuthenticationTest extends SiteTest
         $home = $client->login($this->password);
         self::assertStringContainsString('id="systemMode"', $home);
         self::assertStringContainsString('href="' . $url . '"', $home);
-        self::assertStringContainsString("frame-src 'self' https://shell.example.test:8443;", $client->headers['content-security-policy']);
+        self::assertStringContainsString("frame-src 'self' https://shell.example.test:8443" . $notesPlayers . ';', $client->headers['content-security-policy']);
         $client->request('?route=terminal', status:404);
     }
 
@@ -160,19 +230,24 @@ ROUTER);
     public function testRoutesAuthenticationAndCsrf(): void
     {
         $client = $this->server();
-        foreach (['','?route=files&operation=get_node','?route=uploads','?route=image','?route=download&id=private.txt'] as $path) {
+        foreach (['','?route=files&operation=get_node','?route=uploads','?route=image','?route=imageNew','?route=download&id=private.txt'] as $path) {
             $client->request($path, status:302);
-            self::assertSame($path === '' ? '?route=login&back=.%2F' : '?route=login', $client->headers['location']);
+            $back = match ($path) {
+                '' => './',
+                '?route=image', '?route=imageNew' => '/?route=imageNew',
+                default => null,
+            };
+            self::assertSame('/?route=login' . ($back === null ? '' : '&back=' . rawurlencode($back)), $client->headers['location']);
         }
         $guest = $client->cookie;
         $login = $client->request('?route=login');
         $assets = $this->assetDirectory($this->root);
-        $icons = $assets === 'assets/' ? '' : $assets;
+        $icons = $assets === 'assets/' ? '' : $assets . 'img/';
         self::assertStringContainsString($assets . 'css/style.css', $login);
         self::assertMatchesRegularExpression('~href="/?' . preg_quote($icons, '~') . 'favicon-32x32\.png"~', $login);
         self::assertStringNotContainsString('.php', $login);
         foreach ([[self::EMAIL, 'wrong'], ['other@example.test', $this->password]] as [$email, $password]) {
-            $result = $client->request('?route=login', ['signin'=>'y','email'=>$email,'password'=>$password]);
+            $result = $client->signIn($password, ['email'=>$email], status:200);
             self::assertStringContainsString('Invalid email or password', $result);
             $client->request(status:302);
         }
@@ -180,12 +255,13 @@ ROUTER);
         self::assertNotSame($guest, $client->cookie);
         self::assertStringContainsString('id="fileTree"', $home);
         self::assertMatchesRegularExpression('~href="/?' . preg_quote($icons, '~') . 'favicon-32x32\.png"~', $home);
-        self::assertMatchesRegularExpression('~href="/?' . preg_quote($icons, '~') . 'favicon-32x32\.png"~', $client->request('?route=image'));
+        self::assertMatchesRegularExpression('~href="/?' . preg_quote($icons, '~') . 'favicon-32x32\.png"~', $client->request('?route=imageNew'));
         self::assertStringNotContainsString('.php', $home);
         self::assertStringNotContainsString(PHP_VERSION, $home);
         foreach (['assets/css/style.css','assets/js/manager.js','assets/js/image.js','assets/js/ace.js',
             'assets/js/ace-web.js','assets/js/ace-php.js','assets/js/ace-code.js','favicon.ico','images/logo.png'] as $path) {
             if (str_starts_with($path, 'assets/')) $path = $assets . substr($path, 7);
+            if ($path === 'images/logo.png' && $assets !== 'assets/') $path = $assets . 'img/logo.png';
             self::assertSame(file_get_contents($this->root . '/' . $path), $client->request($path));
         }
         foreach (['index.php','login.php','git.php','file.php','?route=unknown','?route[]=files','scratch/hello.txt'] as $path) {
@@ -229,11 +305,17 @@ ROUTER);
     public function testLoginLimitSpansCookiesAndExpires(): void
     {
         $client = $this->server();
+        $login = $client->request('?route=login');
+        self::assertSame(1, preg_match('/name="loginCsrf" value="([a-f0-9]+)"/', $login, $token));
+        $client->cookie = '';
+        $credentials = ['signin'=>'y', 'email'=>self::EMAIL, 'password'=>$this->password];
+        $client->request('?route=login', $credentials + ['loginCsrf'=>$token[1]], 403);
+        $client->request('?route=login', $credentials, 403);
         for ($i = 0; $i < 5; ++$i) {
             $client->cookie = '';
-            $client->request('?route=login', ['signin'=>'y','email'=>self::EMAIL,'password'=>'invalid']);
+            $client->signIn('invalid', status:200);
         }
-        $client->request('?route=login', ['signin'=>'y','email'=>self::EMAIL,'password'=>$this->password], 429);
+        $client->signIn($this->password, status:429);
         self::assertGreaterThan(0, (int)$client->headers['retry-after']);
         file_put_contents($this->home . '/state/login.json', '[1,2,3,4,5]');
         $client->login($this->password);

@@ -98,13 +98,27 @@ final class Activity
         if (!in_array($sort, $sortable, true) || !in_array($direction, ['asc', 'desc'], true)) {
             throw new RuntimeException('Invalid sort column or direction.', 400);
         }
+        if ($section === 'changes') {
+            $rows = (new \FileMagician\Images\ImageEdits($this->fs))->recent();
+            $rows = array_values(array_filter($rows, static fn(array $row): bool =>
+                ($search === '' || stripos($row['path'], $search) !== false)
+                && (!isset($dates['from']) || $row['at'] >= $dates['from'])
+                && (!isset($dates['until']) || $row['at'] < $dates['until'])));
+            if ($sort === 'path') {
+                usort($rows, static fn(array $a, array $b): int =>
+                    strcasecmp($a['path'], $b['path']) * ($direction === 'asc' ? 1 : -1));
+            } elseif ($direction === 'asc') {
+                $rows = array_reverse($rows);
+            }
+            return ['rows'=>$page ? [] : $rows, 'page'=>$page, 'more'=>false];
+        }
         if (!$db) return $this->fileHistory($section, $search, $dates, $page, $sort, $direction);
         if ($section === 'storage') {
             $this->fs->storage->indexHistory();
             return $this->fs->storage->usage() + [
                 'database'=>filesize(State::directory() . '/database.sqlite'), 'schema'=>Database::VERSION,
-                'days'=>$db->retention(), 'email'=>fileMagicianCredentials()['email'],
-                'managed'=>!fileMagicianUsesEnvironment(),
+                'days'=>$db->retention(), 'email'=>loginCredentials()['email'],
+                'managed'=>!usesEnvAccount(),
                 'events'=>$db->value('SELECT count(*) FROM activity_logs WHERE scope=?', [$db->scope]),
                 'versions'=>$db->value('SELECT count(*) FROM file_versions WHERE scope=?', [$db->scope]),
                 'trash'=>$db->value('SELECT count(*) FROM trash WHERE scope=?', [$db->scope]),
@@ -233,7 +247,7 @@ final class Activity
         $current = $form['current'] ?? '';
         if ($db->value("SELECT COUNT(*) FROM activity_logs WHERE scope=? AND action='account' AND status=403 AND at>?",
             [$db->scope,time()-300]) >= 5) throw new RuntimeException('Try again in a few minutes.', 429);
-        if (fileMagicianUsesEnvironment() || !is_string($current) || !password_verify($current, fileMagicianCredentials()['hash'])) {
+        if (usesEnvAccount() || !is_string($current) || !password_verify($current, loginCredentials()['hash'])) {
             Database::log('account', '', 403);
             throw new RuntimeException('Cannot verify current password.', 403);
         }

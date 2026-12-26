@@ -11,14 +11,46 @@ final class CleanRoutesBrowserTest extends SiteTest
 {
     public static function folders(): array { return [['manager', 'manager'], ['manager space', 'manager%20space'], ['mé', 'm%c3%a9']]; }
 
+    public function testFallbackRequestsFromPrettyDatabaseAndNestedImagePages(): void
+    {
+        $app = $this->unpack('manager space/');
+        copy(self::PROJECT . '/public/images/logo.png', $this->workspace . '/scratch/logo.png');
+        $site = $this->server(['FM_TEST_ROOT'=>$app, 'FM_TEST_PREFIX'=>'/manager%20space',
+            'FM_TEST_NO_REWRITE_FLAG'=>'1', 'FILEMAGICIAN_SQLITE'=>'0'], prefix:'manager%20space/',
+            router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'));
+        $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:15000));
+        try {
+            $browser = $driver->chromium()->launch();
+            $page = $browser->newPage();
+            $page->goto($site->url . 'database');
+            $page->locator('#inputEmail')->fill(self::EMAIL);
+            $page->locator('#inputPassword')->fill($this->password);
+            $page->locator('[name=signin]')->click();
+            $page->waitForSelector('#dbEmptyStatus:has-text("No database connections yet")');
+            $page->goto($site->url . 'database');
+            $page->waitForSelector('#dbEmptyStatus:has-text("No database connections yet")');
+            self::assertTrue($page->locator('#dbNewQuery')->isDisabled());
+            $page->goto($site->url . 'image/scratch/logo.png');
+            $page->waitForSelector('#tools:not([disabled])');
+            Expect::locator($page->locator('#imageName'))->toHaveText('scratch/logo.png');
+            $page->reload();
+            $page->waitForSelector('#tools:not([disabled])');
+            $urls = $page->evaluate('performance.getEntriesByType("resource").map(entry => entry.name)');
+            self::assertNotEmpty(array_filter($urls, fn($url) => str_contains($url, '/manager%20space/?route=files&')));
+            $browser->close();
+        } finally {
+            $driver->close();
+        }
+    }
+
     #[DataProvider('folders')]
     public function testBrowserRequestsUseCleanPathsAndFallback(string $folder, string $prefix): void
     {
         $canonicalPrefix = rawurlencode($folder);
         file_put_contents($this->workspace . '/example #%.php', '<?php echo 42;');
         $app = $this->unpack($folder . '/');
-        copy($app . 'images/logo.png', $this->workspace . '/logo #.png');
-        copy($app . 'images/logo.png', $this->workspace . '/scratch/图 + %.png');
+        copy(self::PROJECT . '/public/images/logo.png', $this->workspace . '/logo #.png');
+        copy(self::PROJECT . '/public/images/logo.png', $this->workspace . '/scratch/图 + %.png');
         $clean = $this->server(['FM_TEST_ROOT'=>$app, 'FM_TEST_PREFIX'=>'/' . $prefix], prefix:$prefix . '/',
             router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'));
         $fallback = $this->server(prefix:$prefix . '/');
@@ -54,11 +86,15 @@ final class CleanRoutesBrowserTest extends SiteTest
                 Expect::locator($page->locator('#imageName'))->toHaveText('logo #.png');
                 $page->reload();
                 Expect::locator($page->locator('#imageName'))->toHaveText('logo #.png');
+                self::assertSame('/' . $canonicalPrefix . '/', $page->locator('.topbar #sidebarExplorer')->getAttribute('href'));
                 if ($pretty && $prefix !== $canonicalPrefix) {
                     $page->goto(str_replace('/' . $canonicalPrefix . '/', '/' . $prefix . '/', $editUrl));
                     Expect::locator($page->locator('#imageName'))->toHaveText('logo #.png');
+                    $page->goto($site->url . 'files/example%20%23%25.php');
+                    $page->waitForSelector('.tab.active .open[title="example #%.php"]');
+                    $page->reload();
+                    $page->waitForSelector('.tab.active .open[title="example #%.php"]');
                 }
-                self::assertSame($pretty ? '/' . $canonicalPrefix . '/' : './', $page->locator('.topbar #sidebarExplorer')->getAttribute('href'));
                 $nested = $site->url . ($pretty ? 'image/scratch/%E5%9B%BE%20%2B%20%25.png' : '?route=image&image=scratch%2F%E5%9B%BE%20%2B%20%25.png');
                 $page->goto($nested);
                 Expect::locator($page->locator('#imageName'))->toHaveText('scratch/图 + %.png');

@@ -3,38 +3,52 @@ declare(strict_types=1);
 
 /** Render common workspace navigation and page-specific titlebar controls. */
 if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
-$standalonePage = $page ?? '';
-$isImageEditor = $standalonePage === 'image';
-$sidebarLabel = match ($standalonePage) {
-    'image' => 'Toggle image assets',
-    'server', 'database' => 'Toggle sidebar',
-    default => 'Toggle explorer',
-};
-$sidebarId = match ($standalonePage) {
-    'image' => 'tools',
-    'server' => 'systemSidebar',
-    'database' => 'databaseSidebar',
-    default => 'explorer',
-};
-?>
-<header class="topbar<?= $isImageEditor ? ' studioBar' : ($standalonePage === 'database' ? ' databaseTitlebar' : '') ?>">
+
+function renderPagebar(string $standalonePage = '', string $pageTitle = '', string $refreshUrl = '',
+    array $projectReturnParams = [], string $projectsUrl = '', ?string $builderProject = null, string $builderScope = 'account'): void
+{
+    $isImageEditor = $standalonePage === 'image';
+    $isStudio = $isImageEditor || $standalonePage === 'builder';
+    $sidebarLabel = match ($standalonePage) {
+        'image' => 'Toggle image assets',
+        'builder' => 'Toggle page blocks',
+        'server', 'database' => 'Toggle sidebar',
+        default => 'Toggle explorer',
+    };
+    $sidebarId = match ($standalonePage) {
+        'image', 'builder' => 'tools',
+        'server' => 'systemSidebar',
+        'database' => 'dbSidebar',
+        default => 'explorer',
+    };
+    ?>
+<header class="topbar toolbarControls<?= $isStudio ? ' studioBar' : ($standalonePage === 'database' ? ' databaseTitlebar' : '') ?>">
+    <?php if ($standalonePage !== 'projects'): ?>
     <button type="button" id="toggleExplorer" aria-label="<?= $sidebarLabel ?>" title="<?= $sidebarLabel ?>"
             aria-controls="<?= $sidebarId ?>" aria-expanded="<?= $standalonePage ? 'true' : 'false' ?>">
         <?= titlebarIcon('panel-left') ?>
     </button>
-    <?php require __DIR__ . '/workspaceTabs.php'; ?>
-    <?php if (!$standalonePage) { require __DIR__ . '/../../Files/toolbar.php'; } ?>
+    <?php endif ?>
+    <?php renderWorkspaceTabs($standalonePage, $isStudio, $projectReturnParams, $projectsUrl); ?>
+    <?php if (!$standalonePage) { renderFileToolbar(); } ?>
     <?php if ($standalonePage === 'database'): ?>
-        <?php require __DIR__ . '/../../Database/toolbar.php'; ?>
-    <?php elseif ($standalonePage): ?>
-        <h1 class="pageHeading" id="<?= $isImageEditor ? 'imageName' : 'workspacePageHeading' ?>"><?= htmlspecialchars($pageTitle) ?></h1>
+        <?php renderDatabaseViews(); ?>
+    <?php elseif ($standalonePage && $standalonePage !== 'builder'): ?>
+        <h1 class="pageHeading" id="<?= $isImageEditor ? 'imageName' : 'workspacePageHeading' ?>"><?= h($pageTitle) ?></h1>
     <?php endif ?>
     <?php if ($isImageEditor): ?>
-        <?php require __DIR__ . '/../../Images/toolbar.php'; ?>
+        <?php renderImageToolbar(); ?>
+    <?php elseif ($standalonePage === 'builder'): ?>
+        <?php builderToolbar($builderProject, $builderScope); ?>
     <?php elseif ($standalonePage): ?>
-        <a id="refreshHandler" href="<?= htmlspecialchars($refreshUrl) ?>" title="Refresh" aria-label="Refresh"><?= titlebarIcon('refresh-cw') ?></a>
+        <a id="refreshHandler" href="<?= h($refreshUrl) ?>" title="Refresh" aria-label="Refresh"><?= titlebarIcon('refresh-cw') ?></a>
     <?php else: ?>
         <button type="button" id="refreshHandler" title="Refresh" aria-label="Refresh"><?= titlebarIcon('refresh-cw') ?></button>
     <?php endif ?>
-    <?php require __DIR__ . '/../../Auth/profile.php'; ?>
+    <button type="button" id="settingsHandler" aria-controls="settingsDrawer" aria-expanded="false"
+            aria-label="Settings" title="Settings"><?= titlebarIcon('settings') ?></button>
+    <?php renderProfile(); ?>
 </header>
+<?php renderNotesDrawer(FileMagician\Storage\Projects::name()); ?>
+    <?php
+}

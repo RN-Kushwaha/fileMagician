@@ -10,7 +10,7 @@ final class BrandAssetsTest extends SiteTest
     public function testThemeWordmarksAndStandardIcons(): void
     {
         $app = $this->unpack('manager/');
-        copy($app . 'images/logo.png', $this->workspace . '/sample.png');
+        copy(self::PROJECT . '/public/images/logo.png', $this->workspace . '/sample.png');
         $site = $this->server(prefix:'manager/');
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {
@@ -19,7 +19,7 @@ final class BrandAssetsTest extends SiteTest
             $page->goto($site->url);
             $page->waitForSelector('.loginBrand img:visible');
             self::assertSame(1, $page->locator('link[rel="icon"]')->count());
-            self::assertStringEndsWith('/manager/' . $this->assetDirectory($app) . 'favicon-32x32.png', $page->locator('link[rel="icon"][type="image/png"]')->getAttribute('href'));
+            self::assertStringEndsWith('/manager/' . $this->assetDirectory($app) . 'img/favicon-32x32.png', $page->locator('link[rel="icon"][type="image/png"]')->getAttribute('href'));
             self::assertTrue($page->evaluate(<<<'JS'
 () => new Promise(resolve => {
     const icon = new Image();
@@ -38,7 +38,7 @@ JS));
             $page->waitForSelector('#metadata');
             $logo = $page->locator('.footerBrand img');
             self::assertSame(1, $logo->count());
-            self::assertStringEndsWith('/images/logo.png', $logo->getAttribute('src'));
+            self::assertStringEndsWith('/img/logo.png', $logo->getAttribute('src'));
             self::assertSame(119, $logo->boundingBox()['width']);
             self::assertSame(20, $page->locator('#metadata')->boundingBox()['height']);
             $page->setViewportSize(390, 844);
@@ -56,13 +56,13 @@ JS));
             $page->waitForSelector('.topbar #profileButton:visible');
             $page->waitForSelector('#metadata .footerBrand img:visible');
             self::assertSame(88, $logo->boundingBox()['width']);
-            self::assertSame(20, $page->locator('#metadata')->boundingBox()['height']);
-            self::assertStringEndsWith('/images/logo.png', $logo->getAttribute('src'));
+            self::assertSame(44, $page->locator('#metadata')->boundingBox()['height']);
+            self::assertStringEndsWith('/img/logo.png', $logo->getAttribute('src'));
             $dark = $page->locator('#imageName')->evaluate('label => getComputedStyle(label).color');
             $page->click('#profileButton')->click('#profileMenu #modeSwitch');
             self::assertNotSame($dark, $page->locator('#imageName')->evaluate('label => getComputedStyle(label).color'));
             $page->keyboard()->press('Escape');
-            $page->click('#sidebarMore')->click('#sidebarOverflow #settingsHandler');
+            $page->click('.topbar > #settingsHandler');
             $page->waitForSelector('#settingsDrawer #settings[data-ready=true]');
             self::assertTrue($page->locator('#canvas:visible')->isVisible());
             self::assertSame([], $page->pageErrors());

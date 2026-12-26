@@ -1,72 +1,13 @@
 /** Store icons and presets in this browser, scoped to the installed app's URL path. */
 import { StaticCanvas } from 'fabric';
+import { scope, updateItems } from './libraryStore.js';
 import { raster, readSvg, restoreProject, serialize } from './project.js';
+
+export { readIcons, readPresets } from './libraryStore.js';
 
 const maxItems = 32;
 const maxStorage = 8 * 1024 * 1024;
 const maxSide = 512;
-const scope = document.body.dataset.routeBase || '/';
-let database;
-
-function openLibrary() {
-    database ??= new Promise((resolve, reject) => {
-        const request = indexedDB.open('fileMagician.imageIcons', 1);
-        request.onupgradeneeded = () => request.result.createObjectStore('libraries');
-        request.onsuccess = () => {
-            const db = request.result;
-            db.onversionchange = () => {
-                db.close();
-                database = undefined;
-            };
-            resolve(db);
-        };
-        request.onerror = () => reject(request.error);
-    }).catch(error => {
-        database = undefined;
-        throw error;
-    });
-    return database;
-}
-
-export async function readIcons() {
-    return readItems(scope);
-}
-
-export function readPresets() {
-    return readItems('presets:' + scope);
-}
-
-async function readItems(key) {
-    const db = await openLibrary();
-    return new Promise((resolve, reject) => {
-        const request = db.transaction('libraries').objectStore('libraries').get(key);
-        request.onsuccess = () => resolve(request.result ?? []);
-        request.onerror = () => reject(request.error);
-    });
-}
-
-// Read and write in one transaction so separate editor tabs cannot overwrite one another.
-async function updateItems(key, change) {
-    const db = await openLibrary();
-    return new Promise((resolve, reject) => {
-        const transaction = db.transaction('libraries','readwrite');
-        const store = transaction.objectStore('libraries');
-        const lookup = store.get(key);
-        let icons, error;
-        lookup.onsuccess = () => {
-            try {
-                icons = change(lookup.result ?? []);
-                store.put(icons,key);
-            } catch (reason) {
-                error = reason;
-                transaction.abort();
-            }
-        };
-        transaction.oncomplete = () => resolve(icons);
-        transaction.onabort = () => reject(error ?? transaction.error);
-    });
-}
-
 async function pngIcon(file) {
     const signature = new Uint8Array(await file.slice(0,8).arrayBuffer());
     const png = [137,80,78,71,13,10,26,10];

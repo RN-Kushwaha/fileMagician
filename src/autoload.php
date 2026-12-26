@@ -11,7 +11,6 @@ if (PHP_SAPI !== 'cli' && !defined('FM_PUBLIC')) {
     exit;
 }
 
-// The release has no runtime Composer dependencies.
 spl_autoload_register(static function (string $class): void {
     if (!str_starts_with($class, 'FileMagician\\')) return;
     $file = __DIR__ . '/' . str_replace('\\', '/', substr($class, strlen('FileMagician\\'))) . '.php';

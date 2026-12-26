@@ -1,0 +1,24 @@
+/* Share titlebar dimensions across action rows while leaving tabs and form fields flexible. */
+.compactToolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--toolbar-gap);
+}
+:is(.toolbarControls, .compactToolbar) > :is(button, a):not(#profileButton),
+.compactButton, .iconButton {
+    box-sizing: border-box;
+    min-height: var(--toolbar-control-size);
+    padding-block: 2px;
+    font-size: 12px;
+    gap: 4px;
+    > svg { width: var(--toolbar-icon-width, var(--toolbar-icon-size)); height: var(--toolbar-icon-size); }
+}
+:is(.toolbarControls, .compactToolbar) > :is(button, a)[aria-label]:not(#profileButton):has(> svg:only-child),
+.iconButton {
+    flex: 0 0 auto;
+    width: var(--toolbar-control-width, var(--toolbar-control-size));
+    min-width: var(--toolbar-control-width, var(--toolbar-control-size));
+    height: var(--toolbar-control-size);
+    padding: 0;
+}

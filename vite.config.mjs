@@ -3,7 +3,7 @@
  * Ace's pre-minified classic scripts use their own module loader. Group them
  * by language and keep validation workers independently addressable.
  */
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { defineConfig } from 'vite';
 import { languages, snippets } from './src/Editor/languages.js';
 
@@ -27,6 +27,8 @@ export default defineConfig({
             input: {
                 appearance: 'src/Shared/js/appearance.js',
                 manager: 'src/Files/main.js',
+                'page-builder': 'src/Pages/builder.js',
+                'builder-preview': 'src/Pages/previewPage.js',
                 system: 'src/Shared/js/system.js',
                 image: 'src/Images/editor.js',
                 'not-found': 'src/Shared/js/not-found.js',
@@ -37,8 +39,17 @@ export default defineConfig({
                 entryFileNames: 'js/[name].js',
                 chunkFileNames: 'js/[name].js',
                 codeSplitting: { groups: [
+                    { name: 'builder-runtime', test: /[/\\]Pages[/\\](motion|media|navigation|imageStyle|siteFeatures|formDelivery|previewNavigation)\.js$/ },
+                    { name: 'design-library', test: /[/\\]Images[/\\](catalog|extendedIcons|iconCollections|shapeCollections|libraryStore)\.js$/, includeDependenciesRecursively: false },
+                    { name: 'ace-loader', test: /aceLoader\.js$/ },
                     { name: 'icons', test: /[/\\]node_modules[/\\]lucide[/\\]/ },
                     { name: 'preferences', test: /[/\\]Shared[/\\]js[/\\]preferences\.js$/ },
+                    { name: 'toast', test: /[/\\]Shared[/\\]js[/\\]toast\.js$/ },
+                    { name: 'api', test: /[/\\]Shared[/\\]js[/\\]api\.js$/ },
+                    { name: 'download', test: /[/\\]Shared[/\\]js[/\\]download\.js$/ },
+                    { name: 'shared', test: /[/\\]Shared[/\\]js[/\\]shared\.js$/ },
+                    { name: 'project-notes', test: /[/\\]Storage[/\\](project-notes|notes-format)\.js$/, includeDependenciesRecursively: false },
+                    { name: 'editorSidebars', test: /[/\\]Shared[/\\]js[/\\]editorSidebars\.js$/ },
                     { name: 'workspace-picker', test: /[/\\]Settings[/\\]workspace-picker\.js$/ },
                 ] },
                 assetFileNames: 'css/[name][extname]',
@@ -61,6 +72,12 @@ export default defineConfig({
             // Ace loads its command prompt and workers by filename relative to ace.js.
             for (const file of ['ext-prompt.js', ...workers.map(name => `worker-${name}.js`)]) {
                 emit('js/' + file, await readFile(aceRoot + '/' + file));
+            }
+            for (const file of await readdir('src/Pages/placeholders')) {
+                if (!/^(?:[a-z0-9-]+\.(?:webp|svg)|studio-reel\.webm)$/.test(file)) continue;
+                const path = 'src/Pages/placeholders/' + file;
+                this.addWatchFile(path);
+                emit((file.endsWith('.webm') ? 'video/' : 'img/') + file, await readFile(path));
             }
             const sidebarWidth = 'src/Shared/js/sidebarWidth.js';
             this.addWatchFile(sidebarWidth);

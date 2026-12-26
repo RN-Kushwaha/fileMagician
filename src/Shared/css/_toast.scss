@@ -13,6 +13,16 @@
     pointer-events: none;
 }
 .manager #msg { bottom: max(31px, calc(env(safe-area-inset-bottom) + 22px)); }
+#sessionNotice {
+    position: fixed;
+    inset: auto 12px max(36px, env(safe-area-inset-bottom)) auto;
+    width: min(360px, calc(100vw - 24px));
+    margin: 0;
+    padding: 12px;
+    &:not(:popover-open) { display: none; }
+    &:popover-open { display: block; }
+    p { margin: 0 0 8px; }
+}
 .toast {
     --toast-tone: light-dark(#176742, #7cdbab);
     display: grid;

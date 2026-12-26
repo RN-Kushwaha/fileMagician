@@ -80,7 +80,7 @@ export function startActivity(select, signal) {
         ['Device', 'device', 190, 120], ['Signed in', 'started', 190, 150], ['Last seen', 'at', 190, 150], ['IP address', 'ip', 128, 100], ['Actions', null, 112],
     ] : [
         ['Path', 'path', 160, 100], ...(section === 'history' ? [['Type', 'action', 130, 120]] : []),
-        ['Date & time', 'at', 190, 150], ['Actions', null, shortcuts ? 90 : 114],
+        ['Date & time', 'at', 190, 150], ['Actions', null, section === 'changes' ? 155 : (shortcuts ? 90 : 114)],
     ];
     let sort = 'at', direction = 'desc';
     const defaultWidths = columns.map(([, , width]) => width);
@@ -234,6 +234,7 @@ export function startActivity(select, signal) {
         const detail = cell(heading);
         if (row.target && row.target !== row.path) detail.append(element('small', '→ ' + row.target));
         if (row.detail) detail.append(element('small', row.detail));
+        if (section === 'changes' && row.staged) detail.append(element('small', 'Staged for publication'));
         if (logs) {
             cell(row.action.replaceAll('_', ' '));
             const status = element('span', row.status);
@@ -270,6 +271,12 @@ export function startActivity(select, signal) {
                 button('Sign out', async trigger => {
                     if (await decide('Sign out this session?', 'Sign out', trigger)) await change('revoke', row.id);
                 }));
+        } else if (section === 'changes') {
+            const open = element('a', 'Open in Image Editor');
+            open.href = routeUrl('image', {image:row.path});
+            open.target = '_blank';
+            open.rel = 'noopener';
+            controls.append(open);
         } else if (shortcuts) {
             controls.append(button('Open', () => openPath(select, row.path)), button(row.starred ? 'Unbookmark' : 'Bookmark',
                 () => change(row.starred ? 'unbookmark' : 'bookmark', row.path)));
@@ -434,7 +441,7 @@ export function startActivity(select, signal) {
                 empty.className = 'activityEmpty';
                 const messages = {activity:'No activity recorded yet', errors:'No errors recorded', security:'No sign-ins recorded yet',
                     sessions:'No sessions found', history:'No history yet', versions:'No saved versions', trash:'Trash is empty',
-                    bookmarks:'No bookmarks yet', recent:'No recent files yet'};
+                    bookmarks:'No bookmarks yet', recent:'No recent files yet', changes:'No image edits yet'};
                 const icon = section === 'bookmarks' ? Bookmark : CircleCheck;
                 empty.append(createElement(filtered ? SearchX : icon, {'aria-hidden':'true'}),
                     element('p', filtered ? 'No matching records' : (messages[section] || 'No records yet')));

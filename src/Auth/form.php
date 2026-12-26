@@ -14,15 +14,10 @@ if (!defined('FM_PUBLIC')) {
 <!doctype html>
 <html lang="en">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= $setup ? 'Create account' : ($recover ? 'Reset password' : 'Sign in') ?> · fileMagician</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="<?= htmlspecialchars(publicAssetUrl('favicon-32x32.png')) ?>">
-    <link rel="apple-touch-icon" sizes="180x180" href="<?= htmlspecialchars(publicAssetUrl('apple-touch-icon.png')) ?>">
-    <link rel="stylesheet" href="<?= htmlspecialchars(publicAssetUrl('assets/css/style.css')) ?>">
+    <?php renderPageHead(($setup ? 'Create account' : ($recover ? 'Reset password' : 'Sign in')) . ' · fileMagician'); ?>
 </head>
 <body class="login">
-    <?php require __DIR__ . '/../Shared/php/appearance.php'; ?>
+    <?php renderAppearance(); ?>
     <?php $title = $setup ? 'Create your account' : ($recover && $credentials ? 'Reset password' : 'Sign in'); ?>
     <main class="loginLayout">
         <div class="loginArt" aria-hidden="true">
@@ -38,42 +33,53 @@ if (!defined('FM_PUBLIC')) {
             <span class="loginArtBadge loginArtLock"><i data-auth-icon="shield"></i></span>
         </div>
         <section class="loginCard" aria-labelledby="loginTitle">
-            <div class="loginBrand"><img src="<?= htmlspecialchars(publicAssetUrl('favicon-512x512.png')) ?>" width="32" height="32" alt=""><span>file<strong>Magician</strong></span></div>
+            <div class="loginBrand"><img src="<?= h(assetUrl('favicon-512x512.png')) ?>" width="32" height="32" alt=""><span>file<strong>Magician</strong></span></div>
             <h1 id="loginTitle"><?= $title ?></h1>
-            <?php if ($setup || $recoveryPath): ?>
-                <p>Open this private file in your hosting file manager and copy <?= $recoveryPath ? 'the first line' : 'the code' ?>.</p>
-                <code class="loginPath"><?= htmlspecialchars($setup ?? $recoveryPath) ?></code>
+            <?php if ($setupCodeLocation !== null || $recoveryPath): ?>
+                <p><?= defined('FM_LOCAL_DEV') ? 'On your computer, open this private folder.' : 'In your hosting file manager, open this private folder outside the site’s document root.' ?> Find the file whose name begins with <code><?= $recoveryPath ? 'recovery-code-' : 'setup-code-' ?></code> and copy <?= $recoveryPath ? 'the first line' : 'the code' ?>.</p>
+                <code class="loginPath"><?= h($setupCodeLocation ?? $recoveryPath) ?></code>
                 <p class="loginHint">The code expires after 30 minutes.</p>
+                <?php if ($recoveryPath): ?><p>You can also use an unused backup code from account setup.</p><?php endif ?>
             <?php elseif ($recover && $credentials): ?>
-                <p>This login is managed by server environment variables. Update <code>FILEMAGICIAN_PASSWORD_HASH</code> in your hosting settings and restart the app. For a temporary <code>make dev</code> login, restart the dev server to generate new credentials.</p>
+                <p>This login uses configured credentials. Update <code>FILEMAGICIAN_PASSWORD_HASH</code> in the PHP environment or private configuration file, wherever the account is configured.</p>
             <?php elseif ($credentials): ?>
                 <p>Open your workspace to manage and edit files.</p>
             <?php endif ?>
+            <?php if ($setup): ?>
+                <p>For optional settings, create <code class="loginPath"><?= h(FileMagician\Storage\State::configPath()) ?></code> outside the web root, then reload this page.</p>
+            <?php endif ?>
             <?php if ($error !== null): ?>
-                <p role="alert"><?= htmlspecialchars($error) ?></p>
+                <p role="alert"><?= h($error) ?></p>
             <?php elseif ($passwordReset): ?>
                 <p role="status">Password updated. Sign in with your new password.</p>
+                <?php if ($backupCodeUsed): ?><p>After signing in, open <strong>Profile → Backup codes</strong> to check your remaining codes or create a fresh set.</p><?php endif ?>
             <?php endif ?>
             <?php if ($setup || $recoveryPath || ($credentials && !$recover)): ?>
-            <form method="post" action="<?= htmlspecialchars(authUrl($recoveryPath ? 'recover' : 'login')) ?>">
+            <form method="post" action="<?= h($reauthenticate ? routeUrl('login', ['reauth'=>'1']) : authUrl($recoveryPath ? 'recover' : 'login')) ?>">
+                <?php if ($loginToken !== null): ?>
+                    <input type="hidden" name="loginCsrf" value="<?= h($loginToken) ?>">
+                <?php endif ?>
                 <?php if ($back !== null): ?>
-                    <input type="hidden" name="back" value="<?= htmlspecialchars($back) ?>">
+                    <input type="hidden" name="back" value="<?= h($back) ?>">
                 <?php endif ?>
                 <?php if ($setup || $recoveryPath): ?>
-                    <input type="hidden" name="token" value="<?= htmlspecialchars($_SESSION[$recoveryPath ? 'recovery' : 'setup']) ?>">
-                    <label for="setupCode"><?= $recoveryPath ? 'Recovery code' : 'Setup code' ?></label>
+                    <input type="hidden" name="token" value="<?= h($_SESSION[$recoveryPath ? 'recovery' : 'setup']) ?>">
+                <?php endif ?>
+                <?php if ($setupCodeLocation !== null || $recoveryPath): ?>
+                    <label for="setupCode"><?= $recoveryPath ? 'Recovery or backup code' : 'Setup code' ?></label>
                     <input id="setupCode" name="code" autocomplete="one-time-code" spellcheck="false" required autofocus>
                 <?php endif ?>
                 <?php if (!$recoveryPath): ?>
                     <label for="inputEmail">Email address</label>
                     <div class="loginField"><i data-auth-icon="mail"></i>
-                        <input type="email" name="email" id="inputEmail" autocomplete="username" required <?= $setup ? '' : 'autofocus' ?>>
+                        <input type="email" name="email" id="inputEmail" autocomplete="username" required <?= $setupCodeLocation === null ? 'autofocus' : '' ?>>
                     </div>
                 <?php endif ?>
                 <?php if ($setup && FileMagician\Storage\State::canChooseWorkspace()): ?>
                     <?php $workspaceMode = ($_POST['workspaceMode'] ?? '') === 'folder' ? 'folder' : 'site';
                     $workspaceFolder = is_string($_POST['workspaceFolder'] ?? null) ? substr($_POST['workspaceFolder'], 0, 2048) : ''; ?>
-                    <?php require __DIR__ . '/../Settings/workspaceFields.php'; ?>
+                    <?php workspaceFields($workspaceMode, $workspaceFolder, setupPicker: true,
+                        developmentHome: $developmentHome ?? null, setupCodeLocation: $setupCodeLocation); ?>
                 <?php endif ?>
                 <?php $new = $setup || $recoveryPath; ?>
                 <label for="inputPassword"><?= $recoveryPath ? 'New password' : 'Password' ?></label>
@@ -93,7 +99,7 @@ if (!defined('FM_PUBLIC')) {
                 <?php else: ?>
                     <div class="loginOptions">
                         <label title="Stay signed in for up to 24 hours"><input type="checkbox" name="remember" value="1"> Remember me</label>
-                        <a href="<?= htmlspecialchars(authUrl('recover', $back)) ?>">Forgot password?</a>
+                        <a href="<?= h(authUrl('recover', $back)) ?>">Forgot password?</a>
                     </div>
                 <?php endif ?>
                 <button class="primary loginSubmit" name="<?= $setup ? 'create' : ($recoveryPath ? 'reset' : 'signin') ?>" value="y">
@@ -101,9 +107,9 @@ if (!defined('FM_PUBLIC')) {
                 </button>
             </form>
             <?php endif ?>
-            <?php if ($recover && !$setup): ?><a class="loginBack" href="<?= htmlspecialchars(authUrl('login', $back)) ?>">Back to sign in</a><?php endif ?>
+            <?php if ($recover && !$setup): ?><a class="loginBack" href="<?= h(authUrl('login', $back)) ?>">Back to sign in</a><?php endif ?>
         </section>
     </main>
-    <footer class="loginFooter"><a href="https://github.com/RN-Kushwaha/fileMagician" target="_blank" rel="noopener noreferrer"><i data-auth-icon="github"></i> fileMagician on GitHub</a></footer>
+    <?php renderAuthFooter(); ?>
 </body>
 </html>

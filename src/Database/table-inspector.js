@@ -23,14 +23,14 @@ function list(items, empty) {
 const keys = {PRI:'Primary', UNI:'Unique', MUL:'Indexed'};
 
 export function startTableInspector(request, openRows, closeDiagramInspector, schemaEditor) {
-    const pane = byId('databaseInspector');
-    const heading = byId('databaseInspectorTitle');
-    const grid = byId('databaseStructureColumns');
-    const content = byId('databaseInspectDetails');
-    const status = byId('databaseInspectStatus');
-    const rows = byId('databaseInspectRows');
-    const close = byId('databaseInspectClose');
-    const refresh = byId('databaseInspectRefresh');
+    const pane = byId('dbInspector');
+    const heading = byId('dbInspectorTitle');
+    const grid = byId('dbStructureColumns');
+    const content = byId('dbInspectDetails');
+    const status = byId('dbInspectStatus');
+    const rows = byId('dbInspectRows');
+    const close = byId('dbInspectClose');
+    const refresh = byId('dbInspectRefresh');
     const cache = new WeakMap();
     let active;
     let requestController;
@@ -164,7 +164,7 @@ export function startTableInspector(request, openRows, closeDiagramInspector, sc
             if (active?.profile === profile && active.table === table && active.diagram === diagram) return;
             active = {profile, table, diagram};
             if (diagram) schemaEditor.hide();
-            (diagram ? byId('databaseDiagramBody') : byId('databaseStructureBody')).append(pane);
+            (diagram ? byId('dbDiagramBody') : byId('dbStructureBody')).append(pane);
             pane.hidden = false;
             heading.textContent = table;
             heading.title = profile.schema + '.' + table;

@@ -58,7 +58,7 @@ final class FolderViewsTest extends SiteTest
         $link = fn(string $path): string => $path === '/' ? $site->url : $site->url . ($clean
             ? 'files/' . implode('/', array_map('rawurlencode', explode('/', $path))) : '?open=' . rawurlencode($path));
         mkdir($this->workspace . '/scratch/notes + drafts');
-        copy($app . 'images/logo.png', $this->workspace . '/scratch/picture.png');
+        copy(self::PROJECT . '/public/images/logo.png', $this->workspace . '/scratch/picture.png');
         file_put_contents($this->workspace . '/scratch/note.txt', 'original');
         file_put_contents($this->workspace . '/scratch/space + 日本語.txt', 'encoded link');
         file_put_contents($this->workspace . '/scratch/clip + draft.mp4', 'Preview menu fixture');

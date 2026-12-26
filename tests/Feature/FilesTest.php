@@ -10,6 +10,43 @@ use Tests\SiteTest;
 
 final class FilesTest extends SiteTest
 {
+    public function testSearchPreviewAndPrivateBackupVerification(): void
+    {
+        $client = $this->signedIn();
+        $file = $this->workspace . '/scratch/notes.txt';
+        file_put_contents($file,"first\nneedle\n");
+        file_put_contents($this->workspace . '/.filemagicianignore',"ignored.txt\n");
+        file_put_contents($this->workspace . '/ignored.txt','needle');
+        file_put_contents($this->workspace . '/.env','needle');
+        $search = $client->files('search_workspace',['q'=>'needle','kind'=>'text']);
+        self::assertSame([['id'=>'scratch/notes.txt','line'=>2,'matches'=>1]],$search['results']);
+        $preview = $client->files('preview_replacements',['q'=>'needle','replacement'=>'updated'])['files'][0];
+        self::assertSame("first\nupdated\n",base64_decode($preview['after']));
+        $reviewed = json_encode([array_intersect_key($preview,array_flip(['id','revision']))],JSON_THROW_ON_ERROR);
+        file_put_contents($file,'external change');
+        $client->files('stage_replacements',['q'=>'needle','replacement'=>'updated','reviewed'=>$reviewed],409);
+        file_put_contents($file,base64_decode($preview['before']));
+        $result = $client->files('stage_replacements',['q'=>'needle','replacement'=>'updated','reviewed'=>$reviewed]);
+        self::assertCount(1,$result['queue']);
+        self::assertSame("first\nneedle\n",file_get_contents($file));
+
+        $backup = $client->request('?route=files&operation=download_backup',[]);
+        self::assertSame('application/zip',$client->headers['content-type']);
+        $download = $this->home . '/workspace.zip';
+        file_put_contents($download,$backup);
+        $archive = new ZipArchive();
+        self::assertTrue($archive->open($download,ZipArchive::RDONLY | ZipArchive::CHECKCONS));
+        $archive->close();
+        $verified = json_decode($client->request('?route=files&operation=verify_backup',
+            ['backup'=>new CURLFile($download,'application/zip','backup.zip')]),true,flags:JSON_THROW_ON_ERROR);
+        self::assertSame(4,$verified['files']);
+        $bad = $this->home . '/bad.zip';
+        $this->zip($bad,['../escape.txt'=>'no']);
+        $client->request('?route=files&operation=verify_backup',
+            ['backup'=>new CURLStringFile(file_get_contents($bad),'bad.zip','application/zip')],400);
+        self::assertFileDoesNotExist($this->home . '/escape.txt');
+    }
+
     public function testCreationAndRevisionCheckedSaves(): void
     {
         $client = $this->signedIn();
@@ -94,6 +131,35 @@ final class FilesTest extends SiteTest
         self::assertCount(5000, $client->files('get_node', ['id'=>'scratch']));
     }
 
+    public function testPublishQueueRejectsStaleReviewAndRecoversInterruptedWrite(): void
+    {
+        $client = $this->server(['FILEMAGICIAN_SQLITE'=>'0','PATH'=>$this->home]);
+        $client->login($this->password);
+        $path = $this->workspace . '/scratch/current.txt';
+        file_put_contents($path, 'original');
+        $queue = $client->files('stage_content', ['id'=>'scratch/current.txt',
+            'content'=>base64_encode('changed'), 'revision'=>hash('sha256', 'original')])['queue'];
+        $client->files('stage_content', ['id'=>'scratch/new.txt','newfile'=>'1','content'=>base64_encode('new')]);
+        $client->files('publish_batch', ['reviewed'=>$queue[0]['token']], 409);
+        self::assertSame('original', file_get_contents($path));
+        self::assertFileDoesNotExist($this->workspace . '/scratch/new.txt');
+
+        $statePath = $this->env['FILEMAGICIAN_STATE'] . '/history-' . hash('sha256', realpath($this->workspace)) . '/publishing/state.json';
+        $state = json_decode(file_get_contents($statePath), true, flags:JSON_THROW_ON_ERROR);
+        $entry = $state['queue']['scratch/current.txt'];
+        $state['transaction'] = ['rollback'=>false,'attempted'=>1,'batch'=>['entries'=>[
+            $entry + ['original'=>$entry['baseline'],'mode'=>fileperms($path) & 0777],
+            $state['queue']['scratch/new.txt'] + ['original'=>null,'mode'=>0644],
+        ]]];
+        file_put_contents($statePath, json_encode($state, JSON_THROW_ON_ERROR));
+        file_put_contents($path, 'changed');
+        $response = json_decode($client->request('?route=files&operation=publish_queue'), true, flags:JSON_THROW_ON_ERROR);
+        self::assertCount(2, $response['queue']);
+        self::assertSame([], $response['history']);
+        self::assertSame('original', file_get_contents($path));
+        self::assertFileDoesNotExist($this->workspace . '/scratch/new.txt');
+    }
+
     public function testUploadDownloadThumbnailAndImageRevision(): void
     {
         $client = $this->signedIn();
@@ -105,18 +171,23 @@ final class FilesTest extends SiteTest
         };
         self::assertArrayHasKey('error', $upload('unsupported.bin', 'data', 415));
         self::assertFileDoesNotExist($this->workspace . '/scratch/unsupported.bin');
+        $client->request($route, [
+            'files[0]'=>new CURLStringFile('valid', 'first.txt'),
+            'files[1]'=>new CURLStringFile('unsupported', 'second.bin'),
+        ], 415);
+        self::assertFileDoesNotExist($this->workspace . '/scratch/first.txt');
         $record = $upload('sample.txt', 'sample')['files'][0];
-        self::assertStringStartsWith('?route=download&', $record['url']);
-        self::assertSame('sample', $client->request($record['url']));
+        self::assertStringStartsWith('/?route=download&', $record['url']);
+        self::assertSame('sample', $client->request(ltrim($record['url'], '/')));
         $client->request('scratch/sample.txt', status:404);
         $upload('sample.txt', 'second');
         self::assertSame('second', file_get_contents($this->workspace . '/scratch/sample (1).txt'));
-        $png = file_get_contents($this->root . '/images/logo.png');
+        $png = file_get_contents(self::PROJECT . '/public/images/logo.png');
         $image = $upload('sample.png', $png)['files'][0];
-        self::assertStringStartsWith("\x89PNG", $client->request($image['thumbnailUrl']));
+        self::assertStringStartsWith("\x89PNG", $client->request(ltrim($image['thumbnailUrl'], '/')));
         $file = ['id'=>$image['id']];
         $preview = $client->files('get_content', $file);
-        self::assertSame($png, $client->request($preview['content']));
+        self::assertSame($png, $client->request(ltrim($preview['content'], '/')));
         $fields = $file + ['img'=>'data:image/png;base64,' . base64_encode($png)];
         $client->files('save_image', $fields + ['revision'=>'obsolete'], 409);
         $client->files('save_image', $fields + ['revision'=>$preview['info']['revision']]);

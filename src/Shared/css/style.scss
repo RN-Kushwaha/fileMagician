@@ -9,6 +9,7 @@
 @use '../../Auth/login';
 @use '../../Auth/profile';
 @use '../../Files/manager';
+@use '../../Pages/builder';
 @use '../../Uploads/uploads';
 @use '../../Editor/editor';
 @use '../../Documents/documents';
@@ -20,3 +21,4 @@
 @use 'loading';
 @use 'motion';
 @use 'toast';
+@use 'toolbars';

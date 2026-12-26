@@ -1,0 +1,67 @@
+<?php
+declare(strict_types=1);
+
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use PHPUnit\Framework\TestCase;
+
+final class RouteParityTest extends TestCase
+{
+    #[RunInSeparateProcess]
+    public function testPhpAndBrowserGenerateEquivalentRoutes(): void
+    {
+        define('FM_PUBLIC', __DIR__);
+        require __DIR__ . '/../../src/Shared/php/routing.php';
+        $config = routeConfig();
+        $cases = [
+            ['manager', []], ['manager', ['open'=>'scratch/a #%.js']],
+            ['manager', ['review'=>'scratch/a #%.js', 'line'=>'12']],
+            ['image', ['image'=>'scratch/a #%.png']],
+            ['image', ['image'=>'new']], ['imageNew', []],
+            ['image', ['image'=>'scratch/.git/icon.png']], ['image', ['image'=>'scratch/.GiTkEeP']],
+            ['image', ['image'=>'scratch/' . str_repeat('é', 128) . '.png']],
+            ['image', ['image'=>'scratch/' . str_repeat('é', 100) . '.png']],
+            ['image', ['image'=>"scratch/a\u{0085}.png"]], ['image', ['image'=>'scratch/../a.png']],
+            ['files', ['operation'=>'get_node', 'id'=>'#']],
+            ['files', ['operation'=>'get_node', 'id'=>'/']],
+            ['files', ['operation'=>'get_content', 'id'=>'scratch/a #%.js']],
+            ['files', ['operation'=>'save_content']],
+            ['databaseApi', []], ['server', ['view'=>'history', 'q'=>'a & b']],
+            ['login', ['back'=>'/manager%20space/image/a.png']],
+            ['recover', ['back'=>'/manager%20space/']], ['projects', []],
+        ];
+        foreach (array_keys($config['paths']) as $route) $cases[] = [$route, []];
+        $scenarios = [];
+        foreach (['/', '/manager%20space/'] as $base) {
+            foreach ([false, true] as $clean) {
+                foreach ([null, 'p-' . str_repeat('a', 32)] as $project) {
+                    $scenarios[] = ['config'=>array_replace($config, ['project'=>$project]), 'base'=>$base, 'clean'=>$clean, 'cases'=>$cases];
+                }
+            }
+        }
+        $process = proc_open(['node', __DIR__ . '/../Support/route-parity.mjs'], [0=>['pipe', 'r'], 1=>['pipe', 'w'], 2=>['pipe', 'w']], $pipes);
+        self::assertIsResource($process);
+        fwrite($pipes[0], json_encode($scenarios, JSON_THROW_ON_ERROR));
+        fclose($pipes[0]);
+        $output = stream_get_contents($pipes[1]); fclose($pipes[1]);
+        $errors = stream_get_contents($pipes[2]); fclose($pipes[2]);
+        self::assertSame(0, proc_close($process), $errors);
+        $browser = json_decode($output, true, flags:JSON_THROW_ON_ERROR);
+        foreach ($scenarios as $i => $scenario) {
+            foreach ($cases as $j => [$route, $params]) {
+                $php = buildRouteUrl($route, $params, $scenario['config'], $scenario['base'], $scenario['clean']);
+                $normalise = static function (string $url) use ($route, $params, $scenario): array {
+                    $parts = parse_url($url);
+                    parse_str($parts['query'] ?? '', $query);
+                    ksort($query);
+                    // The browser probes whether the host accepts encoded review separators.
+                    $path = $scenario['clean'] && $route === 'manager' && isset($params['review'])
+                        ? rawurldecode($parts['path']) : $parts['path'];
+                    return [$path, $query];
+                };
+                self::assertSame($normalise($php), $normalise($browser[$i][$j]), "$route in scenario $i");
+            }
+        }
+        self::assertSame('/manager%20space/?route=databaseApi', buildRouteUrl('databaseApi', [], $config, '/manager%20space/', false));
+        self::assertSame('/manager%20space/api/files/content/scratch/a%20%23%25.js', buildRouteUrl('files', ['operation'=>'get_content', 'id'=>'scratch/a #%.js'], $config, '/manager%20space/', true));
+    }
+}

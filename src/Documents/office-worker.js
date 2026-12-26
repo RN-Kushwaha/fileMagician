@@ -104,6 +104,13 @@ function wordCopy(text) {
 }
 
 function exportCopy(data) {
+    if (data.siteFiles) {
+        const zip = CFB.utils.cfb_new();
+        for (const [name, content] of data.siteFiles) {
+            CFB.utils.cfb_add(zip,name,typeof content === 'string' ? new TextEncoder().encode(content) : content);
+        }
+        return new Uint8Array(CFB.write(zip, {type:'array', fileType:'zip', compression:true}));
+    }
     if (!data.sheets) return wordCopy(data.text);
     const book = utils.book_new();
     for (const sheet of data.sheets) utils.book_append_sheet(book, utils.aoa_to_sheet(sheet.rows), sheet.name);

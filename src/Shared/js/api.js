@@ -6,8 +6,9 @@ import { routeUrl } from './routes.js';
 import { formatDateTime } from './datetime.js';
 import { createElement, KeyRound } from 'lucide';
 import { shortcutKey, changeShortcut, moveShortcuts } from '../../Storage/shortcuts.js';
+import { checkSession, csrf } from './session.js';
 
-export const csrf = document.querySelector('meta[name="csrf-token"]').content;
+export { csrf } from './session.js';
 export const byId = id => document.getElementById(id);
 export { notify, fail } from './toast.js';
 
@@ -15,9 +16,18 @@ export async function request(url, data, options = {}) {
     const response = await fetch(url, data ? {
         ...options, method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: new URLSearchParams(data)
     } : options);
-    if (response.redirected) throw new Error('Session expired. Sign in again.');
-    const result = await response.json();
-    if (!response.ok || result.error) throw new Error(result.error || 'Operation failed.');
+    if (response.redirected || response.status === 403) void checkSession();
+    if (response.redirected) throw new Error('Session expired. Sign in again to resume.');
+    let result;
+    try { result = await response.json(); }
+    catch {
+        throw new Error(response.ok ? 'The server returned an invalid response. Try refreshing.' :
+            'The request failed (HTTP ' + response.status + '). Check the server configuration and try again.');
+    }
+    if (result === null || typeof result !== 'object') throw new Error('The server returned an invalid response. Try refreshing.');
+    if (!response.ok || result.error) {
+        throw Object.assign(new Error(result.error || 'Operation failed.'), {status:response.status});
+    }
     if (shortcutKey && result.info?.path && url === routeUrl('files', {operation:'get_content', id:result.info.path})) {
         changeShortcut('open', result.info.path);
     }
@@ -43,7 +53,7 @@ export function placeRefreshButton(inFolder = !byId('uploader').hidden) {
     if (inFolder && newFile && !matchMedia('(max-width: 760px)').matches) {
         newFile.after(refresh);
     } else {
-        byId('profileButton').before(refresh);
+        byId('settingsHandler').before(refresh);
     }
 }
 

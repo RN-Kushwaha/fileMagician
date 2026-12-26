@@ -40,6 +40,14 @@ export function startSettingsDrawer() {
     let settingsRequest;
     let selectedSection;
 
+    function updateBackupLinks(content) {
+        const reauth = content.querySelector('[data-backup-reauth]');
+        if (reauth) {
+            const target = withSettingsState(location.href, 'backup');
+            reauth.href = routeUrl('login', {reauth:'1', back:target.pathname + target.search});
+        }
+    }
+
     function replaceSettingsState(section) {
         if (settingsSectionFromUrl() !== section) history.replaceState(history.state, '', withSettingsState(location.href, section));
     }
@@ -71,6 +79,7 @@ export function startSettingsDrawer() {
             for (const link of layout.querySelectorAll('[data-settings]')) {
                 link.href = withSettingsState(location.href, link.dataset.settings);
             }
+            updateBackupLinks(layout);
             settingsContent.replaceChildren(layout);
             settingsTitle.textContent = layout.dataset.pageTitle;
             document.dispatchEvent(new Event('systemviewready'));
@@ -88,8 +97,8 @@ export function startSettingsDrawer() {
         return !event.defaultPrevented && !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
     }
 
-    function openSettings(section) {
-        const trigger = settingsLink.closest('[popover]') ? document.getElementById('sidebarMore') : settingsLink;
+    function openSettings(section, opener) {
+        const trigger = opener ?? settingsLink;
         settingsLink.setAttribute('aria-expanded', 'true');
         settingsTitle.textContent = 'Settings';
         showPanel(settingsDrawer, trigger);
@@ -108,12 +117,53 @@ export function startSettingsDrawer() {
         if (settingsDrawer.hasAttribute('open')) hidePanel(settingsDrawer);
         else openSettings('editor');
     });
+    document.querySelector('[data-open-backup-codes]')?.addEventListener('click', event => {
+        if (!isPlainClick(event)) return;
+        event.preventDefault();
+        event.currentTarget.closest(':popover-open')?.hidePopover();
+        if (!settingsDrawer.hasAttribute('open')) openSettings('backup', document.getElementById('profileButton'));
+        else {
+            replaceSettingsState('backup');
+            loadSettings('backup');
+        }
+    });
     settingsContent.addEventListener('click', event => {
         const link = event.target.closest('[data-settings]');
         if (!link || !isPlainClick(event)) return;
         event.preventDefault();
         replaceSettingsState(link.dataset.settings);
         loadSettings(link.dataset.settings);
+    });
+    settingsContent.addEventListener('submit', async event => {
+        const form = event.target;
+        if (event.defaultPrevented || !form.matches('[data-backup-form]')) return;
+        event.preventDefault();
+        const submit = form.querySelector('[data-backup-submit]');
+        if (submit.disabled) return;
+        submit.disabled = true;
+        const status = form.querySelector('[data-backup-error]');
+        status.hidden = true;
+        try {
+            const response = await fetch(form.getAttribute('action'), {
+                method:'POST', mode:'same-origin', body:new URLSearchParams(new FormData(form)),
+                headers:{'X-FileMagician-View':'backup-codes'}
+            });
+            if (response.redirected) throw new Error('Session expired. Sign in again.');
+            if (response.headers.get('X-FileMagician-View') !== 'backup-codes') throw new Error('Could not update backup codes.');
+            const template = document.createElement('template');
+            template.innerHTML = await response.text();
+            const content = template.content.querySelector('[data-backup-content]');
+            if (!content) throw new Error('Could not load backup codes.');
+            if (!form.isConnected) return;
+            updateBackupLinks(content);
+            form.closest('[data-backup-content]').replaceWith(content);
+            content.querySelector('[tabindex="-1"]')?.focus();
+        } catch (error) {
+            status.textContent = error.message;
+            status.hidden = false;
+        } finally {
+            submit.disabled = false;
+        }
     });
     settingsDrawer.addEventListener('cancel', event => {
         if (settingsContent.querySelector('#shortcutSettings')?.dataset.recording === 'true') event.preventDefault();

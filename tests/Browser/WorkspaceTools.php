@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Prepare disposable documents and verify the packaged editors, host links
+ * Prepare disposable documents and verify the packaged editors, terminal provider
  * and command prompt. Never connect to an actual database or shell.
  */
 use Playwright\Assertions\Expect;
@@ -324,7 +324,7 @@ HTML);
         Expect::locator($page->locator('#console.expanded'))->toBeVisible();
         $page->click('#expandConsole');
         Expect::locator($page->locator('#console.expanded'))->toHaveCount(0);
-        $page->click('#workspaceMode');
+        $page->click('#terminalWorkspaceMode');
         Expect::locator($page->locator('#terminalFontUp'))->toBeEnabled();
         Expect::locator($frame)->toBeHidden();
         Expect::locator($page->locator('#transcript'))->toContainText('sales.xlsx');
@@ -332,15 +332,6 @@ HTML);
         self::assertSame('draft', $sample->inputValue());
         $page->click('#closeConsole');
         Expect::locator($frame)->toHaveCount(0);
-        $page->click('#profileButton')->click('#configureTools');
-        $page->locator('#databaseUrl')->fill('javascript:alert(1)');
-        $page->click('#hosting .primary');
-        Expect::locator($page->locator('#hosting [role=alert]'))->toContainText('HTTPS');
-        $page->locator('#databaseUrl')->fill('https://db.example.test/adminer.php');
-        $page->locator('#terminalUrl')->fill('http://localhost:7777/');
-        $page->click('#hosting .primary');
-        self::assertSame('https://db.example.test/adminer.php', $page->locator('#databaseLink')->getAttribute('href'));
-        self::assertSame('http://localhost:7777/', $page->locator('#terminalLink')->getAttribute('href'));
         self::assertSame($provider, $page->locator('#providerLink')->getAttribute('href'));
     }
 }

@@ -69,7 +69,7 @@ final class SystemPageTest extends SiteTest
             $server->waitForSelector('#serverReport');
             $server->goForward();
             $server->waitForSelector('#activity[data-activity-view=versions]');
-            self::assertSame(0, $server->locator('iframe')->count());
+            self::assertSame(0, $server->locator('iframe:visible')->count());
             $server->close();
             self::assertSame($workspaceUrl, $page->url());
             $page->waitForSelector('.editor:visible');
@@ -94,9 +94,8 @@ final class SystemPageTest extends SiteTest
             $serverUrl = $page->url();
             $page->evaluate('window.originalReport = document.getElementById("serverReport")');
             $page->setViewportSize(390, 844);
-            $page->click('#sidebarMore');
-            $page->waitForSelector('#sidebarOverflow #sidebarServer[aria-current=page]:visible');
-            $page->click('#sidebarOverflow #settingsHandler');
+            $page->waitForSelector('.sidebarTabs #sidebarServer[aria-current=page]:visible');
+            $page->click('.topbar > #settingsHandler');
             $page->waitForSelector('#settingsDrawer #settings[data-ready=true]');
             $page->click('#settingsDrawer [data-settings=appearance]');
             $page->waitForSelector('#settingsDrawer #appearanceMode');

@@ -3,15 +3,17 @@ declare(strict_types=1);
 
 namespace FileMagician\Database;
 
+use FileMagician\Storage\Config;
 use PDO;
 use PDOException;
 use RuntimeException;
 
-/** Read one configured schema with bounded, parameterized requests. */
+/** Browse and edit tables in one configured schema. */
 final class MySqlBrowser
 {
     private const PAGE_SIZE = 25;
     private const MAX_OFFSET = 100000;
+    public const SQL_TIMEOUT = 1800;
     public const BINARY = ['binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob', 'bit',
         'geometry', 'point', 'linestring', 'polygon', 'multipoint', 'multilinestring', 'multipolygon', 'geometrycollection'];
     private const TEXT = ['char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext', 'enum', 'set', 'json'];
@@ -25,7 +27,7 @@ final class MySqlBrowser
 
     public static function environmentProfiles(): array
     {
-        $setting = getenv('FILEMAGICIAN_DATABASES');
+        $setting = Config::get('FILEMAGICIAN_DATABASES');
         if ($setting === false || trim($setting) === '') return [];
         $profiles = json_decode($setting, true, 16);
         if (!is_array($profiles) || !array_is_list($profiles) || count($profiles) > 32) self::invalidConfig();
@@ -68,17 +70,20 @@ final class MySqlBrowser
 
     public static function browse(#[\SensitiveParameter] array $profile, string $operation, array $input = []): array
     {
-        if ($operation === 'query') {
-            $statement = SelectQuery::parse($input['sql'] ?? null);
-            if ($statement['schema'] !== null && $statement['schema'] !== $profile['schema']) {
-                throw new RuntimeException('Select a table in the connection’s database.', 400);
-            }
-        }
+        $mutation = $operation === 'queryPreview' || $operation === 'queryApply';
+        $apply = in_array($operation, ['queryApply', 'queryApplyBatch'], true);
+        $sqlEditor = $operation === 'query' || $mutation || $apply;
+        $statement = $operation === 'query' || $mutation ? self::editorStatement($profile['schema'], $input['sql'] ?? null, $mutation) : null;
         try {
             $options = [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES=>false,
                 PDO::ATTR_STRINGIFY_FETCHES=>true, PDO::ATTR_TIMEOUT=>4, \Pdo\Mysql::ATTR_LOCAL_INFILE=>false,
                 \Pdo\Mysql::ATTR_MULTI_STATEMENTS=>false];
-            if ($operation === 'rowWrite') $options[\Pdo\Mysql::ATTR_FOUND_ROWS] = true;
+            if ($operation === 'rowWrite' || $apply) $options[\Pdo\Mysql::ATTR_FOUND_ROWS] = true;
+            if ($sqlEditor && function_exists('set_time_limit')) set_time_limit(self::SQL_TIMEOUT + 30);
+            $readTimeout = (int) ini_get('mysqlnd.net_read_timeout');
+            if ($sqlEditor && $readTimeout > 0 && $readTimeout < self::SQL_TIMEOUT + 10) {
+                ini_set('mysqlnd.net_read_timeout', (string) (self::SQL_TIMEOUT + 10));
+            }
             $ca = $profile['ca'];
             if ($ca === null && !in_array(strtolower($profile['host']), ['localhost', '127.0.0.1'], true)) {
                 $locations = function_exists('openssl_get_cert_locations') ? openssl_get_cert_locations() : [];
@@ -95,22 +100,41 @@ final class MySqlBrowser
                 $options[\Pdo\Mysql::ATTR_SSL_CA] = $ca;
                 $options[\Pdo\Mysql::ATTR_SSL_VERIFY_SERVER_CERT] = true;
             }
-            $pdo = new PDO('mysql:host=' . $profile['host'] . ';port=' . $profile['port'] . ';charset=utf8mb4',
+            // PDO treats localhost as a Unix socket and ignores the port in that mode.
+            $host = strtolower($profile['host']) === 'localhost' && $profile['port'] !== 3306
+                ? '127.0.0.1' : $profile['host'];
+            $pdo = new PDO('mysql:host=' . $host . ';port=' . $profile['port'] . ';charset=utf8mb4',
                 $profile['user'], $profile['password'], $options);
             if ($ca !== null && !$pdo->query("SHOW SESSION STATUS LIKE 'Ssl_cipher'")->fetchColumn(1)) {
                 throw new RuntimeException('The database did not negotiate TLS.', 503);
             }
+            $timeout = $sqlEditor ? self::SQL_TIMEOUT : 5;
             if (stripos((string) $pdo->getAttribute(PDO::ATTR_SERVER_VERSION), 'MariaDB') !== false) {
-                $pdo->exec('SET SESSION max_statement_time = 5');
+                $pdo->exec('SET SESSION max_statement_time = ' . $timeout);
             } else {
-                $pdo->exec('SET SESSION max_execution_time = 5000');
+                $pdo->exec('SET SESSION max_execution_time = ' . ($timeout * 1000));
             }
-            if ($operation === 'rowWrite' || $operation === 'schemaApply') {
+            if (in_array($operation, ['objectDetail', 'objectChange'], true)) {
+                $kind = $input['kind'] ?? null;
+                $name = $input['name'] ?? null;
+                if (!is_string($kind) || !self::validIdentifier($name)) throw new RuntimeException('Invalid database object.', 400);
+                return $operation === 'objectDetail' ? DatabaseObjects::detail($pdo, $profile['schema'], $kind, $name)
+                    : DatabaseObjects::change($pdo, $profile['schema'], $kind, $name, $input);
+            }
+            if ($operation === 'rowWrite' || $operation === 'schemaApply' || $apply) {
                 $pdo->exec("SET SESSION sql_mode = IF(FIND_IN_SET('STRICT_ALL_TABLES', @@sql_mode), @@sql_mode,
                     CONCAT_WS(',', NULLIF(@@sql_mode, ''), 'STRICT_ALL_TABLES'))");
                 if ($operation === 'schemaApply') {
                     $pdo->exec('SET SESSION lock_wait_timeout = 8, foreign_key_checks = 1');
                     return self::changeStructure($pdo, $profile, $input, true);
+                }
+                if ($apply) {
+                    $pdo->exec('SET SESSION lock_wait_timeout = 8, innodb_lock_wait_timeout = 8, foreign_key_checks = 1');
+                    $schema = $profile['schema'];
+                    $writes = $operation === 'queryApply' ? [[$statement, $input['snapshot']]] : array_map(
+                        static fn(array $item) => [self::editorStatement($schema, $item['sql'], true), $item['snapshot']], $input['writes']);
+                    $results = self::sqlTransaction($pdo, $schema, $writes);
+                    return $operation === 'queryApply' ? $results[0] : ['results'=>$results];
                 }
                 return self::rowAction($pdo, $profile['schema'], $input, true);
             }
@@ -126,12 +150,27 @@ final class MySqlBrowser
                     'rowForm' => self::rowAction($pdo, $schema, $input, false),
                     'rows' => self::rows($pdo, $schema, $input),
                     'query' => self::rows($pdo, $schema, ['table'=>$statement['table']], $statement),
+                    'queryPreview' => self::sqlMutation($pdo, $schema, $statement),
+                    'objects' => DatabaseObjects::catalog($pdo, $schema),
                 };
             } finally {
                 $pdo->exec('ROLLBACK');
             }
         } catch (PDOException $error) {
             $code = (int) ($error->errorInfo[1] ?? 0);
+            if ($operation === 'objectChange') {
+                if (in_array($code, [1044, 1142, 1227, 1305, 1370, 1419], true)) {
+                    throw new RuntimeException('This database account lacks permission for that object action.', 403);
+                }
+                if (($input['action'] ?? null) === 'schedule') {
+                    throw new RuntimeException('The database rejected the event schedule. Check the dates, time zone and supported range.', 409);
+                }
+                if (($input['action'] ?? null) === 'applyDefinition') {
+                    throw new RuntimeException($code === 1064 ? 'The database rejected the SQL syntax. Edit the proposed body and review it again.'
+                        : 'The database could not replace the definition. Refresh the object before retrying.', 409);
+                }
+                throw new RuntimeException('The database could not complete the object action. Check the object and its dependencies.', 409);
+            }
             if ($operation === 'schemaApply') {
                 [$message, $status] = match ($code) {
                     1044, 1142, 1143, 1227 => ['This database account lacks permission to alter the table.', 403],
@@ -145,7 +184,7 @@ final class MySqlBrowser
                 };
                 throw new RuntimeException($message, $status);
             }
-            if ($operation === 'rowWrite') {
+            if ($operation === 'rowWrite' || $apply) {
                 $message = match ($code) {
                     1048, 1364 => 'Enter values for all required fields.',
                     1062 => 'A row with that primary or unique key already exists.',
@@ -270,7 +309,76 @@ final class MySqlBrowser
         $table = $input['table'] ?? null;
         if (!self::validIdentifier($table)) throw new RuntimeException('Invalid table.', 400);
         [$schema, $table, $engine] = self::resolveTable($pdo, $schema, $table);
-        return TableRows::action($pdo, self::quote($schema) . '.' . self::quote($table), $engine, $input, $write);
+        $qualified = self::quote($schema) . '.' . self::quote($table);
+        if (!$write || !array_key_exists('batch', $input)) return TableRows::action($pdo, $qualified, $engine, $input, $write);
+        $pdo->beginTransaction();
+        try {
+            // Hold a metadata lock while checking the engine and applying the batch.
+            $pdo->query("SELECT 1 FROM $qualified LIMIT 0")->closeCursor();
+            [, , $engine] = self::resolveTable($pdo, $schema, $table);
+            $result = TableRows::action($pdo, $qualified, $engine, $input, true);
+            $pdo->commit();
+            return $result;
+        } finally {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+        }
+    }
+
+    private static function editorStatement(string $schema, mixed $sql, bool $mutation): array
+    {
+        $statement = SelectQuery::parse($sql, $mutation);
+        if ($statement['schema'] !== null && $statement['schema'] !== $schema) {
+            throw new RuntimeException('Use a table in the connection’s database.', 400);
+        }
+        return $statement;
+    }
+
+    private static function mutationTable(PDO $pdo, string $schema, string $table): string
+    {
+        if (!self::validIdentifier($table)) throw new RuntimeException('Invalid table.', 400);
+        [$schema, $table, $engine] = self::resolveTable($pdo, $schema, $table);
+        if (!TableRows::supportsBatch($engine)) throw new RuntimeException('SQL change previews require an InnoDB table.', 400);
+        return self::quote($schema) . '.' . self::quote($table);
+    }
+
+    private static function sqlMutation(PDO $pdo, string $schema, array $statement): array
+    {
+        return SqlMutation::preview($pdo, self::mutationTable($pdo, $schema, $statement['table']), $statement);
+    }
+
+    private static function sqlTransaction(PDO $pdo, string $schema, array $writes): array
+    {
+        $pdo->beginTransaction();
+        try {
+            $tables = [];
+            foreach ($writes as [$statement]) $tables[$statement['table']] = null;
+            ksort($tables, SORT_STRING);
+            foreach ($tables as $name => &$qualified) {
+                $qualified = self::mutationTable($pdo, $schema, (string) $name);
+                $pdo->query("SELECT 1 FROM $qualified LIMIT 0")->closeCursor();
+                self::mutationTable($pdo, $schema, (string) $name);
+            }
+            unset($qualified);
+            $plans = [];
+            // Check every preview against the initial state before executing any write.
+            foreach ($writes as [$statement, $snapshot]) {
+                $plans[] = SqlMutation::prepare($pdo, $tables[$statement['table']], $statement, $snapshot);
+            }
+            $results = [];
+            foreach ($plans as $plan) $results[] = SqlMutation::execute($pdo, $plan);
+            $pdo->commit();
+            return $results;
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+                foreach ($pdo->query('SHOW WARNINGS') as $warning) {
+                    if ((int) $warning['Code'] === 1196) {
+                        throw new RuntimeException('InnoDB changes rolled back. The database reported changes to nontransactional tables that could not be rolled back.', 409);
+                    }
+                }
+            }
+            throw $error;
+        }
     }
 
     public static function primaryColumns(PDO $pdo, string $qualified): array
@@ -364,19 +472,15 @@ final class MySqlBrowser
 
         $select = $orderable = $operators = $textColumns = $columnMap = $display = [];
         foreach ($columns as $metadata) {
-            $name = $metadata['Field'];
-            $label = substr($metadata['Type'], 0, 160);
-            $type = strtolower(substr($label, 0, strcspn($label, '( ')));
+            [$name, $label, $type, $identifier, $binary, $generated, $auto] = self::columnMetadata($metadata, 160);
             // Preserve the type label within a UTF-8 character boundary.
             if (preg_match('//u', $label) !== 1) $label = $type;
             $column = compact('name', 'type', 'label');
             $column['nullable'] = $metadata['Null'] === 'YES';
             $column['key'] = $metadata['Key'];
-            $identifier = self::quote($name);
-            $binary = in_array($type, self::BINARY, true);
+            $column['editable'] = !$binary && !$auto && !$generated;
             $text = $metadata['Collation'] !== null || in_array($type, self::TEXT, true);
-            $select[$name] = $binary ? "CONCAT('[', OCTET_LENGTH($identifier), ' bytes]')" : ($text
-                ? "IF(CHAR_LENGTH($identifier) > 256, CONCAT(LEFT($identifier, 256), '…'), $identifier)" : $identifier);
+            $select[$name] = self::previewColumn($identifier, $binary, $text);
             $column['sortable'] = !$binary && $column['type'] !== 'json';
             $column['operators'] = $binary || $column['type'] === 'json' ? ['null', 'not-null']
                 : ($text ? ['equals', 'contains', 'null', 'not-null'] : ['equals', 'null', 'not-null']);
@@ -416,7 +520,7 @@ final class MySqlBrowser
             foreach ($result as &$row) $rowIds[] = TableRows::encodeIdentity(array_splice($row, count($display)));
             unset($row);
         }
-        return ['columns'=>$display, 'rows'=>$result, 'rowIds'=>$rowIds, 'insertable'=>$insertable, 'page'=>$page, 'offset'=>$offset,
+        return ['columns'=>$display, 'rows'=>$result, 'rowIds'=>$rowIds, 'insertable'=>$insertable, 'batchEditable'=>TableRows::supportsBatch($engine), 'page'=>$page, 'offset'=>$offset,
             'hasNext'=>$more && $offset < self::MAX_OFFSET, 'limitReached'=>$more && $offset >= self::MAX_OFFSET];
     }
 
@@ -424,20 +528,13 @@ final class MySqlBrowser
         array $preview, array $orderable): array
     {
         $names = $statement['columns'] ?: array_keys($columns);
-        $display = $select = $conditions = $values = $order = [];
+        $display = $select = $order = [];
         foreach ($names as $name) {
             if (!isset($columns[$name])) throw new RuntimeException('A selected column does not exist.', 400);
             $display[] = ['name'=>$columns[$name]['name'], 'label'=>$columns[$name]['label'], 'sortable'=>false];
             $select[] = $preview[$name];
         }
-        foreach ($statement['conditions'] as [$name, $operator, $value, $scale]) {
-            if (!isset($columns[$name]) || ($value !== null && !isset($orderable[$name]))) {
-                throw new RuntimeException('A column in WHERE cannot be used with that comparison.', 400);
-            }
-            $operand = $scale === null ? '?' : "CAST(? AS DECIMAL(65, $scale))";
-            $conditions[] = self::quote($name) . ' ' . $operator . ($value === null ? '' : ' ' . $operand);
-            if ($value !== null) $values[] = $value;
-        }
+        [$conditions, $values] = self::queryConditions($statement['conditions'], $columns, $orderable);
         foreach ($statement['order'] as [$name, $direction]) {
             if (!isset($orderable[$name])) throw new RuntimeException('A column in ORDER BY cannot be sorted.', 400);
             $order[] = $orderable[$name] . ' ' . $direction;
@@ -450,6 +547,37 @@ final class MySqlBrowser
         $query->execute($values);
         $rows = $query->fetchAll(PDO::FETCH_NUM);
         return ['columns'=>$display, 'rows'=>array_slice($rows, 0, $limit), 'hasMore'=>count($rows) > $limit];
+    }
+
+    /** @return array{string, string, string, string, bool, bool, bool} Name, label, type, quoted name, binary, generated, auto-increment. */
+    public static function columnMetadata(array $field, ?int $labelLimit = null): array
+    {
+        $name = $field['Field'];
+        $label = $labelLimit === null ? $field['Type'] : substr($field['Type'], 0, $labelLimit);
+        $type = strtolower(substr($label, 0, strcspn($label, '( ')));
+        $extra = strtolower($field['Extra']);
+        return [$name, $label, $type, self::quote($name), in_array($type, self::BINARY, true),
+            preg_match('/\b(virtual|stored|persistent) generated\b/', $extra) === 1, str_contains($extra, 'auto_increment')];
+    }
+
+    public static function previewColumn(string $identifier, bool $binary, bool $text): string
+    {
+        if ($binary) return "CONCAT('[', OCTET_LENGTH($identifier), ' bytes]')";
+        return $text ? "IF(CHAR_LENGTH($identifier) > 256, CONCAT(LEFT($identifier, 256), '…'), $identifier)" : $identifier;
+    }
+
+    public static function queryConditions(array $conditions, array $columns, array $comparable): array
+    {
+        $where = $values = [];
+        foreach ($conditions as [$name, $operator, $value, $scale]) {
+            if (!isset($columns[$name]) || ($value !== null && !isset($comparable[$name]))) {
+                throw new RuntimeException('A column in WHERE cannot be used with that comparison.', 400);
+            }
+            $operand = $scale === null ? '?' : "CAST(? AS DECIMAL(65, $scale))";
+            $where[] = self::quote($name) . ' ' . $operator . ($value === null ? '' : ' ' . $operand);
+            if ($value !== null) $values[] = $value;
+        }
+        return [$where, $values];
     }
 
     private static function filters(mixed $encoded, array $allowed, array $textColumns): array

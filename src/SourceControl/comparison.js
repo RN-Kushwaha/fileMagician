@@ -8,7 +8,7 @@ export function comparisonView(pane, {path, original, compared, data, workspace,
     let before = data.previous, after = data.current, editing = false;
     const initialBefore = before, initialAfter = after;
     const toolbar = document.createElement('header');
-    toolbar.className = 'comparisonToolbar';
+    toolbar.className = 'comparisonToolbar toolbarControls';
     const title = document.createElement('strong');
     title.textContent = path;
     title.title = path + ' · ' + original + ' → ' + compared;

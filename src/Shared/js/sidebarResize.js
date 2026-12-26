@@ -1,5 +1,6 @@
 export function startSidebarResize(aside, signal) {
     const grip = aside.nextElementSibling;
+    const storageKey = document.documentElement.dataset.sidebarWidthKey ?? 'fileMagician.sidebarWidth';
     const mobile = matchMedia('(max-width: 720px)');
     function resizeSidebar(width) {
         const max = Math.min(800, Math.floor(innerWidth * 0.65));
@@ -8,7 +9,7 @@ export function startSidebarResize(aside, signal) {
         grip.setAttribute('aria-valuenow', String(value));
     }
     function saveSidebarWidth() {
-        try { localStorage.setItem('fileMagician.sidebarWidth', aside.getBoundingClientRect().width); } catch {}
+        try { localStorage.setItem(storageKey, aside.getBoundingClientRect().width); } catch {}
     }
     const observer = new ResizeObserver(() => {
         if (!mobile.matches && !aside.hidden) {
