@@ -20,6 +20,11 @@ function pageReturnUrl(array $query): ?string
         if (!Projects::validReference($query['project'])) return null;
         $drawer['project'] = $query['project'];
     }
+    if (isset($query['stage'])) {
+        if (!is_string($query['stage']) || !preg_match('/^[a-f0-9]{32}$/D', $query['stage'])) return null;
+        $drawer['stage'] = $query['stage'];
+    }
+    if ($route === 'releases') return routeUrl('releases', $drawer);
     if ($route === 'projects') {
         $params = [];
         foreach (['from', 'edit'] as $key) {
@@ -128,7 +133,7 @@ function validateAuthBack(mixed $back): ?string
         $item = decodeItem(substr($path, strlen($images)));
         if ($item === null || substr_count($query, '&') + substr_count($query, ';') > 8) return null;
         parse_str($query, $params);
-        return pageReturnUrl(['route'=>'image', 'image'=>$item, 'settings'=>$params['settings'] ?? null, 'project'=>$params['project'] ?? null]);
+        return pageReturnUrl(['route'=>'image', 'image'=>$item, 'settings'=>$params['settings'] ?? null, 'project'=>$params['project'] ?? null, 'stage'=>$params['stage'] ?? null]);
     }
     if (str_starts_with($path, $reviews)) {
         $item = decodeReviewItem(substr($path, strlen($reviews)));
@@ -142,7 +147,7 @@ function validateAuthBack(mixed $back): ?string
         $item = decodeItem(substr($path, strlen($items)));
         if ($item === null || substr_count($query, '&') + substr_count($query, ';') > 8) return null;
         parse_str($query, $params);
-        return pageReturnUrl(['route'=>'manager', 'open'=>$item, 'settings'=>$params['settings'] ?? null, 'project'=>$params['project'] ?? null]);
+        return pageReturnUrl(['route'=>'manager', 'open'=>$item, 'settings'=>$params['settings'] ?? null, 'project'=>$params['project'] ?? null, 'stage'=>$params['stage'] ?? null]);
     }
     $section = str_starts_with($path, $root)
         ? pageSectionPath(substr($path, strlen($root))) : null;
@@ -151,7 +156,7 @@ function validateAuthBack(mixed $back): ?string
         $query .= '&route=' . $route . '&' . $key . '=' . $value;
     } elseif ($path === $newImage) {
         $query .= '&route=imageNew';
-    } elseif (in_array($path, [$root . 'image', $root . 'server', $root . 'database', $root . 'projects', $root . 'builder', $root . 'mail'], true)) {
+    } elseif (in_array($path, [$root . 'image', $root . 'server', $root . 'database', $root . 'projects', $root . 'builder', $root . 'mail', $root . 'releases'], true)) {
         $query .= '&route=' . substr($path, strlen($root));
     } elseif ($path !== '' && $path !== './' && $path !== $root) return null;
     $separators = substr_count($query, '&') + substr_count($query, ';');

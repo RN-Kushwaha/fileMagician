@@ -44,6 +44,11 @@ final class PublishBatch
         $this->state = $state;
     }
 
+    public function hasQueuedChanges(): bool
+    {
+        return !empty($this->state['queue']);
+    }
+
     public function listing(): array
     {
         $queue = array_map(static fn($entry) => array_intersect_key($entry, array_flip(['id','kind','before','after','bytes','token'])), $this->state['queue']);

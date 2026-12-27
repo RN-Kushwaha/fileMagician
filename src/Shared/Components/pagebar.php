@@ -23,7 +23,7 @@ function renderPagebar(string $standalonePage = '', string $pageTitle = '', stri
     };
     ?>
 <header class="topbar toolbarControls<?= $isStudio ? ' studioBar' : ($standalonePage === 'database' ? ' databaseTitlebar' : '') ?>">
-    <?php if (!in_array($standalonePage, ['projects','mail'], true)): ?>
+    <?php if (!in_array($standalonePage, ['projects','mail','releases'], true)): ?>
     <button type="button" id="toggleExplorer" aria-label="<?= $sidebarLabel ?>" title="<?= $sidebarLabel ?>"
             aria-controls="<?= $sidebarId ?>" aria-expanded="<?= $standalonePage ? 'true' : 'false' ?>">
         <?= titlebarIcon('panel-left') ?>
@@ -49,6 +49,11 @@ function renderPagebar(string $standalonePage = '', string $pageTitle = '', stri
             aria-label="Settings" title="Settings"><?= titlebarIcon('settings') ?></button>
     <?php renderProfile(); ?>
 </header>
+<?php if (\FileMagician\Core\Storage\StageLocation::id()): ?>
+    <div class="stageBanner">Staging · <?= h(\FileMagician\Core\Storage\StageLocation::name()) ?>
+        <a href="<?= h(routeUrl('releases', ['workspace'=>\FileMagician\Core\Storage\StageLocation::id()])) ?>">Compare &amp; release</a>
+    </div>
+<?php endif ?>
 <?php renderNotesDrawer(FileMagician\Core\Configuration\Projects::name()); ?>
     <?php
 }

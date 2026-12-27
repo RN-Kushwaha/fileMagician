@@ -28,6 +28,9 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                 <?php if ($projectSlug !== null && !\FileMagician\Core\Configuration\Projects::managed()): ?>
                     <a href="<?= h(routeUrl('projects', ['edit'=>$projectSlug, 'from'=>$projectSlug])) ?>#projectApproval" target="_blank" rel="noopener">Edit project</a>
                 <?php endif ?>
+                <?php if ($projectMode !== 'readonly'): ?>
+                    <a href="<?= h(routeUrl('releases')) ?>">Staging &amp; releases</a>
+                <?php endif ?>
                 <a href="<?= h($projectsUrl) ?>" target="_blank" rel="noopener">Manage projects</a>
                 <?php foreach ($approvedProjects as $approvedProject): ?>
                     <?php if ($approvedProject['slug'] === $projectSlug) continue; ?>

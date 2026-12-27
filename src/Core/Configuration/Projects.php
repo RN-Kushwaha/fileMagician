@@ -33,6 +33,7 @@ final class Projects
     public static function name(): ?string { return self::$current['name'] ?? null; }
     public static function mode(): string
     {
+        if (\FileMagician\Core\Storage\StageLocation::id()) return 'local';
         if (self::$current !== null) return self::effectiveMode(self::$current);
         $mode = self::effectiveMode([]);
         if (self::managed() || !self::enabled()) return $mode;
@@ -275,7 +276,7 @@ final class Projects
     {
         if (!str_starts_with($path, '/') || str_contains($path, "\0")) return null;
         clearstatcache(true);
-        if ($path === '/' || @realpath($path) !== $path || !is_dir($path) || !is_readable($path)
+        if (str_contains(strtolower($path), '/.filemagician-stage-') || $path === '/' || @realpath($path) !== $path || !is_dir($path) || !is_readable($path)
             || !is_executable($path) || (!$readOnly && !is_writable($path))) return null;
         $state = State::directory();
         $site = State::siteRoot();

@@ -93,14 +93,18 @@ $controller = $endpoint['controller'];
 if ($route !== 'login') {
     try {
         $workspaceConfigLock = FileMagician\Core\Storage\State::lock('workspace-config.lock',
-            $_SERVER['REQUEST_METHOD'] === 'POST' && in_array($route, ['projects', 'settings'], true)
-                && !isset($_POST['browseWorkspace']));
+            $_SERVER['REQUEST_METHOD'] === 'POST' && ($route === 'releaseApi'
+                ? in_array($_POST['action'] ?? '', ['create','remove','publish','rollback'], true)
+                : in_array($route, ['projects', 'settings'], true) && !isset($_POST['browseWorkspace'])));
         if (array_key_exists('project', $_GET) && $route !== 'projects') {
             FileMagician\Core\Configuration\Projects::select($_GET['project']);
         }
+        if (isset($_GET['stage'])) {
+            \FileMagician\Core\Storage\StageLocation::select($_GET['stage'], $route);
+        }
     } catch (RuntimeException $error) {
         respond(static function () use ($error) {
-            if (in_array($error->getCode(), [404, 409], true)) throw $error;
+            if (in_array($error->getCode(), [403, 404, 409], true)) throw $error;
             throw new RuntimeException('Workspace configuration is unavailable.', 503);
         });
     }

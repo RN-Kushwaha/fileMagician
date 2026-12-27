@@ -35,6 +35,9 @@ final class RouteParityTest extends TestCase
             foreach ([false, true] as $clean) {
                 foreach ([null, 'p-' . str_repeat('a', 32)] as $project) {
                     $scenarios[] = ['config'=>array_replace($config, ['project'=>$project]), 'base'=>$base, 'clean'=>$clean, 'cases'=>$cases];
+                    $stage = array_replace($config, ['project'=>$project,'stage'=>str_repeat('b',32),
+                        'stageRoutes'=>FileMagician\Core\Storage\StageLocation::ROUTES]);
+                    $scenarios[] = ['config'=>$stage, 'base'=>$base, 'clean'=>$clean, 'cases'=>$cases];
                 }
             }
         }

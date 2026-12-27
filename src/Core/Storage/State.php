@@ -80,7 +80,9 @@ final class State
 
     public static function workspace(): string
     {
+        if (($stage = StageLocation::root()) !== null) return $stage;
         if (($project = Projects::root()) !== null) return $project;
+        if ($link = ActiveRelease::link()) return ActiveRelease::target($link);
         if (($configured = self::workspaceOverride()) !== '') return $configured;
         if ($selection = self::workspaceSelection()) return $selection['path'];
         if (defined('FM_LOCAL_DEV') && ($configured = getenv('FILEMAGICIAN_DEV_WORKSPACE'))) return $configured;
@@ -132,6 +134,8 @@ final class State
     /** Change the token namespace after each switch, including a switch back. */
     public static function workspaceVersion(): string
     {
+        if (StageLocation::id()) return "stage:" . StageLocation::version() . ":" . Projects::version();
+        if ($link = ActiveRelease::link()) return ActiveRelease::version($link);
         if (($project = Projects::version()) !== null) return $project;
         if (self::canChooseWorkspace() && ($selection = self::workspaceSelection())) return $selection['version'];
         if (defined('FM_LOCAL_DEV') && self::workspaceOverride() === '') return self::workspace();
@@ -141,6 +145,7 @@ final class State
     /** Refuse to follow filesystem changes that redirect a saved selection. */
     public static function assertWorkspaceSelection(string $path): void
     {
+        if (StageLocation::id()) { StageLocation::verify($path); return; }
         if (Projects::root() !== null) {
             Projects::verifyRoot($path);
             return;

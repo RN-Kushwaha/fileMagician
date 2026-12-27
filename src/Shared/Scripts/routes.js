@@ -80,6 +80,7 @@ export function routeUrl(route, values = {}) {
     const params = new URLSearchParams(values);
     params.delete('route');
     if (config.project && !params.has('project') && !['login', 'recover', 'projects'].includes(route)) params.set('project', config.project);
+    if (config.stage && config.stageRoutes.includes(route) && params.get('project') === config.project) params.set('stage', config.stage);
     if (!clean) {
         if (route === 'manager') return base + (params.size ? '?' + encodeQuery(params) : '');
         if (route === 'recover') { route = 'login'; params.set('recover', '1'); }

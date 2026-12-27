@@ -600,7 +600,7 @@ Keep the private storage defaults and the pre-production decision to omit legacy
 
 ## Phase 2 · Staging, releases and AI-assisted development
 
-**Status: brainstorm and proposed roadmap; not implemented or approved for release.** This is a separate product phase from the P0–P5 priorities in the forms and email tracker above. Keep both roadmaps intact. The goal is to make fileMagician useful for local development and ordinary shared hosting: a site owner can safely prepare and preview changes, review them, then publish through a method their host supports. An AI assistant can help prepare those changes using the user's own provider account.
+**Status** Staging, comparison, file releases and rollback are implemented for local verification. Directory switching is opt-in for static sites. AI assistance and database staging remain proposals. This is a separate product phase from the P0–P5 priorities in the forms and email tracker above. Keep both roadmaps intact. The goal is to make fileMagician useful for local development and ordinary shared hosting: a site owner can safely prepare and preview changes, review them, then publish through a method their host supports. An AI assistant can help prepare those changes using the user's own provider account.
 
 ### Context and handoff
 
@@ -664,14 +664,18 @@ Use the same project and staging concepts locally: open an existing project, cre
 
 ### Proposed order and acceptance boundaries
 
-These are planning items, not completed work. Validate each milestone against the existing app and update the tracker when implementation begins.
+[Staging and releases](DEPLOY.md#staging-and-releases) documents the implementation and host prerequisites. The [integration tests](tests/Feature/StagingTest.php) and [packaged browser workflows](tests/Browser/StagingBrowserTest.php) cover the local acceptance boundary. Real host permissions, DNS, preview protection and cache behavior need verification on the destination host.
+
+- Staging uses a private sibling of the state directory to preserve the existing root-based history and Trash boundaries. Copy plans are single-use and expire after 15 minutes. Removing a copy deletes its own history and clears its workspace indexes when SQLite is available. Release backups and rollback are independent of Trash.
+- Preview verification uses a short-lived code read through the user's browser. The server never fetches a user-supplied preview URL. Access controls and service isolation remain host responsibilities.
+- File publishing uses private backups and a recovery journal that tracks attempted paths. Retained releases roll back newest first against the original directory. Conflicts can be left live explicitly. Optional switching requires both the current and proposed trees to be complete static sites because the manager cannot verify PHP cache behavior or persistent application state on an arbitrary shared host.
 
 | Order | Milestone | Initial acceptance boundary | Status |
 | --- | --- | --- | --- |
-| 1 | Staging workspaces and comparison | Safely copy and identify a workspace, record its base, edit it, inspect history and compare with live; no publishing required. Test interruptions, boundaries, quotas and concurrent changes. | Planned |
-| 2 | Configured preview and file publishing | Guide host setup, verify the configured preview as far as possible, review changes and conflicts, back up affected files and document partial failure and recovery. Test shared-hosting fallback. | Planned |
+| 1 | Staging workspaces and comparison | Safely copy and identify a workspace, record its base, edit it, inspect history and compare with live; no publishing required. Test interruptions, boundaries, quotas and concurrent changes. | Implemented locally |
+| 2 | Configured preview and file publishing | Guide host setup, verify the configured preview as far as possible, review changes and conflicts, back up affected files and document partial failure and recovery. Test shared-hosting fallback. | Implemented locally · host checks required |
 | 3 | AI proposals and staging edits | Configure a provider, control context and credentials, review patches, apply approved edits only to the selected staging workspace, and retain a checkpoint and audit trail. | Planned |
-| 4 | Optional release switching | Enable only after capability checks; test activation, rollback, persistent data, concurrency, caches and recovery on supported hosts. | Planned |
+| 4 | Optional release switching | Enable only after capability checks; test activation, rollback, persistent data, concurrency, caches and recovery on supported hosts. | Implemented for opt-in static sites · host checks required |
 | 5 | Database-aware staging and migrations | Design isolation, backups, sanitization, migrations and recovery separately; verify that staging cannot silently affect production. | Planned |
 
 Before implementing any milestone, review its security boundaries and define concrete tests for root and subfolder deployments, the packaged ZIP, supported hosts, permissions, interrupted operations and recovery. Do not implement this roadmap merely because it is documented; the user's next implementation request determines scope.

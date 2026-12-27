@@ -58,7 +58,11 @@ Edit the documented modules under `src/` and rebuild. The web server serves the 
 
 After merging locally, run `git push origin main`. The **Publish beta release** workflow bumps the patch version from the latest beta tag (for example, `v0.1.0` to `v0.1.1`). It builds the ZIP from the pushed commit, verifies the checksum and installed footer, and publishes both files in a GitHub prerelease. If newer commits reach `main` while a run is in progress, the release may be built from the newer commit.
 
-Pushes limited to Markdown, tests, or the release workflow do not trigger a release. To publish the current `main` commit manually, select **Run workflow** in GitHub Actions. A commit with a published beta tag is skipped.
+Each beta lists up to 50 non-merge commit subjects since the previous published beta, including direct pushes to main, with links to the commits and the full comparison. To preview the notes using local tags, run `git tag | php tools/release-notes.php v0.1.2`.
+
+To fill in an older release, open **Actions → Publish beta release → Run workflow** on `main` and enter its tag in `notes_tag`. This updates only the description of a published bot release that still has the original install instructions. It preserves custom notes, tags and ZIP files. Leave the field empty for normal publishing.
+
+Pushes limited to Markdown, tests, the release workflow or its notes generator do not trigger a release. To publish the current `main` commit manually, select **Run workflow** in GitHub Actions. A commit with a published beta tag is skipped.
 
 ## Features
 
@@ -128,6 +132,12 @@ Drafts reference the selected files, so keep their names and locations stable. T
 4. Open **Page Builder → Form inbox** in fileMagician on that host. The deployed folder must be inside the workspace and the configured public document root. Enter its workspace-relative path or leave it blank for the workspace root. Use the deployment guide if the editor runs on a separate subdomain. Read, mark or delete submissions there. **Download newsletter emails (CSV)** includes unique addresses from the first required, always-visible email field of each retained newsletter signup across all pages. Contact emails are excluded. This historical export includes unverified signups. For verified lists, configure [newsletter consent and subscribers](DEPLOY.md#newsletter-consent-and-subscribers) and export active subscribers from Mail.
 
 Submissions use private files by default. Choose **Use SQLite** in Form inbox before accepting submissions if the host supports PDO SQLite. The inbox key follows the absolute deployment folder. Redeploying to the same path keeps the inbox. Use **Download backup** and **Restore backup** to move submissions to a new deployment. Use **Mail** to [configure delivery and backups](DEPLOY.md#configure-mail-for-an-exported-site), [design templates and test form actions](DEPLOY.md#design-email-and-configure-form-actions), or [manage conversations and mailboxes](DEPLOY.md#conversations-and-connected-mailboxes). Deleting a draft does not delete submissions. The handler accepts up to 128 KiB per request, eight submissions per minute per client address, 120 per minute per site and 5,000 stored submissions per site. When full, export needed data and delete old entries to resume collection.
+
+### Staging and releases
+
+Open **Projects → Staging & releases** or use the project menu in Explorer. Review the source snapshot, disk estimate and exclusions before creating an isolated copy. Edit it with its own history, checkpoints and Trash. Compare against the base and live files, review conflicts, then confirm a file release. Release history supports file rollback and recovery from interrupted publishing.
+
+[Host setup and recovery](DEPLOY.md#staging-and-releases) covers private storage, protected preview URLs and optional directory switching for static sites. Copying a folder does not isolate databases, jobs or external services.
 
 ### Source control, recovery, and activity
 

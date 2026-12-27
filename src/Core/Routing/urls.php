@@ -10,6 +10,7 @@ if (!defined('FM_PUBLIC')) {
 
 use FileMagician\Core\Configuration\Projects;
 use FileMagician\Core\Storage\WorkspacePaths;
+use FileMagician\Core\Storage\StageLocation;
 
 /** Clean URLs are enabled by the supplied rewrite rules or the local router. */
 function cleanRoutes(): bool
@@ -69,7 +70,9 @@ function routeConfig(): array
         'paths' => array_map(static fn(array $route) => $route['path'], moduleRoutes())
             + ['recover'=>'forgot-password', 'imageNew'=>'image/new'],
         'project' => Projects::slug(),
-        'projectId' => Projects::id(),
+        'projectId' => StageLocation::id() ?? Projects::id(),
+        'stage' => StageLocation::id(),
+        'stageRoutes' => StageLocation::id() ? StageLocation::ROUTES : [],
         'fileReads' => ['get_node'=>'node', 'get_content'=>'content'],
         'workspaceItems' => 'files',
         'assets' => assetDirectory(),
@@ -96,6 +99,10 @@ function buildRouteUrl(string $route, array $params, array $config, string $base
     unset($params['route']);
     if ($config['project'] !== null && !in_array($route, ['login', 'recover', 'projects'], true)) {
         $params += ['project'=>$config['project']];
+    }
+    if (isset($config['stage']) && in_array($route, $config['stageRoutes'], true)
+        && ($params['project'] ?? null) === $config['project']) {
+        $params += ['stage'=>$config['stage']];
     }
     if (!$clean) {
         if ($route === 'manager') return $base . ($params ? '?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986) : '');

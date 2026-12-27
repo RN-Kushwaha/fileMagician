@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 use PHPUnit\Framework\TestCase;
 
-require_once __DIR__ . '/../../tools/release-version.php';
+require_once __DIR__ . '/../../tools/release-notes.php';
 
 final class ReleaseVersionTest extends TestCase
 {
@@ -28,6 +28,37 @@ final class ReleaseVersionTest extends TestCase
         }
         foreach (['01.2.3', '1.2.3-01', '1.2.3+', '1.2.3-rc..1', 'v1.2', '1.2.3-'] as $tag) {
             self::assertNull(normalizeReleaseVersion($tag), $tag);
+        }
+    }
+
+    public function testChangelogUsesPublishedHistoryAndProtectsCustomNotes(): void
+    {
+        $repo = 'https://github.com/example/project';
+        $this->git('init', '-q');
+        foreach (['Earlier beta', 'Included in next beta', 'Add [editor] @user <tag>'] as $patch => $subject) {
+            $this->git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '-qm', $subject);
+            $this->git('tag', "v0.1.$patch");
+        }
+        $notes = betaReleaseNotes($this->directory, $repo, 'v0.1.2', ['v0.1.0','v0.1.2']);
+        self::assertStringContainsString("## What's Changed", $notes);
+        self::assertStringNotContainsString('Earlier beta', $notes);
+        self::assertStringContainsString('Included in next beta', $notes);
+        self::assertStringContainsString('Add &#91;editor&#93; &#64;user &lt;tag&gt;', $notes);
+        self::assertStringContainsString("$repo/compare/v0.1.0...v0.1.2", $notes);
+        self::assertSame(2, substr_count($notes, "$repo/commit/"));
+        self::assertStringContainsString("$repo/blob/v0.1.2/DEPLOY.md", $notes);
+        self::assertStringContainsString("$repo/commits/v0.1.0", betaReleaseNotes($this->directory, $repo, 'v0.1.0', []));
+
+        $existing = ['tagName'=>'v0.1.2', 'author'=>['login'=>'github-actions[bot]'], 'isDraft'=>false,
+            'body'=>explode("## Installation\n\n", $notes)[1]];
+        self::assertSame($notes, betaReleaseNotes($this->directory, $repo, 'v0.1.2', ['v0.1.0'], $existing));
+        foreach ([['author'=>['login'=>'publisher']], ['body'=>'Handwritten'], ['body'=>$notes], ['isDraft'=>true]] as $override) {
+            try {
+                betaReleaseNotes($this->directory, $repo, 'v0.1.2', [], $override + $existing);
+                self::fail('Unexpected overwrite of an existing release.');
+            } catch (RuntimeException $error) {
+                self::assertStringContainsString('original installation text', $error->getMessage());
+            }
         }
     }
 

@@ -7,7 +7,13 @@ on:
       - '**/*.md'
       - 'tests/**'
       - '.github/workflows/release.yml'
+      - 'tools/release-notes.php'
   workflow_dispatch:
+    inputs:
+      notes_tag:
+        description: 'Optional existing beta tag to fill in missing notes only (e.g. v0.1.2)'
+        required: false
+        type: string
 
 jobs:
   release:
@@ -30,6 +36,7 @@ jobs:
 
       - name: Choose beta version
         id: version
+        if: inputs.notes_tag == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -74,12 +81,36 @@ jobs:
           node-version: '22'
 
       - uses: shivammathur/setup-php@v2
-        if: steps.version.outputs.tag != ''
+        if: steps.version.outputs.tag != '' || inputs.notes_tag != ''
         with:
           php-version: '8.5'
           extensions: curl, dom, fileinfo, gd, mbstring, pdo_sqlite, sodium, tokenizer, xml, xmlwriter, zip
           tools: composer:v2
           coverage: none
+
+      - name: Generate beta changelog
+        if: steps.version.outputs.tag != '' || inputs.notes_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.notes_tag || steps.version.outputs.tag }}
+          NOTES_ONLY: ${{ inputs.notes_tag != '' }}
+        run: |
+          if [[ ! "$TAG" =~ ^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Expected a v0.MINOR.PATCH beta tag."
+            exit 1
+          fi
+          notes="$RUNNER_TEMP/filemagician-release-notes.md"
+          published="$RUNNER_TEMP/filemagician-published-tags.txt"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false) | .tag_name' > "$published"
+          if [[ "$NOTES_ONLY" == true ]]; then
+            existing="$RUNNER_TEMP/filemagician-existing-release.json"
+            gh release view "$TAG" --json tagName,isDraft,author,body > "$existing"
+            php tools/release-notes.php "$TAG" "$existing" < "$published" > "$notes"
+            gh release edit "$TAG" --notes-file "$notes"
+          else
+            php tools/release-notes.php "$TAG" < "$published" > "$notes"
+          fi
 
       - name: Build and test the installable ZIP
         if: steps.version.outputs.tag != ''
@@ -90,7 +121,7 @@ jobs:
           composer install --no-interaction --prefer-dist --no-scripts --no-plugins
           make release
           (cd dist && sha256sum --check fileMagician.zip.sha256)
-          vendor/php/bin/phpunit tests/Feature/ReleaseTest.php tests/Feature/AuthenticationTest.php
+          vendor/php/bin/phpunit tests/Unit/ReleaseVersionTest.php tests/Feature/ReleaseTest.php tests/Feature/AuthenticationTest.php
 
       - name: Tag and publish the verified build
         if: steps.version.outputs.tag != ''
@@ -117,6 +148,7 @@ jobs:
             exit 1
           fi
 
+          notes="$RUNNER_TEMP/filemagician-release-notes.md"
           if draft=$(gh release view "$TAG" --json isDraft,author --jq '[.isDraft, .author.login] | @tsv' 2>/dev/null); then
             if [[ "$draft" == false$'\t'* ]]; then
               echo "$TAG is already published."
@@ -127,15 +159,9 @@ jobs:
               exit 1
             fi
           else
-            notes="$RUNNER_TEMP/filemagician-release-notes.md"
-            cat > "$notes" <<EOF
-          Download \`fileMagician.zip\` to install or upgrade this beta. The accompanying \`fileMagician.zip.sha256\` verifies the download.
-
-          See the [deployment guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG/DEPLOY.md) for hosting requirements, setup, and upgrades.
-          EOF
             gh release create "$TAG" --verify-tag --draft --prerelease \
               --title "fileMagician $TAG Beta" --notes-file "$notes"
           fi
 
           gh release upload "$TAG" --clobber dist/fileMagician.zip dist/fileMagician.zip.sha256
-          gh release edit "$TAG" --draft=false --prerelease --latest=false
+          gh release edit "$TAG" --notes-file "$notes" --draft=false --prerelease --latest=false

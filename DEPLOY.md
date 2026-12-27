@@ -128,6 +128,57 @@ FILEMAGICIAN_PROJECTS={"Main site":{"root":"/home/account/public_html","mode":"l
 
 The installed CLI recovery command uses explicit PHP environment settings because it has no web document root.
 
+## Staging and releases
+
+### Create a workspace
+
+1. Open **Projects → Staging & releases** for a writable project, or open the project menu in Explorer. The page shows the live path. Check it before continuing.
+2. Choose **Create staging workspace**. Review the proposed private destination, snapshot fingerprint, file count, estimated space and exclusions. Enter a name and choose **Create copy**. A plan is valid once, for 15 minutes, in the session and project that requested it. Review a new plan after a change or failed copy.
+3. **Open editor** opens a separate tab with a staging banner. Saves apply immediately to that copy. Use Source control for checkpoints and **Server → Trash** for deleted staging items. Checkpoints work without Git and recovery works without SQLite.
+4. Use **Compare changes** to inspect the original, live and staging versions. The comparison covers files, including additions and deletions. It ignores permission-only changes. Text previews are limited to 512 KiB per version. Keep secrets out of project files even when previews are filtered.
+
+PHP needs permission to create private folders beside the state directory, outside the web root, on the same filesystem. The generated staging folder starts with `.filemagician-stage-`. Only its contents are the editable copy. Private metadata, base file contents and backups live under `releases-*` in the state directory. Keep that state private. Back up both locations before moving an installation. Replacing a live root or changing project identity may make the previous history inaccessible.
+
+The default limit is five workspaces per project. The scan accepts up to 10,000 entries, 32 path components, 2,048 bytes per path, 2 MiB of combined path names and 128 MiB per file. It rejects links, other filesystems and special files. Hidden paths, recognized configuration, keys, databases, archives, dependencies, caches and common persistent folders such as uploads and storage are excluded. Add site-specific exclusions as comma-separated paths relative to the live root in the private INI file or PHP environment. Keep these rules stable. Create a new workspace after changing exclusions. A newly excluded path also blocks rollback until the original rules are restored.
+
+```ini
+FILEMAGICIAN_RELEASE_EXCLUDES=public/media,var/runtime,private/customer-data
+FILEMAGICIAN_RELEASE_KEEP=5
+```
+
+Review the exclusions for each site. Name-based detection cannot identify every credential or writable directory. Staging-specific settings such as a separate `.env` can be created in the staging copy and stay excluded. Install required dependencies separately. Check available hosting quota as well as filesystem space. The estimate includes a working copy and a private base. The configured `FILEMAGICIAN_QUOTA_BYTES` also bounds per-project staging and backup storage. History, filesystem overhead and concurrent writes can need extra space. Large operations run within a PHP request. Remove incomplete copies and retry with narrower scope after a timeout.
+
+### Check a protected preview
+
+Use **Preview setup** to find the exact staging folder. Configure a separate host, its document root, HTTPS and server-side access control through your hosting provider. Map only the selected staging folder. Never serve its parent, the state directory or the file manager itself as the preview. Run it under an appropriately isolated account. The default private permissions require a compatible host setup. Confirm access is denied from a signed-out browser before sharing the URL.
+
+For trusted local PHP projects, a separate loopback server can serve the copy with `php -S 127.0.0.1:8090 -t /absolute/staging/path`. Review the code before running it. Set a test database and independent storage, disable live email, payments and scheduled jobs, and replace production API credentials first. These effects cannot be isolated by copying files.
+
+Enter the protected HTTPS URL or loopback URL. Choose **Check URL**, open the marker in a browser and enter its code within ten minutes. The marker is excluded from publishing. The code must match both the original challenge and the current marker. A replaced marker is left alone. This manual check confirms access to the marker at the time of the check. The manager cannot provision DNS or TLS, verify all access rules, or test the application automatically. It makes no outbound request to the configured host.
+
+### Publish and recover
+
+Finish any queued live edits first. Review changes again immediately before confirming. Live-only edits stay intact. When both versions diverge, resolve the differences in the editor or explicitly keep all conflicting live versions and publish the remaining changes. For a fresh base after a release or external update, create another copy from live. The original snapshot stays fixed for each workspace.
+
+**Publish changed files** backs up affected live files, records the intended changes and applies them individually. Adding and deleting files require same-filesystem hard-link support so recovery can recreate a file without replacing a later addition. Visitors can see mixed versions. Use your site's maintenance mode when needed. Coordinate external writers such as FTP clients, deploy scripts and background jobs. The manager locks its own requests, checks hashes before replacing files and checks copies again, but cannot lock independent writers or provide a transactional filesystem snapshot.
+
+**Release history → Roll back** restores backed-up contents and file permissions, recreates deleted files and removes files added by the release. Empty folders may remain. A release deletion uses its release backup, separate from Trash. No database, persistent upload, message, payment or external action is reversed. Finish queued edits first. Roll back retained releases newest first, on the original active directory. Later edits to affected files block rollback. Save independent changes elsewhere and reconcile them before retrying. **Recover** cancels interrupted preparation or uses the journal to reverse replacements that reached disk. The file journal advances before each replacement. Recovery checks the attempted files and leaves the rest alone. If a path is neither the recorded before nor after version, inspect it manually first.
+
+When SQLite is enabled, workspace removal also clears its history index, bookmarks and recent files. Activity logs follow their own retention period.
+
+The newest five completed releases retain rollback data by default. Configure 1–30 with `FILEMAGICIAN_RELEASE_KEEP`. The manager keeps up to 100 recent journal summaries after pruning. Removing a workspace permanently deletes its copy, base, file history, checkpoints and Trash. Release backups remain subject to their own retention policy. Remove any host mapping before removing its staging folder.
+
+### Optional static directory switching
+
+Use this only for a standalone static site with a separately hosted manager. Provision a dedicated parent outside the manager web root. Create a `versions` directory with an initial static site such as `versions/initial`, and a sibling symbolic link named `current` pointing at it. Use absolute canonical paths. Configure the public server to follow `current` on each request, deny script execution and serve no sibling directories. Verify the host follows link replacements and plan for cache invalidation and in-flight requests. Keep all writable or persistent data outside the version tree. Then opt in using both settings.
+
+```ini
+FILEMAGICIAN_ROOT=/home/account/static-site/current
+FILEMAGICIAN_RELEASE_LINK=/home/account/static-site/current
+```
+
+The default workspace checks the link layout and probes symbolic link replacement before offering **Switch static directory**. Named projects use file publishing. The current and proposed static sites must both contain only supported static file types, with no excluded live paths. Removing a script in staging still requires file publishing. The manager creates a new version from live plus the reviewed changes, preserves existing file and directory permission bits and empty live folders, checks both trees and replaces the link. Verify ownership and ACLs separately. Existing tabs must reload after switching. Rollback checks both directories before restoring the previous link. Neither zero downtime nor cache refresh is guaranteed. Version directories are host-managed and are never automatically deleted after activation. Archive or remove inactive directories only after verifying they are outside your rollback window. Keep a separate backup of the original site.
+
 ## Page Builder media folders
 
 Open **Page Builder → Media**. The manager scans each visible collection on first use and caches its catalog in private state for five minutes. **Refresh library** immediately rescans those collections, including changes made by FTP or a hosting panel. Explorer clears the affected cache as soon as a change reaches disk. Staged uploads appear after publishing. Reload an open builder tab to see those changes. Search by filename or folder, filter images and videos, and use **Show more media** to browse larger collections.

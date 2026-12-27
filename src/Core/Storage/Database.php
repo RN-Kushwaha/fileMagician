@@ -140,6 +140,19 @@ final class Database
         });
     }
 
+    /** Clear a removed staging workspace's indexes. Activity retains its normal audit lifetime. */
+    public function forgetWorkspace(string $root): void
+    {
+        $scope = hash('sha256', $root);
+        if ($scope === $this->scope) throw new RuntimeException('Cannot remove the active workspace index.', 409);
+        $this->write(function () use ($scope) {
+            $this->run('DELETE FROM history WHERE scope=?', [$scope]);
+            $this->run('DELETE FROM bookmarks WHERE scope=?', [$scope]);
+            $this->run('DELETE FROM recent_files WHERE scope=?', [$scope]);
+            $this->run('DELETE FROM settings WHERE name=?', ['history-' . $scope]);
+        });
+    }
+
     /** Only editor controls can be persisted by the client. */
     public function preferences(): array
     {

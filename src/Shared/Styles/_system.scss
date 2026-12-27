@@ -62,7 +62,7 @@
     overflow: auto;
     padding: 14px clamp(12px, 3vw, 32px) 24px;
 
-    .projectsBack { display: inline-block; margin: 0 12px 12px 0; }
+    .projectsBack, .projectReleases { display: inline-block; margin: 0 12px 12px 0; }
     > [role=alert] { color: var(--danger); margin: 0 0 12px; }
     small, code, .projectsNote { color: var(--muted); }
     .projectMode[data-mode=live] { color: var(--accent); }

@@ -22,6 +22,12 @@ For example, [PageBuilder](src/Modules/PageBuilder/) owns the editor and draft l
 
 Authenticated JavaScript uses [request()](src/Shared/Scripts/api.js) for JSON responses and [sessionFetch()](src/Shared/Scripts/session.js) for other response types. Pass write data as fields or FormData. The session helper reads the current token from the page session and sets `X-CSRF-Token` on same-origin writes. Keep tokens out of URLs and restrict search parameters to known filters. Native authenticated POST forms supply a hidden `csrf` field. The standalone public receiver has a separate authorization model.
 
+## Staging and releases
+
+[StageLocation](src/Core/Storage/StageLocation.php) resolves the project first, then binds a staging identifier to a specific directory and filesystem identity. Both URL builders preserve this context for editor operations. The workspace root scopes history, checkpoints, Trash and activity. A distinct workspace version scopes CSRF tokens. The [Releases module](src/Modules/Releases/) operates on the approved live workspace. Creation, removal, publishing and rollback take the exclusive workspace configuration lock before the ordinary file lock so cleanup and activation cannot race requests from other editor sessions. Other release requests hold a shared configuration lock.
+
+[ReleaseTree](src/Modules/Releases/Services/ReleaseTree.php) applies the same path policy to planning, comparison and publication. Live content, the original snapshot and the staged copy are independent inputs. The reviewed revision binds all three. Both publishers persist intent before touching live content. The file journal records the live directory identity and advances a cursor just before each mutation. Recovery examines only the attempted prefix. A static switch rechecks the identities and fingerprints of both trees before replacing the active link. The deployment guide describes external writer limits and [host requirements](DEPLOY.md#staging-and-releases).
+
 ## Browser assets
 
 [Vite](vite.config.mjs) discovers `Scripts/*.entry.js` in modules and Shared. An entry called `example.entry.js` becomes `js/example.js`. Entry names must be unique. Put internal helpers in ordinary imported files. Group larger features by responsibility within `Scripts/`, as in [Page Builder](src/Modules/PageBuilder/Scripts/).

@@ -16,6 +16,7 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
             <a class="projectsBack" href="<?= $escape(routeUrl('manager', $projectReturnParams)) ?>">← Back to workspace</a>
         <?php endif ?>
         <?php if ($hasDefaultWorkspace): ?>
+            <a class="projectReleases" href="<?= $escape(routeUrl('releases')) ?>">Default workspace releases</a>
             <a class="projectsBack" href="<?= $escape(routeUrl('manager')) ?>"><?= $projectReturnParams ? 'Default workspace' : '← Back to workspace' ?></a>
         <?php endif ?>
         <?php if ($projectError !== ''): ?><p role="alert"><?= $escape($projectError) ?></p><?php endif ?>
@@ -32,6 +33,9 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                                     <div class="projectLaunch">
                                         <a class="primary" href="<?= $escape(routeUrl('manager', ['project'=>$project['slug']])) ?>" target="_blank" rel="noopener"
                                             aria-label="<?= $escape('Open workspace for ' . $project['name']) ?>" title="Opens in a new tab">Open workspace</a>
+                                        <?php if (\FileMagician\Core\Configuration\Projects::effectiveMode($project) !== 'readonly'): ?>
+                                            <a href="<?= $escape(routeUrl('releases', ['project'=>$project['slug']])) ?>">Staging &amp; releases</a>
+                                        <?php endif ?>
                                         <a href="<?= $escape(routeUrl('database', ['project'=>$project['slug']])) ?>" target="_blank" rel="noopener"
                                             aria-label="<?= $escape('Open database for ' . $project['name']) ?>" title="Opens in a new tab">Database</a>
                                     </div>

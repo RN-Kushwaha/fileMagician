@@ -44,7 +44,7 @@ final class WorkspacePaths
 
     public static function checkName(string $name): void
     {
-        if (strlen($name) > 255 || in_array(strtolower($name), ['', '.', '..', '.git', '.gitkeep'], true)
+        if (str_starts_with(strtolower($name), '.filemagician-stage-') || strlen($name) > 255 || in_array(strtolower($name), ['', '.', '..', '.git', '.gitkeep'], true)
             || strpbrk($name, "/\\") !== false || preg_match('/[[:cntrl:]]/u', $name) !== 0) {
             throw new RuntimeException('Invalid file or folder name.', 400);
         }
