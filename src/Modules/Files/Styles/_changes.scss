@@ -1,0 +1,34 @@
+/* Compact source rows with accessible, contextual file actions. */
+#explorer #sourcePanel #sourceChanges { margin-inline: -2px; }
+#explorer #sourcePanel #sourceChanges > div {
+    position: relative;
+    gap: 2px;
+    padding-inline: 4px 0;
+    border-inline-start: 2px solid transparent;
+    &:hover { background: var(--hover); }
+    &:has(> .sourceFile[aria-current]) {
+        border-inline-start-color: var(--accent);
+        background: var(--wash);
+    }
+}
+#explorer #sourcePanel #sourceChanges .sourceFile:hover { background: transparent; }
+#explorer #sourcePanel #sourceChanges input[type=checkbox] { margin-inline: 1px; }
+#explorer #sourcePanel #sourceChanges .sourceFile { padding-inline: 3px; }
+#explorer #sourcePanel #sourceChanges .sourceRowAction {
+    display: none; position: absolute; z-index: 1; right: 20px; top: 50%; transform: translateY(-50%);
+    width: 24px; height: 24px; min-height: 0; background: var(--paper);
+    padding: 4px; border: 0; color: var(--muted); align-items: center; justify-content: center;
+    svg { width: 15px; height: 15px; }
+}
+#explorer #sourcePanel #sourceChanges .sourceRowAction:not(:last-child) { right: 44px; }
+#explorer #sourcePanel #sourceChanges > div:hover .sourceRowAction,
+#explorer #sourcePanel #sourceChanges > div:focus-within .sourceRowAction { display: inline-flex; }
+#explorer #sourcePanel #sourceChanges .sourceRowAction:hover { color: var(--ink); }
+@media (hover: none) {
+    #explorer #sourcePanel #sourceChanges .sourceRowAction { display: inline-flex; }
+}
+.projectsPage {
+    min-height: 100dvh;
+    overflow: auto;
+    padding: 48px 16px 24px;
+}

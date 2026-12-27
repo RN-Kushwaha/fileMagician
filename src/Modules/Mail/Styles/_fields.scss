@@ -1,0 +1,28 @@
+.mailFields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: 12px;
+    margin-block: 12px;
+}
+
+.mailFields fieldset {
+    grid-column: 1 / -1;
+    min-width: 0;
+    border: 1px solid var(--line);
+    margin: 0;
+}
+
+.mailFields label {
+    display: grid;
+    gap: 4px;
+    align-content: start;
+}
+
+.mailFields label:has(input[type=checkbox]) {
+    grid-template-columns: auto 1fr;
+    align-items: center;
+}
+
+.mailFields :is(input, select, textarea) {
+    min-width: 0;
+}

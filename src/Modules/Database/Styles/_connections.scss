@@ -1,0 +1,50 @@
+#dbConnectionDialog {
+    box-sizing: border-box;
+    width: min(620px, 100vw);
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    padding: 0;
+    background: var(--surface);
+    color: var(--ink);
+    overflow: auto;
+    &::backdrop { background: #0006; }
+    form { display: grid; gap: 10px; }
+    form > :not(header, footer) { margin-inline: 14px; }
+    header, footer { background: var(--paper); padding: 8px 14px; }
+    header { margin: 0; border-block-end: 1px solid var(--line); }
+    footer { justify-content: space-between; border-block-start: 1px solid var(--line); }
+    p:empty { display: none; }
+}
+.databaseDialogTitle { display: flex; align-items: center; gap: 7px; }
+.databaseDialogTitle svg { color: var(--accent); }
+.dbUrlImport {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 6px;
+    label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+    input { width: 100%; min-height: 32px; padding: 4px 8px; border-radius: 6px; font-size: 13px; }
+    input[aria-invalid=true] { border-color: var(--danger); }
+}
+.databaseConnectionDetails { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 10px; }
+.databaseConnectionFields {
+    min-width: 0;
+    display: grid;
+    align-content: start;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin: 0;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    legend { padding: 0 4px; font-size: 12px; color: var(--muted); }
+    label { display: grid; gap: 4px; grid-column: span 2; min-width: 0; font-size: 12px; color: var(--muted); }
+    .databaseConnectionHost { grid-column: span 3; }
+    .databaseConnectionHost + label { grid-column: span 1; }
+    input { width: 100%; min-height: 32px; padding: 4px 8px; border-radius: 6px; font-size: 13px; }
+}
+.databaseCredentials :is(label, p) { grid-column: span 4; }
+@media (max-width: 490px) {
+    .databaseConnectionDetails { grid-template-columns: 1fr; }
+}

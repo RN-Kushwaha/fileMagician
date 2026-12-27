@@ -1,0 +1,50 @@
+#sourcePanel {
+    width: min(720px, 100vw);
+    #sourceChanges > div { display: flex; gap: 10px; align-items: center; }
+    #sourceChanges button { flex: 1; }
+    .sourceToolbar {
+        display: flex;
+        align-items: center;
+        flex-wrap: nowrap;
+        gap: 2px;
+        margin-bottom: 6px;
+        h2 {
+            flex: 1;
+            min-width: 0;
+            margin: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        nav { display: flex; gap: 2px; flex: none; }
+        button {
+            border: 0;
+            border-radius: 5px;
+            background: transparent;
+            color: var(--muted);
+            &:hover { background: var(--hover); color: var(--ink); }
+            &[aria-pressed="true"] { background: var(--wash); color: var(--accent); }
+        }
+    }
+    #checkpointForm { display: grid; gap: 8px; }
+    #sourceChanges { max-height: 36vh; overflow: auto; border-block: 1px solid var(--line); }
+    #sourceChanges > div { padding-block: 3px; }
+    #sourceChanges button { text-align: left; justify-content: start; overflow-wrap: anywhere; }
+    #sourceChanges small { color: var(--muted); }
+    .checkpointRow, .checkpointFile { display: flex; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
+    .checkpointRow button, .checkpointFile button { flex: 1; justify-content: start; overflow-wrap: anywhere; text-align: left; }
+    .checkpointRow small, .checkpointFile small { color: var(--muted); }
+    .checkpointPair {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+        gap: 10px;
+        margin-bottom: 12px;
+        label { display: grid; gap: 4px; min-width: 0; }
+        select { width: 100%; min-width: 0; }
+    }
+    #sourceRecords details { margin-top: 12px; }
+    #sourceRecords summary { cursor: pointer; }
+    #sourceDiff pre { overflow: auto; padding: 10px; background: var(--paper); }
+    #sourceDiff .added { background: color-mix(in srgb, #269747 22%, var(--paper)); }
+    #sourceDiff .removed { background: color-mix(in srgb, var(--danger) 18%, var(--paper)); }
+}

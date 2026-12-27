@@ -83,7 +83,7 @@ final class ReleaseVersionTest extends TestCase
     public function testReleaseEmbedsTagAndDirtyBuildIdentifier(): void
     {
         $root = realpath(__DIR__ . '/../..');
-        foreach (['src', 'public', 'tools'] as $folder) {
+        foreach (['src', 'public', 'tools', 'library', 'vendor/php'] as $folder) {
             $source = $root . '/' . $folder;
             $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($source, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
             foreach ($iterator as $item) {
@@ -102,11 +102,6 @@ final class ReleaseVersionTest extends TestCase
             $target = $this->directory . '/' . $license;
             if (!is_dir(dirname($target))) mkdir(dirname($target), 0700, true);
             copy($root . '/' . $license, $target);
-        }
-        $mailPackage = '/vendor/php/phpmailer/phpmailer';
-        mkdir($this->directory . $mailPackage . '/src', 0700, true);
-        foreach (['LICENSE','src/Exception.php','src/SMTP.php','src/PHPMailer.php'] as $file) {
-            copy($root . $mailPackage . '/' . $file, $this->directory . $mailPackage . '/' . $file);
         }
         file_put_contents($this->directory . '/.gitignore', "/node_modules/\n/vendor/\n/public/assets/\n/dist/\n");
         $this->git('init', '-q');
@@ -140,7 +135,7 @@ final class ReleaseVersionTest extends TestCase
         $withoutGit = $build(false);
         self::assertStringContainsString("const FM_RELEASE_TAG='';", substr($withoutGit, 0, 250));
         self::assertMatchesRegularExpression("/const FM_VERSION='dev-[a-f0-9]{12}';const FM_BUILD_KIND='development';/", substr($withoutGit, 0, 200));
-        file_put_contents($this->directory . '/src/Files/manager.php', "\n", FILE_APPEND);
+        file_put_contents($this->directory . '/src/Modules/Files/Views/index.php', "\n", FILE_APPEND);
         self::assertStringContainsString("const FM_BUILD_KIND='override';", substr($build(true, '1.2.3'), 0, 200));
         $dirty = $build();
         preg_match("/const FM_VERSION='(dev-[a-f0-9]{12})'/", $dirty, $dirtyVersion);

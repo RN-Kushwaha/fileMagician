@@ -1,0 +1,2 @@
+# Keep the exact bytes covered by starter artwork signatures on every checkout.
+library/builtin/**/*.svg -text

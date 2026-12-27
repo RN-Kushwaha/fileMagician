@@ -1,8 +1,8 @@
-.PHONY: dev release test test-php test-browser test-drag test-safari test-terminal browsers
+.PHONY: dev release test test-php test-browser test-drag test-styles test-safari test-terminal browsers
 
 PHPUNIT := vendor/php/bin/phpunit
 
-dev:
+dev: $(PHPUNIT)
 	@npm run typecheck
 	@node tools/dev.mjs
 
@@ -16,15 +16,18 @@ $(PHPUNIT): composer.json composer.lock
 browsers: release
 	@node_modules/.bin/playwright install --only-shell chromium firefox webkit
 
-test: $(PHPUNIT) browsers test-drag
+test: $(PHPUNIT) browsers test-drag test-styles
 	@$(PHPUNIT)
 	@FM_TEST_RELEASE=1 $(PHPUNIT) tests/Feature/AuthenticationTest.php tests/Feature/FilesTest.php tests/Feature/ArchiveTest.php tests/Feature/ActivityTest.php tests/Feature/SourceControlTest.php
 
 test-php: $(PHPUNIT) release
 	@$(PHPUNIT) --testsuite app
 
-test-browser: $(PHPUNIT) browsers test-drag
+test-browser: $(PHPUNIT) browsers test-drag test-styles
 	@$(PHPUNIT) --testsuite browser
+
+test-styles:
+	@node tests/Unit/module-styles.test.mjs
 
 test-drag:
 	@node --experimental-vm-modules tests/Unit/file-drag.test.mjs

@@ -1,0 +1,15 @@
+#mailboxMessages li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-block: 6px;
+
+    > button:first-child { flex: 1 1 18rem; text-align: start; }
+    &[hidden] { display: none; }
+}
+
+#mailboxFolders label, #mailboxRefresh label {
+    min-width: 0;
+    max-width: 100%;
+    display: grid;
+}

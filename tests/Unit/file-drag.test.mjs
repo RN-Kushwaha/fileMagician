@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const calls = [], messages = [], refreshes = [];
 let answer, failId;
 const context = vm.createContext({});
-const source = await readFile(new URL('../../src/Files/drag.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../../src/Modules/Files/Scripts/drag.js', import.meta.url), 'utf8');
 const module = new vm.SourceTextModule(source, {context});
 await module.link(async specifier => {
     const exports = specifier.endsWith('panels.js')

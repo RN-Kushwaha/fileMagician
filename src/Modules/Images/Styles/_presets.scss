@@ -1,0 +1,18 @@
+#tools .libraryGroup { grid-column: 1 / -1; min-width: 0; margin-block: 3px; }
+#tools .libraryGroup h4 { margin: 3px 0; font-size: 11px; color: var(--muted); }
+#tools .libraryPreview.text { min-height: 28px; text-wrap: balance; overflow-wrap: anywhere; }
+#tools .libraryPreview img { width: 24px; height: 24px; object-fit: contain; }
+#tools .librarySavedPreview img { width: 100%; max-width: 112px; height: 48px; padding: 3px; box-sizing: border-box; border-radius: 4px; background: #e6eaf1; }
+#inspector #libraryPresetForm, #tools #libraryPresetForm { padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+#inspector #libraryPresetForm { margin-top: 12px; }
+#tools #libraryPresetForm { margin-bottom: 5px; }
+#tools #libraryPresetTitle { margin: 0; padding: 0; border: 0; color: var(--ink); }
+#inspector :is(#saveTextPreset, #saveComponentPreset) { max-width: none; margin-block: 4px; }
+#tools .libraryCustom { position: relative; min-width: 0; }
+#tools .libraryCustom .libraryItem { width: 100%; }
+#tools .libraryRemove { position: absolute; inset-block-start: 0; inset-inline-end: 0; min-width: 20px; min-height: 20px; padding: 0; border: 0; background: var(--paper); color: var(--danger); }
+#tools .libraryRemove:hover { background: var(--wash); color: var(--danger); }
+#tools .libraryRemove svg { width: 12px; height: 12px; }
+@media (hover: hover) {
+    #tools .libraryCustom:not(:hover, :focus-within) .libraryRemove { opacity: 0; pointer-events: none; }
+}

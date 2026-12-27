@@ -1,0 +1,18 @@
+/* Selection belongs to the item, while the checkbox remains an internal state mirror. */
+#fileLists .folderCheck { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+#fileLists .folderItem.selected { background: var(--wash); }
+#fileLists .folderItem.selected .itemName { color: var(--accent); }
+#fileLists .itemName:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#folderContext { min-width: 170px; max-height: min(80vh, 550px); overflow: auto; }
+#folderBrowser[data-view=columns] .columnGrip {
+    position: sticky;
+    float: right;
+    top: 0;
+    right: -3px;
+    z-index: 3;
+    width: 7px;
+    height: 100%;
+    margin-left: -7px;
+}
+
+.fileDropTarget { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--wash) !important; }

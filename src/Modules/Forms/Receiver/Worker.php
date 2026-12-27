@@ -1,0 +1,54 @@
+<?php
+declare(strict_types=1);
+
+namespace FileMagician\Modules\Forms\Receiver;
+
+use FileMagician\Modules\Forms\Repositories\FormStorage;
+use FileMagician\Modules\Mail\Providers\ImapMailbox;
+use FileMagician\Modules\Mail\Repositories\Connections;
+use FileMagician\Modules\Mail\Services\DeliveryQueue;
+use FileMagician\Modules\Mail\Services\Threads;
+use RuntimeException;
+use Throwable;
+
+/** Run a bounded cron pass or poll the deployed site's queue until stopped. */
+final class Worker
+{
+    public static function run(string $site, array $argv): int
+    {
+        try {
+            if (!in_array($argv[1] ?? '', ['cron','worker'], true) || !isset($argv[2]) || !is_dir($argv[2])) {
+                throw new RuntimeException('Usage: php forms.php cron|worker /absolute/document/root');
+            }
+            if (($argv[3] ?? '') !== '--allow-live') define('FM_MAIL_FORCE_CAPTURE', true);
+            $_SERVER['DOCUMENT_ROOT'] = $argv[2];
+            $directory = FormStorage::directory($site);
+            $queue = new DeliveryQueue($directory);
+            $nextCleanup = 0;
+            $method = $argv[1];
+            do {
+                if (Connections::load($directory)['execution'] !== $method) {
+                    throw new RuntimeException('Select this processing method in Mail settings first.');
+                }
+                for ($i = 0; $i < 5; ++$i) {
+                    $intake = $queue->materializeIntake();
+                    if (!$queue->run($method, $intake)) break;
+                }
+                if (time() >= $nextCleanup) {
+                    (new Threads($directory))->purgeTrash();
+                    $nextCleanup = time() + 3600;
+                }
+                try {
+                    (new ImapMailbox($directory))->syncDue();
+                } catch (Throwable) {
+                    error_log('Mailbox sync failed. Check the connection in Mail. The next scheduled pass will retry.');
+                }
+                if ($method === 'worker') sleep(5);
+            } while ($method === 'worker');
+            return 0;
+        } catch (Throwable $error) {
+            fwrite(STDERR, $error instanceof RuntimeException ? $error->getMessage() . "\n" : "Mail worker could not process the queue.\n");
+            return 1;
+        }
+    }
+}

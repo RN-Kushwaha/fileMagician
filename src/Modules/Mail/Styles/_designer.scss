@@ -1,0 +1,28 @@
+#emailDesignerLayout {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+    gap: 18px;
+    align-items: start;
+
+    > * { min-width: 0; }
+}
+
+#emailBlocks {
+    padding-inline-start: 1.25rem;
+
+    li + li { margin-block-start: 8px; }
+    fieldset { border: 1px solid var(--line); min-width: 0; }
+    label { display: flex; flex-direction: column; margin-block-start: 6px; }
+    legend[draggable="true"] { cursor: grab; }
+}
+
+#emailPreviewFrame {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    height: 24rem;
+    border: 1px solid var(--line);
+    background: white;
+
+    &[data-mobile] { width: min(100%, 375px); }
+}

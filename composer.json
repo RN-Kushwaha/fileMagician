@@ -14,6 +14,7 @@
         "ext-phar": "*",
         "ext-zip": "*",
         "ext-zlib": "*",
+        "nikic/php-parser": "^5.10",
         "phpunit/phpunit": "^13.5",
         "playwright-php/playwright": "^1.6"
     },

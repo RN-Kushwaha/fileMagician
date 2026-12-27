@@ -1,0 +1,112 @@
+#builderSourcePanel {
+    container: builder-source / inline-size;
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 var(--builder-source-size,50%);
+    min-height: 0;
+    min-width: 0;
+    background: var(--surface);
+}
+.builderSourceBar {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    padding: 3px 6px;
+    border-block-end: 1px solid var(--line);
+    > button {
+        display: inline-flex;
+        align-items: center;
+        white-space: nowrap;
+        border-color: transparent;
+        background: transparent;
+        color: var(--muted);
+        &[aria-pressed=true] { color: var(--accent); background: var(--wash); }
+        &:hover { color: var(--ink); background: var(--hover); }
+    }
+}
+@container builder-source (max-width: 225px) {
+    .builderSourceBar > button {
+        flex: 0 0 var(--toolbar-control-size);
+        justify-content: center;
+        padding-inline: 0;
+        > span { display: none; }
+    }
+}
+#builderSourceEditor { flex: 1; min-height: 0; }
+.builderProjectCode { display: flex; flex: 1; min-height: 0; }
+#builderProjectExplorer {
+    flex: 0 0 var(--builder-file-width,32%);
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.builderFileSearch {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px;
+    input { flex: 1; width: 0; min-width: 0; min-height: 26px; font-size: 12px; }
+}
+#builderProjectFiles {
+    flex: 1;
+    overflow: auto;
+    padding: 2px 3px;
+    ul { list-style: none; padding: 0; margin: 0; }
+    details > ul { margin-inline-start: 9px; padding-inline-start: 4px; border-inline-start: 1px solid var(--line); }
+    :is(button,summary) {
+        display: grid;
+        grid-template-columns: 14px 14px minmax(0,1fr);
+        align-items: center;
+        justify-content: start;
+        justify-items: start;
+        gap: 5px;
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+        min-height: 23px;
+        text-align: start;
+        padding: 2px 3px;
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        font-size: 12px;
+        cursor: pointer;
+        span { grid-column: 3; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        svg { width: 14px; height: 14px; }
+        &:hover { background: var(--hover); color: var(--ink); }
+        &[aria-current] { background: var(--wash); color: var(--accent); }
+    }
+    button svg { grid-column: 2; }
+    summary { list-style: none; }
+    summary::-webkit-details-marker { display: none; }
+    details[open] > summary svg:first-child { rotate: 90deg; }
+    p { margin: 5px; color: var(--muted); font-size: 12px; }
+}
+#builderSourceResize, #builderFileResize { flex: 0 0 8px; z-index: 1; }
+.builderStage[data-resizing-source] #builderPreview { pointer-events: none; }
+.builderStage[data-resizing-source], .builderProjectCode[data-resizing-source] { user-select: none; }
+.builderCodeFile { display: flex; flex: 1; min-width: 0; flex-direction: column; }
+#builderSourceLabel { min-width: 0; padding-inline: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+:is(#builderSourceImage,#builderSourceVideo) { max-width: 100%; max-height: 100%; object-fit: contain; }
+#builderNewSourceFile { padding: 3px 6px; input { flex: 1; min-width: 0; } }
+
+#builderSourceStatus { padding: 4px 6px; margin: 0; }
+#builderSource[aria-expanded=true] { color: var(--accent); background: var(--wash); }
+@media (max-width: 760px) {
+    .builderStage:has(#builderSourcePanel:not([hidden])) { flex-direction: column; }
+    #builderSourcePanel { flex-basis: var(--builder-source-size,50%); }
+}
+#builderCanvas { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: clamp(6px, 1vw, 16px); }
+#builderDropLine { position: absolute; height: 2px; background: var(--accent); pointer-events: none; }
+#builderPreview {
+    display: block;
+    width: 100%;
+    height: 100%;
+    margin-inline: auto;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: white;
+}
+#builderCanvas[data-mobile] #builderPreview { width: min(390px, 100%); }
+#builderCanvas[data-drop], #builderOutline[data-drop] { outline: 2px dashed var(--accent); outline-offset: -3px; }
+.builderPage[data-dragging] #builderPreview { pointer-events: none; }

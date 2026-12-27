@@ -1,0 +1,68 @@
+/* Compact details are aligned with their headings in list view. */
+.fileListHeader, .itemDetails { display: none; }
+.itemNameCell { display: contents; }
+.folderItemActions { display: flex; align-items: center; gap: 3px; flex: none; }
+#folderBrowser:is([data-view=list], [data-view=columns]) {
+    #fileLists { padding-block-start: 0; }
+
+    .fileListHeader {
+        --file-heading-height: calc(var(--toolbar-control-size) - 4px);
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-height: var(--file-heading-height);
+        padding: 0 3px 0 8px;
+        border-bottom: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 600;
+    }
+    .fileListHeader, .folderItem {
+        --file-details-width: calc(var(--file-col-size) + var(--file-col-modified) + var(--file-col-type) + var(--file-col-permissions) + 24px);
+        box-sizing: border-box;
+        min-width: calc(var(--file-col-name, 100px) + var(--file-details-width) + 80px);
+    }
+    .fileListNameHeading, .itemNameCell { flex: 1; min-width: 0; }
+    .itemNameCell {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        .itemDelete { flex: none; }
+    }
+    #fileLists .folderItem .itemNameCell .itemName { flex: 0 1 auto; }
+    #fileLists.hasNameWidth :is(.fileListNameHeading, .itemNameCell) { flex: 0 0 var(--file-col-name); }
+    .fileListActionsHeading { flex: 0 0 55px; }
+    .itemDetails {
+        display: grid;
+        grid-template-columns: var(--file-col-size) var(--file-col-modified) var(--file-col-type) var(--file-col-permissions);
+        gap: 8px;
+        flex: 0 0 var(--file-details-width);
+        min-width: 0;
+        align-items: center;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+    }
+    .folderItem small { display: none; }
+    .folderItemActions { width: 55px; justify-content: flex-end; }
+}
+#folderBrowser[data-view=grid] .folderItemActions { display: contents; }
+.folderEmpty { margin: 8px; color: var(--muted); }
+@container (width < 800px) {
+    #folderBrowser:is([data-view=list], [data-view=columns]) :is(.fileListHeader, .folderItem) { --file-details-width: calc(var(--file-col-size) + var(--file-col-modified) + var(--file-col-type) + 16px); }
+    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetails { grid-template-columns: var(--file-col-size) var(--file-col-modified) var(--file-col-type); }
+    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetail-permissions { display: none; }
+}
+@container (width < 620px) {
+    #folderBrowser:is([data-view=list], [data-view=columns]) :is(.fileListHeader, .folderItem) { --file-details-width: calc(var(--file-col-size) + var(--file-col-modified) + 8px); }
+    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetails { grid-template-columns: var(--file-col-size) var(--file-col-modified); }
+    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetail-type { display: none; }
+}
+@container (width < 460px) {
+    #folderBrowser:is([data-view=list], [data-view=columns]) :is(.fileListHeader, .folderItem) { --file-details-width: var(--file-col-size); }
+    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetails { grid-template-columns: var(--file-col-size); }
+    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetail-modified { display: none; }
+}

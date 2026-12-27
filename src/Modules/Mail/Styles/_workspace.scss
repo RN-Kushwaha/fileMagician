@@ -1,0 +1,39 @@
+.mailPage {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+}
+
+.mailWorkspace {
+    box-sizing: border-box;
+    flex: 1;
+    min-width: 0;
+    width: min(100%, 76rem);
+    margin-inline: auto;
+    padding: clamp(12px, 3vw, 32px);
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
+
+.mailWorkspace .compactToolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.mailWorkspace details {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px;
+    margin-block: 12px;
+}
+
+.mailWorkspace summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.mailWorkspace :where(input, select, textarea, button) {
+    max-width: 100%;
+    min-height: 32px;
+}

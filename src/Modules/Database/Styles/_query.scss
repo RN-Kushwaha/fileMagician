@@ -1,0 +1,80 @@
+.databaseContent {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow: auto;
+}
+.databaseContent > .dbStatus { flex: none; }
+#dbTableQueryEditor { flex: none; }
+.databaseQueryToolbar {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    align-items: center;
+    margin-inline-start: auto;
+    gap: 3px;
+    &:not(:has(> :not([hidden]))) { display: none; }
+    button[hidden] { display: inline-flex !important; visibility: hidden; }
+}
+.databaseQueryToolbar label { min-width: 0; }
+.databaseQueryToolbar select { width: 100%; min-width: 35px; min-height: 27px; max-width: 200px; padding-block: 2px; font-size: 12px; text-overflow: ellipsis; }
+#dbQueryForm {
+    display: grid;
+    gap: 4px;
+    flex: none;
+    padding: 4px 6px;
+    border-block-end: 1px solid var(--line);
+    background: var(--database-raised);
+}
+#dbQueryHint { margin: 0; font-size: 11px; }
+#dbSql {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 64px;
+    height: min(18dvh, 150px);
+    max-height: 40dvh;
+    padding: 7px 9px;
+    resize: vertical;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--ink);
+    font: 13px/1.5 ui-monospace, monospace;
+}
+#dbTableQueryEditor #dbSql { height: clamp(48px, 12dvh, 126px); min-height: 48px; }
+.dbConsole {
+    flex: none;
+    min-width: 0;
+    border-block-start: 1px solid var(--line);
+    > header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px;
+        padding-inline: 4px;
+        background: var(--paper);
+        h2 { margin: 0 4px; font-size: 12px; }
+    }
+    #dbConsoleCount { color: var(--muted); font: 11px ui-monospace, monospace; }
+    .dbConsoleGrip {
+        display: grid;
+        place-items: center;
+        height: 7px;
+        cursor: row-resize;
+        touch-action: none;
+        &::before { content: ''; width: 30px; height: 2px; border-radius: 1px; background: var(--muted); }
+        &:hover, &:focus-visible { background: var(--wash); }
+    }
+    .dbConsoleBody {
+        height: min(var(--database-console-height, 160px), 40dvh);
+        overflow: auto;
+        > p { padding: 6px 8px; }
+    }
+    table { width: 100%; border-spacing: 0; font-size: 12px; }
+    :is(th, td) { text-align: start; vertical-align: top; padding: 4px 8px; border-block-end: 1px solid var(--line); }
+    th { position: sticky; top: 0; background: var(--paper); }
+    td:nth-child(3) { width: 48%; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, monospace; }
+    td:first-child { white-space: nowrap; }
+    td:last-child { overflow-wrap: anywhere; }
+}

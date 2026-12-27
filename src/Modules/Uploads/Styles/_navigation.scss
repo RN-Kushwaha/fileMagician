@@ -1,0 +1,40 @@
+/* Path segments and column headers are navigation and drop destinations. */
+#folderToolbar #folderName {
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    color: var(--muted);
+    font-weight: 400;
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+    &::-webkit-scrollbar { display: none; }
+    .folderCrumb {
+        width: auto;
+        min-width: 0;
+        flex: none;
+        padding: 0 3px;
+        color: var(--accent);
+        font: inherit;
+        max-width: 140px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        &:hover { text-decoration: underline; }
+    }
+    .rootCrumb { gap: 4px; }
+}
+#folderBrowser[data-view=columns] .ancestorColumn .ancestorHeader {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    gap: 5px;
+    margin-bottom: 3px;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+#folderDragLayer { position: fixed; z-index: 30; background: transparent; }

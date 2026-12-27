@@ -1,0 +1,31 @@
+/* Bookmarks stay with the Explorer and Source Control views. */
+#bookmarkPanel {
+    padding-top: 6px;
+    p { margin: 6px; color: var(--muted); font-size: 12px; }
+    #sidebarBookmarkList > div {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        padding-inline: 3px;
+        &:hover { background: var(--hover); }
+    }
+    button {
+        min-height: 26px;
+        border: 0;
+        padding: 3px 5px;
+        background: transparent;
+        color: var(--muted);
+        &:hover { color: var(--ink); background: var(--wash); }
+        svg { width: 14px; height: 14px; }
+    }
+    .bookmarkPath {
+        flex: 1;
+        min-width: 0;
+        justify-content: flex-start;
+        font-size: 12px;
+        color: var(--ink);
+        &:hover { background: transparent; }
+        span { overflow: hidden; text-overflow: ellipsis; }
+    }
+    #sidebarBookmarkPager { display: flex; gap: 4px; }
+}

@@ -2,13 +2,15 @@
 
 ## Forms, email and subscribers
 
+Phase 1 follows milestones P0–P5 in this section.
+
 **Goal** — A site owner can design a form, test its emails locally, deploy it on shared PHP hosting and manage the conversation from fileMagician. A visitor can confirm a subscription and unsubscribe. A failed email must never cost the owner a submission.
 
-Page Builder owns form design and actions. The proposed **Mail** workspace owns connections, delivery history, submissions, subscribers and connected mailboxes. The **Email Designer** and **Mail Catcher** should open independently and from the form being edited. Reuse the existing title bar, sidebars, theme, accessible icon controls and footer across these tools.
+Page Builder owns form design and actions. The **Mail** workspace owns connections, delivery history, submissions, subscribers and connected mailboxes. The **Email Designer** and **Mail Catcher** should open independently and from the form being edited. Reuse the existing title bar, sidebars, theme, accessible icon controls and footer across these tools.
 
 ### Start here when resuming work
 
-Read the [product brainstorm](#product-brainstorm) for intent, including the [security checklist](#9-security-and-trust) and [architecture diagram](#10-how-everything-connects). See the [implementation notes](#implementation-notes) for design constraints and the [tracker](#tracking-and-priorities) for progress. **Only rows marked Done describe implemented behavior.** The diagrams below describe the intended system. The phases are a suggested build order. Open questions at the end still need decisions.
+Read the [product brainstorm](#product-brainstorm) for intent, including the [security checklist](#9-security-and-trust) and [architecture diagram](#10-how-everything-connects). See the [implementation notes](#implementation-notes) for design constraints and the [tracker](#tracking-and-priorities) for progress. **Done** means the row’s criteria have been verified. **In progress** rows describe what works and what remains to check. The diagrams below describe the intended system. The phases are a suggested build order. The handoff lists the remaining deployment checks.
 
 The primary user is a freelancer or small business owner who builds locally and deploys a ZIP to ordinary PHP hosting. They may have no shell, Git, cron, database or paid email service. They need to see a customer's enquiry even if their SMTP password expired yesterday. A developer needs to test the same workflow without emailing real customers.
 
@@ -400,7 +402,10 @@ Save the enquiry before contacting any provider. Recover interrupted work withou
 - Keep file storage as the default and offer SQLite for empty inboxes. Both storage options support portable backups for site moves. The pre-production scope excludes legacy JSON migration.
 - Resolve a named connection through the deployed site's owner-only settings. A site can explicitly inherit named connections and environment defaults from its project root. The exported PHP receiver locates settings with the existing absolute-path key. An editor on another subdomain can specify the public site's document root through private host configuration.
 - Bundle PHPMailer for TLS SMTP and MIME. Treat transport acceptance as a handoff. A claim that expires in flight requires operator review. Keep capture jobs out of live transports and require explicit live replay. Intake previews use a durable intent tied to the stored submission.
-- The Phase 1 Mail Catcher can inspect test links and capture a sample attachment. Verification and subscription actions belong to their later tracker rows. [Deployment and operation](DEPLOY.md#configure-mail-for-an-exported-site)
+- The Phase 1 Mail Catcher can inspect links and captured attachments. Opening a subscription link shows a confirmation prompt. [Deployment and operation](DEPLOY.md#configure-mail-for-an-exported-site)
+- Page Builder copies selected email templates into the exported receiver. The destination host controls live actions and private endpoints. Editing the source template requires selecting it again and re-exporting the site.
+- Use the deployed connection’s From address and a validated visitor email for Reply-To. Consent wording, source, time and opt-in policy belong to each list signup. Historical email addresses alone confer no consent. On signup, retain the latest 24 history events. Configured signups default to double opt-in. Imports stay pending. Private subscriber state is separate from historical signup records. Campaigns require a recent scheduler run and an explicit recipient review.
+- Trash cleanup is opt-in and separate from mail history and subscriber suppression. Mailbox access uses password-authenticated IMAPS. Manual refresh reads recent headers. Scheduled INBOX sync requires opt-in per account and live cron or worker execution. IMAPS and optional Postmark inbound webhooks link replies only with exact reply references and matching sender addresses. Delivery callbacks for Brevo and Postmark use separate HTTP Basic credentials over HTTPS. See [deployment and provider setup](DEPLOY.md#conversations-and-connected-mailboxes).
 
 ### Mail settings, templates and local testing
 
@@ -412,7 +417,7 @@ The intended workflow is **choose a connection → compose with form data → ca
 | Diagnose a connection | Distinguish configuration errors, failed authentication, transport acceptance and evidence of delivery. A test to an explicitly chosen address should show the stage reached. |
 | Design an email | Use a component palette, central canvas and properties sidebar. Switch between desktop, mobile, HTML and plain text. Reuse brand elements and generate email-compatible markup with inline CSS. |
 | Insert dynamic values | Offer fields from the selected form, submission and site through a picker. Preview `Hello {{name}}` with sample data, supply a fallback for a missing name and warn when a field is renamed. Offer verification and unsubscribe links only in applicable templates. |
-| Test locally | Inspect rendered mail, headers, source, attachments and links. Check for missing content and common spam indicators. Simulate failures. An optional local SMTP listener can later capture mail from Laravel, WordPress or Node.js. |
+| Test locally | Inspect rendered mail, headers, source, attachments and links. Check for missing content and common spam indicators. Simulate failures. The optional local SMTP listener can capture mail from Laravel, WordPress or Node.js. |
 
 ### Mailbox integration details
 
@@ -457,6 +462,28 @@ Use **Planned**, **In progress**, **Blocked** or **Done** in the status column. 
 
 **First release target** — P1 and P2 together. A contact form should work end to end before we expand into mailbox synchronization or bulk campaigns. P3 and P4 can proceed independently once their dependencies are ready.
 
+### Phase 1 verification
+
+All 42 Phase 1 rows have local implementation coverage. The [hosted release checks](#hosted-release-checks) remain open. The local transport tests use temporary certificates and loopback services. They do not deliver mail to a customer, contact a provider account or establish production deliverability.
+
+| Evidence | What it verifies |
+| --- | --- |
+| [Form delivery tests](tests/Unit/FormDeliveryTest.php) | Rendering, versions, routing, consent, suppression, retention, event authentication, duplicate handling and campaign controls. |
+| [Transport integration tests](tests/Feature/MailTransportTest.php) | TLS SMTP authentication and rejection, PHP mail with a local sink, fallback, limits, explicit replay, HTTPS checks and retries, provider API fixtures, scheduled messages, campaigns, IMAP folders, read state, stale IDs and interrupted refresh recovery. |
+| [Packaged-site browser tests](tests/Browser/PageBuilderTest.php) | ZIP export, local capture, subscription and reset links, manual processing, cron, worker retries, account setup and responsive layouts. |
+
+The [deployment guide](DEPLOY.md#design-email-and-configure-form-actions) covers setup, privacy and operating limits. To repeat the transport checks, install the development dependencies, enable PHP cURL with IMAPS and OpenSSL, and run `vendor/php/bin/phpunit tests/Feature/MailTransportTest.php`. The suite needs the OpenSSL CLI, Node.js, local loopback sockets and a Unix PHP environment with `/bin/cat` as the isolated mail sink.
+
+#### Provider API evaluation
+
+Brevo and Postmark are the initial transactional API integrations. Keep the existing SMTP presets for the following providers. Their event formats and authentication require separate integration work before enabling their APIs.
+
+| Provider | Decision |
+| --- | --- |
+| Amazon SES | Keep SMTP for now. An API integration would need regional configuration, [event destinations](https://docs.aws.amazon.com/ses/latest/dg/event-publishing-add-event-destination-sns.html) and [SNS signature verification](https://docs.aws.amazon.com/sns/latest/dg/sns-verify-signature-of-message.html). |
+| SendGrid | Keep SMTP. A future adapter must verify [signed webhook requests](https://www.twilio.com/docs/sendgrid/for-developers/tracking-events/getting-started-event-webhook-security-features) and deduplicate each event in a batch. |
+| Resend | Evaluate first if another API is needed. Its [signed webhook workflow](https://resend.com/docs/webhooks/verify-webhooks-requests) needs the raw body, Svix headers, timestamp validation and event deduplication. |
+
 ### P0 · Existing Page Builder features
 
 See [Page Builder forms on shared hosting](README.md#page-builder-forms-on-shared-hosting) for the current deployment workflow and storage limits.
@@ -476,7 +503,7 @@ See [Page Builder forms on shared hosting](README.md#page-builder-forms-on-share
 | S01 | Optional SQLite storage | Store submissions, answers, timestamps and status by deployed site. Keep private file storage usable on hosts without SQLite. Both the exported receiver and inbox use the selected store. | Done |
 | S02 | Backup and recovery | Preserve IDs and read state, verify totals, restore backups without duplicates, and document moving a site to a different path. | Done |
 | S03 | Outgoing queue | Save the submission before delivery. Track each action separately, prevent duplicate dispatch on retries, recover interrupted jobs and flag uncertain outcomes for review. | Done |
-| S04 | Shared hosting execution | Support immediate sending, request-triggered retries, manual processing, optional cron and a background worker. Show the active method and last run. Explain timing limits when no scheduler is available. | In progress · Local CLI processing verified. Verify scheduled execution on a hosted deployment. |
+| S04 | Shared hosting execution | Support immediate sending, request-triggered retries, manual processing, optional cron and a background worker. Show the active method and last run. Explain timing limits when no scheduler is available. | Done · [Local verification](#phase-1-verification) |
 | S05 | Delivery history | Show queued, attempted, accepted, failed and retry states per submission. Show delivery or bounce only with supporting evidence. Allow controlled retries and cancellation of queued jobs. | Done |
 
 ### P1 · Mail settings and transport
@@ -484,11 +511,11 @@ See [Page Builder forms on shared hosting](README.md#page-builder-forms-on-share
 | ID | Feature | Completion criteria | Status |
 | --- | --- | --- | --- |
 | M01 | Central connection manager | Configure named connections in Mail settings or directly from Page Builder. Select defaults per project, site and environment, with per-action overrides. | Done |
-| M02 | Delivery methods | Offer Disabled, Capture, PHP `mail()` and authenticated SMTP. Configure sender name, From, Reply-To, host, port, TLS, authentication and timeout. Explain unavailable host features. | In progress · Capture verified. Verify PHP mail and authenticated SMTP with a configured host. |
+| M02 | Delivery methods | Offer Disabled, Capture, PHP `mail()` and authenticated SMTP. Configure sender name, From, Reply-To, host, port, TLS, authentication and timeout. Explain unavailable host features. | Done · [Local verification](#phase-1-verification) |
 | M03 | Provider presets | Provide editable SMTP presets for Brevo, Postmark, Amazon SES, SendGrid and Resend. Keep custom SMTP available. Track provider-specific API support separately. | Done |
 | M04 | Deployment setup | Export connection references only. Let the owner bind them to private credentials on the destination host without shell access. Missing connections keep submissions available and surface a setup warning. | Done |
-| M05 | Test email and diagnostics | Check configuration and connection, then send to an explicitly chosen test address. Show capture, transport acceptance or failure, with actionable errors and redacted logs. | In progress · Capture verified. Verify connection diagnostics and acceptance using a configured host. |
-| M06 | Sending controls | Configure daily limits, timeouts, retry intervals and maximum attempts. Allow explicit fallback only for confirmed failures. Never route disabled or captured mail to a live provider. | In progress · Retry limits and simulations verified. Verify live daily limits and fallback with a configured host. |
+| M05 | Test email and diagnostics | Check configuration and connection, then send to an explicitly chosen test address. Show capture, transport acceptance or failure, with actionable errors and redacted logs. | Done · [Local verification](#phase-1-verification) |
+| M06 | Sending controls | Configure daily limits, timeouts, retry intervals and maximum attempts. Allow explicit fallback only for confirmed failures. Never route disabled or captured mail to a live provider. | Done · [Local verification](#phase-1-verification) |
 
 ### P1 · Local mail catcher
 
@@ -496,55 +523,55 @@ See [Page Builder forms on shared hosting](README.md#page-builder-forms-on-share
 | --- | --- | --- | --- |
 | C01 | Embedded capture | Default local testing to capture. Show a persistent mode indicator. Generated forms and test emails appear locally with no outbound delivery. | Done |
 | C02 | Message inspection | Inspect desktop and mobile HTML, plain text, headers, recipients, raw MIME, links and attachments. Check for common spam indicators. Download an EML file and clear test messages. | Done |
-| C03 | Workflow testing | Exercise verification and reset links locally, simulate temporary and permanent delivery failures, and require explicit confirmation before resending a captured message through a live connection. | In progress · Link inspection and failure simulation verified. Verify confirmed replay with a configured live connection. |
+| C03 | Workflow testing | Exercise verification and reset links locally, simulate temporary and permanent delivery failures, and require explicit confirmation before resending a captured message through a live connection. | Done · [Local verification](#phase-1-verification) |
 
 ### P2 · Email template designer
 
 | ID | Feature | Completion criteria | Status |
 | --- | --- | --- | --- |
-| T01 | Visual editor | Drag and reorder headers, logos, text, images, buttons, columns, dividers, social links and footers. Share brand styles and reusable sections. | Planned |
-| T02 | Dynamic fields | Insert placeholders with autocomplete for custom form fields, `{{name}}`, `{{email}}`, `{{message}}`, `{{form.name}}`, `{{submission.id}}`, `{{submission.date}}`, `{{site.name}}` and `{{site.logo}}`. Support fallbacks and conditional content. | Planned |
-| T03 | Email output | Edit subject, preheader, HTML and plain text. Generate responsive email markup with inline CSS and automatically create an editable plain-text alternative. Export HTML and EML. | Planned |
-| T04 | Preview and checks | Preview desktop and mobile with sample data or a selected submission. Flag missing fields, images and broken links. Capture or explicitly send a test. Save and restore template versions. | Planned |
-| T05 | Starter library | Include editable templates for notifications, acknowledgements, verification, welcome, newsletters, quotations, invoices, password resets and order confirmations. | Planned |
+| T01 | Visual editor | Drag and reorder headers, logos, text, images, buttons, columns, dividers, social links and footers. Share brand styles and reusable sections. | Done |
+| T02 | Dynamic fields | Insert placeholders with autocomplete for custom form fields, `{{name}}`, `{{email}}`, `{{message}}`, `{{form.name}}`, `{{submission.id}}`, `{{submission.date}}`, `{{site.name}}` and `{{site.logo}}`. Support fallbacks and conditional content. | Done |
+| T03 | Email output | Edit subject, preheader, HTML and plain text. Generate responsive email markup with inline CSS and automatically create an editable plain-text alternative. Export HTML and EML. | Done |
+| T04 | Preview and checks | Preview desktop and mobile with sample data or a selected submission. Flag missing fields, images and broken links. Capture or explicitly send a test. Save and restore template versions. | Done · [Local verification](#phase-1-verification) |
+| T05 | Starter library | Include editable templates for notifications, acknowledgements, verification, welcome, newsletters, quotations, invoices, password resets and order confirmations. | Done |
 
 ### P2 · Page Builder form actions
 
 | ID | Feature | Completion criteria | Status |
 | --- | --- | --- | --- |
-| A01 | Action editor | Add, reorder, enable and disable multiple actions per form. Configure the connection, template and recipient source. Preserve shared footer settings and page overrides. | Planned |
-| A02 | Owner notifications | Send a summary and submission reference to configured recipients. Use the site's sender and a validated visitor address for Reply-To. | Planned |
-| A03 | Visitor auto-replies | Select an email field, personalize the acknowledgement and prevent duplicate replies or mail loops. Keep notification and acknowledgement failures independent. | Planned |
-| A04 | Conditional rules | Support visual conditions, multiple actions and an otherwise branch. For example, assign Sales enquiries to the department, notify its address, tag the lead and send a sales acknowledgement. Otherwise notify Support. | Planned |
-| A05 | Submission outcomes | Configure success messages or thank-you pages. Report successful receipt independently of mail delivery. Test rules with sample data without writing live records. | Planned |
+| A01 | Action editor | Add, reorder, enable and disable multiple actions per form. Configure the connection, template and recipient source. Preserve shared footer settings and page overrides. | Done |
+| A02 | Owner notifications | Send a summary and submission reference to configured recipients. Use the site's sender and a validated visitor address for Reply-To. | Done |
+| A03 | Visitor auto-replies | Select an email field, personalize the acknowledgement and prevent duplicate replies or mail loops. Keep notification and acknowledgement failures independent. | Done |
+| A04 | Conditional rules | Support visual conditions, multiple actions and an otherwise branch. For example, assign Sales enquiries to the department, notify its address, tag the lead and send a sales acknowledgement. Otherwise notify Support. | Done |
+| A05 | Submission outcomes | Configure success messages or thank-you pages. Report successful receipt independently of mail delivery. Test rules with sample data without writing live records. | Done |
 
 ### P3 · Newsletter verification and subscribers
 
 | ID | Feature | Completion criteria | Status |
 | --- | --- | --- | --- |
-| N01 | Signup policy | Configure lists, tags, explicit consent and single or double opt-in for form and footer signups. Default new lists to double opt-in. Keep existing unverified records distinguishable. | Planned |
-| N02 | Verification | Keep subscribers pending until confirmation. Support `{{verification_url}}`, single-use tokens with configurable expiry, throttled resends and custom confirmation pages. Opening a link alone must not confirm a subscription. | Planned |
-| N03 | Activation and welcome | Record consent source, time and wording. Activate once, send one welcome message and handle duplicate signups or expired links without exposing membership. | Planned |
-| N04 | Unsubscribe and suppression | Support `{{unsubscribe_url}}`, unsubscribe pages and suppression checks before sending. Track pending, active, unsubscribed, bounced, complained and blocked states. | Planned |
-| N05 | Subscriber management | Search, filter, tag, deduplicate, import and export by list and status. Separate historical signup exports from verified send lists. Imports must preserve suppression and consent history. | Planned |
+| N01 | Signup policy | Configure lists, tags, explicit consent and single or double opt-in for form and footer signups. Default new lists to double opt-in. Keep existing unverified records distinguishable. | Done |
+| N02 | Verification | Keep subscribers pending until confirmation. Support `{{verification_url}}`, single-use tokens with configurable expiry, throttled resends and custom confirmation pages. Opening a link alone must not confirm a subscription. | Done |
+| N03 | Activation and welcome | Record consent source, time and wording. Activate once, send one welcome message and handle duplicate signups or expired links without exposing membership. | Done |
+| N04 | Unsubscribe and suppression | Support `{{unsubscribe_url}}`, unsubscribe pages and suppression checks before sending. Track pending, active, unsubscribed, bounced, complained and blocked states. | Done |
+| N05 | Subscriber management | Search, filter, tag, deduplicate, import and export by list and status. Separate historical signup exports from verified send lists. Imports must preserve suppression and consent history. | Done |
 
 ### P4 · Unified inbox and real mailboxes
 
 | ID | Feature | Completion criteria | Status |
 | --- | --- | --- | --- |
-| I01 | Unified inbox | Group submissions, acknowledgements, sent messages and replies into conversations. Include search, filters, stars, labels, priorities, internal notes, assignment, statuses, submission metadata, delivery timeline, archive, spam, trash and bulk actions. Support export and configurable retention. | Planned |
-| I02 | Compose and reply | Compose, reply or forward with rich text, signatures, saved replies, templates, attachments and drafts. Show sending status and conversation history. | Planned |
-| I03 | Connected mailboxes | Connect existing IMAP accounts for reading and SMTP for sending. Support multiple mailboxes, folder management, automatic filtering and tagging, read-state synchronization, manual refresh and recovery after interrupted sync. | Planned |
-| I04 | Inbound integrations | Support provider APIs or authenticated inbound webhooks where available. Deduplicate events, associate replies safely and document mailbox, forwarding and catch-all requirements. | Planned |
+| I01 | Unified inbox | Group submissions, acknowledgements, sent messages and replies into conversations. Include search, filters, stars, labels, priorities, internal notes, assignment, statuses, submission metadata, delivery timeline, archive, spam, trash and bulk actions. Support export and configurable retention. | Done |
+| I02 | Compose and reply | Compose, reply or forward with rich text, signatures, saved replies, templates, attachments and drafts. Show sending status and conversation history. | Done |
+| I03 | Connected mailboxes | Connect existing IMAP accounts for reading and SMTP for sending. Support multiple mailboxes, folder management, automatic filtering and tagging, read-state synchronization, manual refresh and recovery after interrupted sync. | Done · [Local verification](#phase-1-verification) |
+| I04 | Inbound integrations | Support provider APIs or authenticated inbound webhooks where available. Deduplicate events, associate replies safely and document mailbox, forwarding and catch-all requirements. | Done · [Local verification](#phase-1-verification) |
 
 ### P5 · Extensions
 
 | ID | Feature | Completion criteria | Status |
 | --- | --- | --- | --- |
-| E01 | Provider APIs | Prioritize Brevo and Postmark, then evaluate SES, SendGrid and Resend. Track delivery, bounce and complaint events where supported. Verify webhook authenticity and handle repeated events. | Planned |
-| E02 | Local SMTP listener | Offer an optional local-only service for Laravel, WordPress, Node.js and other applications. Keep embedded capture independent of this service. | Planned |
-| E03 | Additional form actions | Add outbound webhooks, downloadable confirmations, appointment acknowledgements and lead categorization with observable outcomes and retry controls. | Planned |
-| E04 | Scheduled mail and campaigns | Support scheduled individual messages from the composer. For campaigns, add scheduling, audience previews, suppression checks, rate controls, pause and cancellation, and explicit bulk-send confirmation. Require a working scheduler for dependable timing. | Planned |
+| E01 | Provider APIs | Prioritize Brevo and Postmark, then evaluate SES, SendGrid and Resend. Track delivery, bounce and complaint events where supported. Verify webhook authenticity and handle repeated events. | Done · [Local verification](#phase-1-verification) |
+| E02 | Local SMTP listener | Offer an optional local-only service for Laravel, WordPress, Node.js and other applications. Keep embedded capture independent of this service. | Done |
+| E03 | Additional form actions | Add outbound webhooks, downloadable confirmations, appointment acknowledgements and lead categorization with observable outcomes and retry controls. | Done · [Local verification](#phase-1-verification) |
+| E04 | Scheduled mail and campaigns | Support scheduled individual messages from the composer. For campaigns, add scheduling, audience previews, suppression checks, rate controls, pause and cancellation, and explicit bulk-send confirmation. Require a working scheduler for dependable timing. | Done · [Local verification](#phase-1-verification) |
 
 ### Release checks across all phases
 
@@ -560,19 +587,16 @@ Review all safeguards in [9. Security and trust](#9-security-and-trust) and appl
 | Local testing | Demonstrate capture without external traffic, test invalid inputs and failed delivery, and verify that retries do not duplicate submissions or messages. |
 | Shared hosting | Test a fresh ZIP deployment without Git, shell, cron or SQLite. Test fresh deployments with both storage options, shared layouts, external endpoints and PHP delivery disabled. |
 
-### Handoff for the next implementation session
+### Hosted release checks
 
-See the Phase 1 deployment decisions above for resolved storage, transport and host configuration choices.
+**In progress.** Use an isolated deployment and approved test addresses. Keep local copies in Capture. Record host and provider results before claiming hosted readiness.
 
-1. Check the tracker and the [current deployment workflow](README.md#page-builder-forms-on-shared-hosting). Start with the first unfinished dependency. Keep completed rows and their IDs when adding or moving work.
-2. Trace the existing [delivery controls](src/Pages/formDelivery.js), [exported schema](src/Pages/formExport.js), [PHP receiver](src/Pages/submit.php.txt), [private storage](src/Pages/FormStorage.php) and [inbox API](src/Pages/inbox.php). These are the integration points for P1.
-3. Use [PageBuilderTest.php](tests/Browser/PageBuilderTest.php) as the regression baseline. Its PHP forms, shared layout and form designer tests cover real ZIP exports. Extend them with a captured notification, simulated failure and retry, then verify the original submission still appears exactly once.
-4. Update the affected status rows and record any changed decision, rationale and compatibility impact in this file. Keep release checks alongside the tracker so future sessions can verify the result.
+- [ ] Confirm the installed site’s PHP mail handoff, TLS SMTP authentication, diagnostics, limits, fallback and explicit replay with a test recipient (M02, M05, M06, C03).
+- [ ] Measure cron and supervised worker timing on the target host, including pause, cancellation, idle periods and restart recovery (S04, E04).
+- [ ] Verify outbound access for static HEAD checks and webhook retry handling on a controlled HTTPS endpoint (T04, E03).
+- [ ] Confirm provider-specific folder naming, read flags, forwarding headers, inbound matching, delivery events and suppression with authorized mailbox, Brevo and Postmark accounts (I03, I04, E01).
 
-| Open decision | Resolve before | Constraint to preserve |
-| --- | --- | --- |
-| How will sender identity, consent retention and subscription policies be configured per site? | A02, N01 | Existing email addresses alone do not establish consent. |
-| Which mailbox providers and authentication methods should ship first? | I03–I04 | Receiving mail remains optional and independent of form capture. |
+Keep the private storage defaults and the pre-production decision to omit legacy JSON migration. See [deployment and operation](DEPLOY.md#configure-mail-for-an-exported-site).
 
 ## Phase 2 · Staging, releases and AI-assisted development
 

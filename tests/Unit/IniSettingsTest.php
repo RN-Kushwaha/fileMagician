@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use FileMagician\Server\IniSettings;
+use FileMagician\Modules\Server\Services\IniSettings;
 use PHPUnit\Framework\TestCase;
 
 final class IniSettingsTest extends TestCase

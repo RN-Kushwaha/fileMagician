@@ -1,0 +1,29 @@
+.builderPage #tools .builderLibrary > #builderIcons:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.builderIconControls {
+    display: grid;
+    flex: none;
+    gap: 3px;
+    padding: 2px 3px 4px;
+    border-block-end: 1px solid var(--line);
+    .builderIconFilters, #builderIconOptions:not([hidden]) {
+        display: grid;
+        grid-template-columns: repeat(2,minmax(0,1fr));
+        gap: 4px;
+    }
+    .builderIconTarget {
+        display: grid;
+        grid-template-columns: auto minmax(0,1fr) auto;
+        align-items: center;
+        gap: 4px;
+        label { color: var(--muted); font-size: 12px; }
+    }
+    .inspectorField { margin: 0; gap: 2px; }
+}
+#builderIconResults { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+#builderIconChoices { margin-block-start: 4px; }
+#builderIconSentinel { height: 1px; }
+#builderImageSearch { width: 100%; min-width: 0; grid-column: 1 / -1; }

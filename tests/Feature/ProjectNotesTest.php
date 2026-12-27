@@ -89,7 +89,7 @@ final class ProjectNotesTest extends SiteTest
         $site->csrf = $betaToken;
         $site->request($alphaUrl, $fields, 403);
         $site->csrf = $alphaToken;
-        $site->request($alphaUrl, ['text'=>str_repeat('x', FileMagician\Storage\ProjectNotes::NOTES_BYTES + 1)] + $fields, 400);
+        $site->request($alphaUrl, ['text'=>str_repeat('x', FileMagician\Modules\Notes\Repositories\ProjectNotes::MAX_BYTES + 1)] + $fields, 400);
         $site->request($alphaUrl, $fields);
         $site->request($alphaUrl, ['text'=>'stale draft'] + $fields, 409);
         self::assertSame($fields['text'], json_decode($site->request($alphaUrl), true)['text']);

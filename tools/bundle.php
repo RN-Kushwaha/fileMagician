@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+use Composer\InstalledVersions;
+use FileMagician\Core\Routing\ModuleFiles;
+
 require_once __DIR__ . '/template-markup.php';
 
 /**
@@ -13,7 +16,37 @@ final class Bundle
     private array $constants = [];
     private array $imports = [];
 
-    public function __construct(private readonly bool $compactMarkup = true) {}
+    private readonly BundleClasses $classes;
+    private readonly string $mailer;
+    private array $inputs = [];
+
+    public function __construct(private readonly bool $compactMarkup = true)
+    {
+        $loader = require __DIR__ . '/../vendor/php/autoload.php';
+        if (!class_exists(PhpParser\ParserFactory::class)) throw new RuntimeException('Run composer install with development dependencies before building.');
+        require_once __DIR__ . '/bundle-classes.php';
+        $mailer = realpath(InstalledVersions::getInstallPath('phpmailer/phpmailer') ?? '');
+        if (!$mailer || !str_starts_with($mailer, getcwd() . '/vendor/php/')) {
+            throw new RuntimeException('Missing or invalid PHPMailer installation.');
+        }
+        $this->mailer = $mailer;
+        $this->classes = new BundleClasses($loader, [getcwd() . '/src', $mailer . '/src']);
+    }
+
+    public function mailLicense(): string
+    {
+        $file = $this->mailer . '/LICENSE';
+        if (realpath($file) !== $file || !($license = file_get_contents($file))) {
+            throw new RuntimeException('Cannot read the PHPMailer license.');
+        }
+        $this->inputs[substr($file, strlen(getcwd()) + 1)] = true;
+        return $license;
+    }
+
+    public function inputs(): array
+    {
+        return array_keys($this->inputs);
+    }
 
     /** Remove comments and reduce PHP whitespace without editing string contents or inline HTML. */
     private function source(string $file): string
@@ -21,6 +54,7 @@ final class Bundle
         if (realpath($file) !== getcwd() . '/' . $file || !is_file($file)) {
             throw new RuntimeException("Invalid build input $file");
         }
+        $this->inputs[$file] = true;
         $text = php_strip_whitespace($file);
         if (!str_starts_with($text, '<?php')) throw new RuntimeException("Invalid PHP module $file");
         return preg_replace('/^<\?php\s*(?:declare\(strict_types=1\);\s*)?/', '', $text);
@@ -30,8 +64,19 @@ final class Bundle
      * Expand only literal __DIR__ includes inside src. Reject unexpected syntax
      * instead of leaving references to the checkout in the deployed program.
      */
-    private function inline(string $file): string
+    private function inline(string $file, bool $global = true): string
     {
+        // Production has no module tree. Expand the same discovery results as development.
+        $sources = match ($file) {
+            'src/Core/Routing/modules.php' => ModuleFiles::routes(),
+            'src/Shared/components.php' => ModuleFiles::components(),
+            default => null,
+        };
+        if ($sources !== null) {
+            $result = '';
+            foreach ($sources as $path) $result .= $this->inline(substr($path, strlen(getcwd()) + 1));
+            return $result;
+        }
         $source = $this->source($file);
         $tokens = PhpToken::tokenize('<?php ' . $source);
         if ($this->compactMarkup) compactTemplateMarkup($tokens);
@@ -42,7 +87,7 @@ final class Bundle
             if ($token->is([T_OPEN_TAG, T_OPEN_TAG_WITH_ECHO])) $inPhp = true;
             if ($token->is(T_CLOSE_TAG)) $inPhp = false;
             // Pull global constants and imports out of conditional request branches.
-            if ($token->is(T_CONST) || ($token->is(T_USE) && ($tokens[$i+2]->id ?? null) === T_NAME_QUALIFIED)) {
+            if ($global && ($token->is(T_CONST) || ($token->is(T_USE) && isset($tokens[$i+2]) && $tokens[$i+2]->is([T_NAME_QUALIFIED,T_NAME_FULLY_QUALIFIED])))) {
                 $declaration = '';
                 while (isset($tokens[$i]) && $tokens[$i]->text !== ';') $declaration .= $tokens[$i++]->text;
                 if ($token->is(T_CONST)) $this->constants[] = $declaration . ';';
@@ -60,7 +105,7 @@ final class Bundle
                     throw new RuntimeException("Invalid include in $file");
                 }
                 $path = substr($target, strlen(getcwd()) + 1);
-                if ($path !== 'src/autoload.php') $output .= $this->inline($path);
+                if ($path !== 'src/autoload.php') $output .= $this->inline($path, $global);
                 continue;
             }
             $output .= $token->text;
@@ -71,23 +116,45 @@ final class Bundle
 
     public function compile(): string
     {
+        $this->inputs = $this->imports = $this->constants = [];
         $entry = $this->inline('public/index.php');
-        $program = '<?php declare(strict_types=1);namespace {const FM_PACKAGED=true;'
-            . implode('', $this->constants) . '}';
-        foreach (['Exception', 'SMTP', 'PHPMailer'] as $class) {
-            $body = $this->source("vendor/php/phpmailer/phpmailer/src/$class.php");
-            $program .= preg_replace('/^namespace ([^;]+);/', 'namespace $1{', $body) . '}';
+        return $this->link('namespace {' . implode('', $this->imports) . $entry . '}',
+            'namespace {const FM_PACKAGED=true;' . implode('', $this->constants) . '}');
+    }
+
+    public function receiver(): string
+    {
+        $this->inputs = [];
+        $program = $this->link($this->namespaced($this->inline('src/Modules/Forms/Receiver/index.php', false)));
+        if (substr_count($program, '__FORM_SCHEMA__') !== 1) throw new RuntimeException('Expected a single receiver schema placeholder.');
+        return $program;
+    }
+
+    private function namespaced(string $body): string
+    {
+        $source = preg_replace('/^namespace ([^;]+);/', 'namespace $1{', $body, 1, $count);
+        if (!$count) throw new RuntimeException('Expected a namespaced PHP module.');
+        return $source . '}';
+    }
+
+    private function link(string $entry, string $constants = ''): string
+    {
+        $program = '<?php declare(strict_types=1);' . $constants;
+        // Scan the expanded view markup too, so a class used only in a view is linked.
+        $sources = [];
+        $load = function (string $file) use (&$sources): string {
+            $relative = substr($file, strlen(getcwd()) + 1);
+            $body = str_starts_with($relative, 'src/Modules/') && str_contains($relative, '/Controllers/')
+                ? $this->inline($relative, false) : $this->source($relative);
+            $sources[$file] = $body;
+            return '<?php ' . $body;
+        };
+        foreach ($this->classes->files($program . $entry, $load) as $file) {
+            $program .= $this->namespaced($sources[$file]);
         }
-        foreach (['Archives/ArchiveExtractor', 'Archives/BackupVerification', 'Archives/ZipCreator', 'Auth/Setup', 'Database/MySqlBrowser', 'Database/ConnectionStore', 'Database/DatabaseObjects', 'Database/ObjectDefinition', 'Database/SelectQuery', 'Database/TableRows', 'Database/SchemaChanges', 'Database/SqlMutation', 'Files/Workspace', 'Images/Images', 'Images/ImageEdits',
-                  'Files/PublishBatch', 'Files/WorkspaceSearch', 'SourceControl/Git', 'SourceControl/Snapshots', 'SourceControl/Checkpoints',
-                  'Pages/FormStorage', 'Pages/FormEntries', 'Pages/InboxBackup', 'Mail/Connections', 'Mail/SmtpAttempt', 'Mail/Transport', 'Mail/DeliveryQueue', 'Server/IniSettings', 'Server/BuildInfo', 'Storage/Database', 'Storage/Activity', 'Storage/Projects', 'Storage/ProjectNotes', 'Storage/State', 'Storage/Config', 'Storage/Storage', 'Uploads/Uploads'] as $module) {
-            $body = $this->source("src/$module.php");
-            if (!str_starts_with($body, 'namespace ')) throw new RuntimeException("Missing namespace in $module");
-            $program .= preg_replace('/^namespace ([^;]+);/', 'namespace $1{', $body) . '}';
-        }
-        $program .= 'namespace {' . implode('', $this->imports) . $entry . '}';
+        $program .= $entry;
         foreach (PhpToken::tokenize($program, TOKEN_PARSE) as $token) {
-            if ($token->is([T_REQUIRE,T_REQUIRE_ONCE,T_INCLUDE,T_INCLUDE_ONCE,T_COMMENT,T_DOC_COMMENT])) {
+            if ($token->is([T_REQUIRE,T_REQUIRE_ONCE,T_INCLUDE,T_INCLUDE_ONCE,T_EVAL,T_COMMENT,T_DOC_COMMENT])) {
                 throw new RuntimeException('Unresolved dependency or comment in release.');
             }
         }

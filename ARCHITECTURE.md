@@ -1,0 +1,45 @@
+# Architecture
+
+fileMagician is a modular monolith. A single PHP process handles a request, and the manager ships as one deployment. Exported sites have their own standalone form receiver. Neither deployment needs Composer, Node.js or the source tree.
+
+## Where code lives
+
+- [Core](src/Core/) owns HTTP and CLI startup, route resolution, authentication and CSRF checks, project selection, path validation and private storage. Shared storage depends on a [workspace recovery contract](src/Core/Storage/RecoveryWorkspace.php) implemented by Files.
+- [Modules](src/Modules/) groups code by feature. Use only the folders a feature needs. A feature used by other modules can expose a service or browser helper without registering an HTTP route.
+- [Shared](src/Shared/) contains reusable PHP components, views, browser helpers and base styles.
+
+Within a feature, keep request parsing and response handling in `Controllers/`, operations in `Services/`, persistence in `Repositories/`, transport integrations in `Providers/` and data objects in `DTOs/`. Share an operation through a service or repository when several controllers need it. Keep templates in `Views/`, JavaScript and TypeScript in `Scripts/`, and SCSS in `Styles/`.
+
+For example, [PageBuilder](src/Modules/PageBuilder/) owns the editor and draft lifecycle. [Notes](src/Modules/Notes/) owns notebook content. Both use [ProjectDocument](src/Core/Storage/ProjectDocument.php) for private paths, locking and revision checks. [Forms](src/Modules/Forms/) owns the exported receiver and submission storage. [Mail](src/Modules/Mail/) supplies message delivery and inbox tools. [MediaLibrary](src/Modules/MediaLibrary/) discovers installation, shared and project media at runtime. See the [media folder guide](DEPLOY.md#page-builder-media-folders) for locations and validation.
+
+## Adding an endpoint
+
+1. Create a PSR-4 class under `src/Modules/<Feature>/Controllers/` with a public static `dispatch()` method. Each class, interface, trait or enum has its own file. Use a semicolon-style namespace declaration.
+2. Register the name, clean path, methods and controller class in the module’s `routes.php`. See [Files routes](src/Modules/Files/routes.php). Reference the controller with `::class` so the compiler can resolve it without instantiating it. Route names and paths must be unique.
+3. The [dispatcher](src/Core/Routing/dispatch.php) checks authentication, method, CSRF and project access. By default, a managed installation requires a project and POST is blocked on read-only projects. Use the explicit route options only where the feature requires a different scope. Keep operation-level authorization in the handler. Login and session renewal have dedicated checks.
+4. Generate URLs through `routeUrl()` in PHP or JavaScript. Both use the same path definitions. Browser configuration excludes controller names and access rules.
+5. Include templates through a literal path such as `require __DIR__ . '/../Views/index.php';`. Use fully qualified class names within templates so they resolve identically when inlined. Shared component functions are discovered under `Shared/Components/` and `Modules/*/Views/Components/`. Keep component declarations free of request-time side effects.
+
+Authenticated JavaScript uses [request()](src/Shared/Scripts/api.js) for JSON responses and [sessionFetch()](src/Shared/Scripts/session.js) for other response types. Pass write data as fields or FormData. The session helper reads the current token from the page session and sets `X-CSRF-Token` on same-origin writes. Keep tokens out of URLs and restrict search parameters to known filters. Native authenticated POST forms supply a hidden `csrf` field. The standalone public receiver has a separate authorization model.
+
+## Browser assets
+
+[Vite](vite.config.mjs) discovers `Scripts/*.entry.js` in modules and Shared. An entry called `example.entry.js` becomes `js/example.js`. Entry names must be unique. Put internal helpers in ordinary imported files. Group larger features by responsibility within `Scripts/`, as in [Page Builder](src/Modules/PageBuilder/Scripts/).
+
+Vite discovers `src/Modules/*/Styles/index.scss` at build time and inserts those entries into the [shared stylesheet](src/Shared/Styles/style.scss). Each module loads its own partials with Sass `@use` in the desired order. For example, the [image studio entry](src/Modules/Images/Styles/index.scss) loads `_canvas.scss` before `_toolbar.scss`. Modules without styles can omit the directory.
+
+The [Vite configuration](vite.config.mjs) preserves the relative order of existing modules that share selectors. New modules follow alphabetically and need no registration. Shared overrides still load last. All rules compile into one `assets/css/style.css`. Restart the watcher when adding or renaming an entry point. Run `make test-styles` to check discovery, partial ordering and reachability.
+
+## Exported form receiver
+
+[Receiver/index.php](src/Modules/Forms/Receiver/index.php) is the second PHP entry point. It loads the development autoloader and passes the deployed site directory to the [worker](src/Modules/Forms/Receiver/Worker.php) for CLI commands or the [submission controller](src/Modules/Forms/Controllers/SubmissionController.php) for HTTP requests. The controller handles provider events and subscription links before loading a form schema. [FieldValidator](src/Modules/Forms/Services/FieldValidator.php) checks submitted values, and [SubmissionService](src/Modules/Forms/Services/SubmissionService.php) coordinates storage, newsletter signup and mail delivery.
+
+The receiver has no manager route. [The build tool](tools/form-receiver.php) links its Composer dependencies and gives Vite the PHP source and the files to watch. [Page Builder’s export helper](src/Modules/Forms/Scripts/formReceiver.js) replaces the single `__FORM_SCHEMA__` placeholder with the site’s base64-encoded JSON and writes `forms.php`. Deploy the exported file. The source entry alone has no site schema. Both CLI modes use capture by default and require `--allow-live` for live processing.
+
+## Standalone builds and verification
+
+[ModuleFiles](src/Core/Routing/ModuleFiles.php) enumerates trusted routes and components in a stable order. The development server uses Composer. The [PHP bundler](tools/bundle.php) expands the same declarations and literal view includes, resolves reachable classes through Composer and links each entry point independently. Runtime includes, autoloading and eval are excluded from the packaged programs.
+
+Run `npm run release` to type-check and build the browser assets, compile PHP and produce the ZIP and checksum. Vite writes a local asset inventory with hashes. The [packager](tools/release.php) verifies generated files against that inventory. The inventory stays out of the ZIP. The editable media library remains outside versioned browser assets.
+
+Run `make test` for the standard checks. [ModuleStructureTest](tests/Unit/ModuleStructureTest.php) verifies ownership, autoloading, route policies and bundle coverage. [RouteParityTest](tests/Unit/RouteParityTest.php) compares clean and fallback URLs. [BundleTest](tests/Unit/BundleTest.php) checks dependency isolation for the manager and the exported receiver. See the [README](README.md#development-setup) for local setup.

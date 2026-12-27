@@ -1,0 +1,60 @@
+/* Folder controls share the workspace title bar. */
+#right_panel > #uploader {
+    display: flex;
+    flex-direction: column;
+    padding: 0 10px;
+    font-size: 13px;
+}
+#folderToolbar, .folderControls {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+#folderToolbar {
+    flex: 1;
+    min-width: 0;
+    padding-inline: 4px;
+    .folderControls { flex: none; }
+}
+#folderNav { padding-inline: 3px; }
+#folderToolbar, #folderNav {
+    button:not(:where(.menu button)) {
+        border: 0;
+        border-radius: 5px;
+        color: var(--muted);
+        background: transparent;
+        &:hover:enabled, &[aria-pressed=true] { color: var(--accent); background: var(--wash); }
+        &:disabled { opacity: .37; }
+        &.danger { color: var(--danger); }
+    }
+}
+#folderMore {
+    width: min(190px, 100vw - 16px);
+    max-height: 70dvh;
+    overflow: auto;
+    .folderControls {
+        flex-wrap: wrap;
+        button { width: 28px; min-height: 28px; padding: 0; justify-content: center; }
+    }
+    .folderControls + * {
+        margin-top: 4px;
+        padding-top: 4px;
+        border-top: 1px solid var(--line);
+    }
+}
+#folderToolbar:not(:has(#folderMore .folderControls, #folderItemActions button:enabled)) #folderMoreButton {
+    display: none;
+}
+#folderToolbar:not([data-folder-active]) > :not(#folderName) { display: none; }
+#folderItemActions button:disabled { display: none; }
+#folderName {
+    flex: 1;
+    min-width: 0;
+    margin-inline: 4px;
+    font-size: 14px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
+#folderSelection #selectAll { margin-inline: 4px; }
+#folderSearch { min-height: 30px; margin: 4px 0; }

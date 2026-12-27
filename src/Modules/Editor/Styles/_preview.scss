@@ -1,0 +1,9 @@
+/* Keep the source and its live preview independently scrollable. */
+#editingArea { display: flex; flex: 1; min-height: 0; }
+#myTabContent { min-width: 0; min-height: 0; }
+#livePreview { width: 48%; min-width: 0; border-left: 1px solid var(--line); box-sizing: border-box; overflow: auto; }
+@container (width < 680px) {
+    #editingArea { flex-direction: column; }
+    #livePreview { flex: 1; width: 100%; min-height: 0; border-top: 1px solid var(--line); border-left: none; }
+    #livePreview.prose { padding: 8px 14px; }
+}

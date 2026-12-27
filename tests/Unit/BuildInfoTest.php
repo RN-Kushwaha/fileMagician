@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use FileMagician\Server\BuildInfo;
+use FileMagician\Modules\Server\Services\BuildInfo;
 use PHPUnit\Framework\TestCase;
 
 final class BuildInfoTest extends TestCase

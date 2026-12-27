@@ -1,0 +1,82 @@
+.sidebarTabs {
+    display: flex;
+    gap: 2px;
+    flex: none;
+}
+.explorerTabs { display: flex; flex: none; gap: 1px; }
+:is(.sidebarTabs, .explorerTabs) { align-self: stretch; align-items: stretch; }
+.explorerHeader {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding-inline: 4px;
+    border-bottom: 1px solid var(--line);
+}
+#explorer { padding-block-start: 0; }
+.explorerSearch {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 4px 4px;
+    .search { flex: 1; min-width: 0; margin: 0; }
+}
+.sidebarTabs > :is(button,a), .explorerTabs > [role=tab],
+.explorerHeader > button, .explorerSearch > button {
+    flex: none;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    &:hover { color: var(--accent); background: var(--hover); }
+}
+.explorerHeader > .projectContext {
+    display: flex;
+    flex: 1;
+    justify-content: space-between;
+    gap: 3px;
+    min-width: 0;
+    width: auto;
+    padding: 3px 4px;
+    text-align: start;
+    strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ink); }
+    > svg { flex: none; width: 12px; }
+}
+#projectContextMenu, #explorerMoreMenu { min-width: min(225px, calc(100vw - 16px)); }
+.projectMenuMode { margin: 2px 7px 5px; }
+.sidebarTabs > :is(button,a), .explorerTabs > [role=tab] {
+    width: var(--toolbar-control-width, var(--toolbar-control-size));
+    min-height: var(--toolbar-control-size);
+    svg { width: var(--toolbar-icon-size); height: var(--toolbar-icon-size); }
+}
+:is(.topbar, .explorerHeader) > :is(.sidebarTabs, .explorerTabs).toolbarControls > :is(button,a)[aria-label]:not(#profileButton) {
+    display: grid;
+    place-items: center;
+    height: auto;
+    padding-block: 0;
+    border-radius: 0;
+}
+.explorerTabs > [role=tab][aria-selected=true],
+.sidebarTabs > :is([aria-current=page],[aria-expanded=true]) {
+    position: relative;
+    background: transparent;
+    box-shadow: none;
+    color: var(--accent);
+    &::after {
+        content: '';
+        position: absolute;
+        inset: auto 0 -1px;
+        height: 2px;
+        background: currentColor;
+        pointer-events: none;
+    }
+}
+@media (pointer: coarse) {
+    .entry button { min-height: 28px; }
+}
+
+#explorer #sourcePanel {
+    position: static; width: 100%; max-width: none; padding: 8px 2px;
+    border: 0; box-shadow: none; animation: none; overflow: visible;
+    background: transparent;
+}
+#explorer #sourcePanel input, #explorer #sourcePanel select { max-width: 100%; }

@@ -1,0 +1,14 @@
+.builderPage #metadata {
+    #builderStatus { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .footerCenterControls button[aria-pressed=true] { background: #ffffff24; }
+    .footerCenterControls svg { width: 14px; height: 14px; }
+    #builderClearPage:disabled { opacity: .45; cursor: default; background: transparent; }
+}
+@media (max-width: 760px) {
+    .builderPage .studioBar {
+        flex-wrap: wrap;
+        &::after { content: none; }
+        .builderBarActions { flex: 0 0 100%; justify-content: flex-end; }
+    }
+}
+

@@ -1,0 +1,66 @@
+/* Editor tabs and responsive side-by-side preview. */
+#tabs { display: flex; flex-direction: column; height: 100%; }
+.tabbar {
+    background: var(--paper);
+    border-bottom: 1px solid var(--line);
+    gap: 0;
+    min-height: 34px;
+    flex: none;
+    svg { width: var(--toolbar-icon-size); height: var(--toolbar-icon-size); }
+    button, #visualEdit {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        width: var(--toolbar-control-size);
+        height: var(--toolbar-control-size);
+        min-height: var(--toolbar-control-size);
+        padding: 0;
+        border-radius: 5px;
+        color: var(--muted);
+        &:hover { background: var(--hover); color: var(--ink); }
+    }
+    #new-tab { margin-inline: 3px; }
+    #saveTab { color: var(--accent); }
+}
+.editorActions { display: flex; margin-left: auto; padding-inline: 3px; gap: 1px; }
+#filesTab { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.tab {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 34px;
+    padding-right: 5px;
+    border-right: 1px solid var(--line);
+    &:hover { background: var(--hover); }
+    &.active { background: var(--surface); box-shadow: inset 0 2px var(--accent); }
+    .open {
+        display: block;
+        width: auto;
+        max-width: clamp(84px, 36cqw, 200px);
+        height: 100%;
+        padding: 0 8px 0 12px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-size: 13px;
+        &:hover { background: transparent; }
+    }
+    &.active .open { color: var(--ink); }
+    &.unsaved::before { content: ''; width: 6px; height: 6px; margin: 0 -5px 0 9px; border-radius: 50%; background: var(--accent); }
+    .close-tab {
+        width: 22px;
+        height: 22px;
+        svg { width: 13px; height: 13px; }
+        &:hover { background: var(--line); }
+    }
+}
+@media (any-pointer: coarse) {
+    .tabbar #tabMenuButton { display: inline-flex; }
+    .tab .close-tab { width: 26px; height: 26px; }
+}
+@container (width < 340px) {
+    .tabbar { flex-wrap: wrap; }
+    #filesTab { max-width: calc(100% - 34px); }
+}
+#myTabContent { flex: 1; position: relative; }
+.editor { position: absolute; inset: 0; }

@@ -1,0 +1,83 @@
+.storageOverview {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+    align-items: start;
+    gap: 12px;
+    max-width: 1040px;
+}
+.storageCard {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    padding: clamp(12px, 2vw, 20px);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--paper);
+    h2 {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 14px;
+        svg {
+            box-sizing: content-box;
+            padding: 6px;
+            border-radius: 7px;
+            color: var(--accent);
+            background: var(--wash);
+        }
+    }
+    p, dl, dd { margin: 0; }
+    button { justify-self: start; min-height: 32px; }
+}
+.storageUsage { grid-column: 1 / -1; }
+.storageTotal {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+    color: var(--muted);
+    font-size: 13px;
+    strong { color: var(--ink); font-size: clamp(20px, 4vw, 28px); line-height: 1.15; letter-spacing: -.035em; }
+}
+.storageUsage progress {
+    appearance: none;
+    width: 100%;
+    height: 8px;
+    border: 0;
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--line);
+    &::-webkit-progress-bar { background: var(--line); }
+    &::-webkit-progress-value { background: var(--accent); }
+    &::-moz-progress-bar { background: var(--accent); }
+    @media (forced-colors: active) { appearance: auto; }
+}
+.storageMetrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr));
+    gap: 8px;
+    > div {
+        min-width: 0;
+        padding: 8px 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface);
+    }
+    dt { color: var(--muted); font-size: 11px; }
+    dd { margin-top: 2px; font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+}
+.retentionSettings {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 8px;
+    input { width: 10ch; min-height: 32px; }
+}
+.storageEmail { overflow-wrap: anywhere; font-weight: 600; }
+.accountSettings {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+    gap: 8px;
+    input { width: 100%; }
+    :is(small, button) { grid-column: 1 / -1; }
+}

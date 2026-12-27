@@ -1,0 +1,12 @@
+/* Image studio toolbar, canvas, layer tools and optimization. */
+.studio { color: var(--ink); background: var(--paper); }
+.studioBar { background: var(--surface); }
+.studio :is(.studioSidebar, #optimizer) :where(button:not(.primary),input,select) { background-color: var(--paper); border-color: var(--line); }
+.studio :is(.studioSidebar, #optimizer) button:where(.active,:hover) { background: var(--solid); color: white; }
+#imageName { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.studioSidebar { margin: 0; border: none; }
+#color { padding: 2px; }
+#canvasArea { display: grid; flex: 1; min-height: 0; place-items: center; overflow: hidden; }
+
+#optimizer { color: var(--ink); background: var(--surface); border-color: var(--line); }
+#exportSize { color: var(--accent); }

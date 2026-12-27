@@ -1,0 +1,31 @@
+/* Comparison controls stay compact; each side scrolls independently. */
+.sourceDiffView {
+    position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0;
+    &[hidden] { display: none; }
+    .comparisonToolbar {
+        display: flex; align-items: center; flex: none; min-width: 0; gap: 3px;
+        padding: 3px 6px; border-bottom: 1px solid var(--line); font-size: 11px;
+        overflow-x: auto; white-space: nowrap;
+        strong { overflow: hidden; text-overflow: ellipsis; min-width: 40px; max-width: 25%; }
+        .comparisonLabels { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 35px; flex: 1; }
+        .comparisonPosition { color: var(--muted); flex: none; }
+        button { border: 0; background: transparent; color: var(--muted); }
+        button:hover { background: var(--hover); color: var(--ink); }
+        button[aria-pressed=true] { color: var(--accent); background: var(--wash); }
+        button[hidden] { display: none; }
+    }
+    .comparisonPanes { display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .comparisonPanes.stacked { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+    .comparisonPanes > section { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
+    .comparisonHeading { padding: 4px 8px; color: var(--muted); font-size: 11px; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .comparisonLines { flex: 1; position: relative; overflow: auto; font: 12px/20px ui-monospace, monospace; white-space: pre; tab-size: 4; }
+    .comparisonLines > div { height: 20px; width: max-content; min-width: 100%; }
+    .comparisonLines span { display: inline-block; position: sticky; left: 0; width: 6ch; padding-right: 1ch; margin-right: 1ch; text-align: right; color: var(--muted); background: var(--paper); user-select: none; }
+    .comparisonLines .diffTransfer { position: sticky; left: 0; z-index: 1; width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; background: var(--paper); color: var(--accent); line-height: 20px; }
+    .comparisonLines small { color: var(--muted); font-style: italic; }
+    .comparisonLines .gap { background: var(--paper); }
+    .comparisonLines .added { background: color-mix(in srgb, #269747 19%, var(--surface)); }
+    .comparisonLines .removed { background: color-mix(in srgb, var(--danger) 16%, var(--surface)); }
+    textarea { flex: 1; min-width: 0; min-height: 0; resize: none; border: 0; border-radius: 0; font: 12px/20px ui-monospace, monospace; white-space: pre; }
+    textarea[hidden], .comparisonLines[hidden] { display: none; }
+}

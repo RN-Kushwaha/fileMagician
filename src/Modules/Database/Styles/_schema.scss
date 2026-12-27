@@ -1,0 +1,106 @@
+.dbStructure, .databaseInspectorLayout {
+    display: flex;
+    flex: 1 1 0;
+    min-height: 0;
+}
+.dbStructure { flex-direction: column; }
+.dbSchemaEditor {
+    flex: none;
+    max-height: min(55dvh, 420px);
+    overflow: auto;
+    padding: 5px 9px;
+    border-block-end: 1px solid var(--line);
+    background: var(--database-raised);
+    summary { cursor: pointer; font-size: 12px; font-weight: 650; }
+    output { color: var(--muted); }
+    :is(ol, p) { margin-block: 5px; }
+    ol:empty, p:empty { display: none; }
+    li { overflow-wrap: anywhere; }
+    li button { margin-inline-start: 6px; }
+    pre { margin: 4px 0; padding: 7px; overflow: auto; background: var(--surface); border: 1px solid var(--line); }
+}
+.databaseSchemaForm, .databaseSchemaActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 4px 7px;
+    padding-block: 4px;
+}
+.databaseSchemaForm {
+    label { display: grid; gap: 2px; min-width: 0; font-size: 12px; }
+    :is(input, select) { max-width: 100%; min-height: 27px; padding-block: 2px; }
+    fieldset {
+        min-width: 0;
+        flex: 1 0 100%;
+        box-sizing: border-box;
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        font-size: 12px;
+    }
+    fieldset div { display: flex; gap: 4px; }
+    fieldset select { min-width: 0; }
+}
+#dbStructureColumns {
+    min-width: 0;
+    table { width: 100%; min-width: 570px; }
+    thead th { padding: 6px 9px; }
+    thead th:nth-child(3), thead th:nth-child(4) { width: 74px; }
+    tbody td:first-child { padding: 0; }
+    button {
+        width: 100%;
+        display: block;
+        padding: 3px 8px;
+        border: 0;
+        border-inline-start: 2px solid transparent;
+        border-radius: 0;
+        text-align: start;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        background: transparent;
+        font: inherit;
+        &[aria-pressed=true] { border-inline-start-color: var(--accent); background: var(--wash); color: var(--accent); }
+    }
+}
+#dbInspector {
+    flex: none;
+    width: clamp(220px, 30%, 360px);
+    min-height: 0;
+    overflow: auto;
+    border-inline-start: 1px solid var(--line);
+    background: var(--database-raised);
+    > header {
+        position: sticky;
+        top: 0;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 5px 3px 10px;
+        border-block-end: 1px solid var(--line);
+        background: var(--paper);
+        h3 { flex: 1; min-width: 0; margin: 0; font: 600 13px ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        button { flex: none; }
+    }
+}
+#dbInspectStatus { padding: 7px 10px; }
+#dbInspectStatus:empty { display: none; }
+#dbInspectDetails {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    details { padding: 6px 10px; border-block-end: 1px solid var(--line); }
+    summary { font-weight: 650; cursor: pointer; }
+    dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; margin: 6px 0 3px; }
+    dt { color: var(--muted); }
+    dd { min-width: 0; margin: 0; font-family: ui-monospace, monospace; }
+    ul { padding-inline-start: 0; list-style: none; }
+    li + li { margin-block-start: 4px; }
+    p, ul { margin: 6px 0 3px; }
+    pre { max-height: 280px; overflow: auto; white-space: pre-wrap; background: var(--surface); border: 1px solid var(--line); padding: 6px; }
+    .compactButton { margin-top: 6px; }
+    .databaseInspectColumnList { display: flex; flex-wrap: wrap; gap: 4px; }
+    .databaseInspectColumnList li { margin: 0; }
+    .databaseInspectColumnList button[aria-pressed=true] { color: var(--accent); background: var(--wash); }
+}
+@media (max-width: 890px) {
+    .dbStructure, .databaseInspectorLayout { flex-direction: column; }
+    #dbInspector { width: auto; max-height: 45%; border-inline-start: 0; border-block-start: 1px solid var(--line); }
+}

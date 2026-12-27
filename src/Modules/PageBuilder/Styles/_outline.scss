@@ -1,0 +1,38 @@
+.builderPage #inspector #builderOutline button {
+    border: 0;
+    background: transparent;
+    cursor: grab;
+    border-radius: 0;
+    &:hover { background: var(--hover); }
+    &[aria-pressed=true] { color: var(--accent); background: transparent; }
+    &:focus-visible { outline-offset: -2px; }
+    &:active { cursor: grabbing; }
+}
+#inspector #builderOutline {
+    flex: 1 1 auto;
+    min-height: 32px;
+    margin: 0;
+    padding: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    list-style: none;
+    li {
+        min-width: 0;
+        border-inline-start: 2px solid transparent;
+        &:has(> button[aria-pressed=true]) {
+            border-inline-start-color: var(--accent);
+            background: var(--wash);
+        }
+    }
+    button {
+        display: flex;
+        justify-content: flex-start;
+        width: 100%;
+        max-width: none;
+        min-height: 25px;
+        padding-block: 1px;
+        text-align: start;
+        svg { flex: none; width: var(--toolbar-icon-size); height: var(--toolbar-icon-size); }
+        span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    }
+}

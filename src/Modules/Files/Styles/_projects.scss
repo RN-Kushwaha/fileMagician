@@ -1,0 +1,63 @@
+.projectPicker {
+    width: min(100%, 640px);
+    margin-inline: auto;
+    display: grid;
+    gap: 16px;
+}
+.projectPickerHeader, .projectList li {
+    display: flex;
+    align-items: start;
+    justify-content: space-between;
+    gap: 12px;
+}
+.projectPickerHeader h1 { margin: 0; }
+.projectList { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.projectList li, .projectAdd {
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+}
+.projectList a { min-width: 0; overflow-wrap: anywhere; padding-block: 4px; font-weight: 600; }
+.projectList summary { cursor: pointer; }
+.projectList details form { margin-top: 8px; }
+.projectActions { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; }
+.projectAdd, .projectAdd > label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+}
+.projectAdd { gap: 12px; }
+.projectAdd h2 { margin: 0; }
+.projectAdd button { justify-self: start; }
+.projectPicker code { overflow-wrap: anywhere; }
+#editorSaveStatus { align-self: center; color: var(--muted); font-size: 11px; white-space: nowrap; }
+#saveTab:has(span) { width: auto; padding-inline: 6px; gap: 4px; display: inline-flex; align-items: center; }
+#editorWorkflow { width: min(760px, 100vw); }
+.editorWorkflowBody { padding: 12px; overflow: auto; }
+.editorWorkflowBody form { display: grid; gap: 10px; }
+.editorWorkflowBody :is(p,h3) { margin: 0; }
+.editorWorkflowBody p { color: var(--muted); overflow-wrap: anywhere; }
+.editorWorkflowBody input[type=checkbox] { margin-inline-end: 5px; }
+.editorWorkflowBody textarea { display: block; width: 100%; margin-top: 5px; font-family: monospace; }
+.editorReviewDiff { min-width: 0; border-block-start: 1px solid var(--line); padding-top: 8px; }
+.editorReviewDiff pre { max-height: 34vh; overflow: auto; margin-block: 6px; }
+.editorReviewDiff .added { background: color-mix(in srgb, #269747 23%, var(--surface)); }
+.editorReviewDiff .removed { background: color-mix(in srgb, #ce4d60 23%, var(--surface)); }
+.editorReviewDiff nav { display: flex; gap: 6px; align-items: center; }
+.draftEntry { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-block: 8px; border-block-start: 1px solid var(--line); }
+.draftEntry strong { flex: 1 1 100%; overflow-wrap: anywhere; }
+.draftEntry time { margin-inline-end: auto; color: var(--muted); }
+.draftPreference { display: flex; align-items: center; margin-bottom: 8px; }
+@media (max-width: 760px) {
+    #editorSaveStatus { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
+}
+.publishEntry { display: grid; gap: 6px; border-block-start: 1px solid var(--line); padding-block: 9px; }
+.publishEntry > strong { overflow-wrap: anywhere; }
+#editorWorkflowBody > div > h3 { margin-block: 12px 6px; }
+.publishEntry button { width: fit-content; }
+.workspaceSearchResults { display: grid; gap: 5px; margin-block: 10px; }
+.workspaceSearchResults button { text-align: start; overflow-wrap: anywhere; }
+.projectMode { border: 1px solid var(--line); border-radius: 4px; padding: 2px 5px; white-space: nowrap; font-size: 11px; }
+.projectMode[data-mode=live] { color: var(--accent); background: var(--wash); }
+body[data-save-mode=readonly] :is(#treeNewFile,#treeNewFolder,#folderTools,#new-tab,#saveTab,#replaceTab,#recoverDrafts) { display: none !important; }

@@ -5,7 +5,7 @@ You need an HTTPS site, PHP 8.4.1 or newer in the 8.x series, and a hosting file
 ## First launch
 
 1. In your hosting panel, select the PHP version and enable HTTPS. Create an empty subfolder such as `public_html/filemagician/` within the site you want to manage.
-2. Upload **fileMagician.zip** there, extract it and remove the uploaded ZIP. Check that `index.php`, `.htaccess`, `favicon.ico`, `assets/`, `LICENSE.txt` and `THIRD-PARTY-LICENSES.txt` are together. Keep all subfolders under `assets/` intact. If your panel adds a containing folder, use its URL.
+2. Upload **fileMagician.zip** there, extract it and remove the uploaded ZIP. Check that `index.php`, `.htaccess`, `favicon.ico`, `assets/`, `library/`, `LICENSE.txt` and `THIRD-PARTY-LICENSES.txt` are together. Keep the subfolders and `library/.htaccess` intact. If your panel adds a containing folder, use its URL.
 3. Open the folder in your browser, for example `https://example.com/filemagician/`. The sign-in page will show **Create your account** and the location of a private setup code.
 4. In the hosting file manager go up one level from `public_html`. Open the folder named on the page, then its `state` directory. Open the randomly named file beginning with `setup-code-` and copy the code into the form. Keep **Site document root** or choose **Site subfolder**, click **Browse folders**, and select **Use this folder** once you reach the right directory. Enter your email and a unique password twice, then select **Create account**. Save the eight one-time backup codes shown on the next screen before continuing.
 5. Sign in. The Explorer lists your site's existing files. Create and download a small test file to verify that PHP can write to the site, then remove it.
@@ -19,7 +19,7 @@ This example serves fileMagician at `https://editor.example.com` and lets it edi
 1. **Find the main site's document root.** In your hosting panel, open the domain settings for `example.com` and copy the full filesystem path. Your main site might use `/home/account/public_html`. Back up the site before editing live files.
 2. **Create the editor subdomain.** Add `editor.example.com` with its own document root, such as `/home/account/editor.example.com`. Choose a directory outside the main site's document root so the main site does not also serve the editor from a subfolder. Enable HTTPS, redirect HTTP to HTTPS, and select PHP 8.4.1 or newer in the 8.x series.
 3. **Create a private state directory.** In the hosting file manager, create `/home/account/filemagician-private/state`. Keep it outside both document roots and on the same filesystem as the managed site. The editor's PHP process needs write access. Keep this folder private to the hosting account and its PHP process.
-4. **Extract the release in the editor document root.** Upload `fileMagician.zip` to `/home/account/editor.example.com`, extract it, and remove the uploaded ZIP. Confirm that `index.php`, `.htaccess`, and `assets/` are directly inside that document root.
+4. **Extract the release in the editor document root.** Upload `fileMagician.zip` to `/home/account/editor.example.com`, extract it, and remove the uploaded ZIP. Confirm that `index.php`, `.htaccess`, `assets/` and `library/` are directly inside that document root.
 5. **Set the workspace and state paths.** Open the editor's setup page and create `filemagician.ini` at the exact private path it shows. Use the hosting file manager and substitute the absolute paths from your hosting account. You can also supply these values through your host's PHP environment settings.
 
    ```text
@@ -128,6 +128,29 @@ FILEMAGICIAN_PROJECTS={"Main site":{"root":"/home/account/public_html","mode":"l
 
 The installed CLI recovery command uses explicit PHP environment settings because it has no web document root.
 
+## Page Builder media folders
+
+Open **Page Builder → Media**. The manager scans each visible collection on first use and caches its catalog in private state for five minutes. **Refresh library** immediately rescans those collections, including changes made by FTP or a hosting panel. Explorer clears the affected cache as soon as a change reaches disk. Staged uploads appear after publishing. Reload an open builder tab to see those changes. Search by filename or folder, filter images and videos, and use **Show more media** to browse larger collections.
+
+| Collection | Where to put files |
+| --- | --- |
+| Installation | The ZIP provides `library/` beside `index.php`. Add files or subfolders there using FTP or your hosting panel. All projects can use them. |
+| Project | Create `library/` inside the selected project or your single workspace. Use Explorer, FTP or your hosting panel. Publish staged uploads before refreshing. |
+| Shared | Create `library/` inside the private state directory, or point `FILEMAGICIAN_LIBRARY` at a dedicated absolute directory outside all web roots. Every approved project can use this collection. |
+| Image Editor | Reusable icons and saved presets from this browser are also available. |
+
+For example, put the following setting in the private `filemagician.ini` or use the same PHP environment variable. Create the directory first and grant PHP read access.
+
+```ini
+FILEMAGICIAN_LIBRARY="/home/account/design-media"
+```
+
+For example, upload `library/Products/lamp.webp` or create `library/Video/Tours/shop.mp4` and select **Refresh library**. Folder paths become categories automatically. No rebuild is needed. If the workspace root is the installation directory, the same folder appears once under **Installation**.
+
+Keep `library/.htaccess` in the installation. It denies direct web requests on Apache when overrides are enabled. On Nginx or other hosts that ignore it, block direct HTTP access and script execution under the installation's `library/` directory. The signed-in manager reads files through PHP. Use only publishable media in web roots, including project folders. Keep shared media private and separate from application credentials.
+
+Discovery checks up to 3,000 directory entries per collection, six subfolder levels and 500 supported files. It skips hidden paths, symbolic links, hard-linked files and mismatched formats. Raster images support PNG, JPEG, GIF, WebP and AVIF with PHP format support, up to 16 MiB, 12 megapixels and 8,192 pixels on either side. With PHP DOM enabled, simple static SVGs up to 512 KiB can contain shapes and paths. Scripts, styles, links and external resources are excluded from user SVGs. Enable PHP Sodium for the signed starter animations and wordmarks. Without it, those files are omitted. Replacing a signed file does not grant the replacement the same privileges. Supported videos are MP4, WebM and OGV up to 50 MiB. Playback depends on browser codec support. GD enables smaller image thumbnails.
+
 ## Configure mail for an exported site
 
 Upload the site ZIP, including its new `forms.php` and `PHPMailer-LICENSE.txt`. Keep the exported site under the workspace you manage. In fileMagician, open **Mail** and enter the deployed folder relative to the workspace. Leave it blank to manage the workspace root. In a subfolder, enable **Use connections and defaults from the project root** if the site should share its project's connections. A site connection with the same reference takes precedence. A host can provide separate defaults for local and hosted use. Both the application and receiver must have access to the private directory assigned to that deployment.
@@ -135,11 +158,82 @@ Upload the site ZIP, including its new `forms.php` and `PHPMailer-LICENSE.txt`. 
 For an editor on a different subdomain, set `FILEMAGICIAN_FORM_ROOT` in the editor's private INI or PHP environment to the deployed site's actual document root. Keep `FILEMAGICIAN_ROOT` pointed at the workspace the editor may manage. The public receiver uses its own web server's document root. The two configurations must resolve the same absolute deployed folder and private sibling directory. The web processes must be able to share that directory without serving it through either document root. An install with neither shared private storage nor a common host can still collect submissions on the deployment host.
 
 1. Create a named connection and copy its reference into the PHP form's **Mail connection reference** field if it should override the site default. The ZIP carries the reference. Bind it on the deployment host by creating a connection with that reference in Mail settings.
-2. Choose Disabled, Capture, PHP `mail()`, or authenticated SMTP. Mail offers editable SMTP presets for Brevo, Postmark, Amazon SES, SendGrid and Resend. Use the endpoint and credentials for your provider and region. Confirm the From address with the provider. SMTP uses a public DNS hostname, verified TLS, and PHP OpenSSL with outbound socket access. PHP `mail()` requires a working local mail service. [PHPMailer](https://github.com/PHPMailer/PHPMailer/)
-3. Choose **Check connection**, then enter an explicit test recipient. Hosted mail and SMTP require confirmation before sending a real message. **Accepted** means the local service or SMTP server accepted the handoff. The interface shows delivery or bounce evidence only when a transport can provide it.
+2. Choose Disabled, Capture, PHP `mail()`, authenticated SMTP, Brevo API or Postmark API. Mail offers editable SMTP presets for Brevo, Postmark, Amazon SES, SendGrid and Resend. Use the endpoint and credentials for your provider and region. Confirm the From address with the provider. SMTP uses a public DNS hostname, verified TLS, and PHP OpenSSL with outbound socket access. PHP `mail()` requires a working local mail service. [PHPMailer](https://github.com/PHPMailer/PHPMailer/)
+3. Choose **Check connection**, then enter an explicit test recipient. Live transport tests require confirmation before sending a real message. **Accepted** means the local service, SMTP server or API accepted the handoff. The interface shows delivery or bounce evidence only when a transport can provide it.
 4. Open **Mail Catcher** to inspect a captured message. It shows desktop or mobile HTML, plain text, headers, MIME, links and optional test attachments. Use Download EML to keep a local copy. Links open only when selected. Enter a verification or reset URL in a test message to exercise the endpoint on a local site.
 
-On PHP's built-in server, the receiver captures intake previews by default and uses a non-deliverable placeholder recipient. Set `FILEMAGICIAN_MAIL_MODE=capture` in the public site's PHP environment for a hosted staging copy. In a Capture environment, connecting a live provider still captures tests. Set an intake test recipient to inspect submissions with a named Capture connection on a hosted site. A deployed reference that has no binding appears as disabled in the queue. The receiver stores contact submissions before it queues mail. To test a local ZIP, serve the extracted folder as its own PHP document root. Point the editor's `FILEMAGICIAN_ROOT` and `FILEMAGICIAN_FORM_ROOT` at that folder so Mail can read the receiver's private storage. Live form notifications and acknowledgement actions are separate roadmap features.
+On PHP's built-in server, the receiver captures intake previews by default and uses a non-deliverable placeholder recipient. Set `FILEMAGICIAN_MAIL_MODE=capture` in the public site's PHP environment for a hosted staging copy. In a Capture environment, connecting a live provider still captures tests. Set an intake test recipient to inspect submissions with a named Capture connection on a hosted site. A deployed reference that has no binding appears as disabled in the queue. The receiver stores contact submissions before it queues mail. To test a local ZIP, serve the extracted folder as its own PHP document root. Point the editor's `FILEMAGICIAN_ROOT` and `FILEMAGICIAN_FORM_ROOT` at that folder so Mail can read the receiver's private storage. Enable automatic actions separately on the deployed host.
+
+### Design email and configure form actions
+
+Open **Mail → Email Template Designer** for the workspace folder that holds your Page Builder drafts. Start from a template or add blocks, then preview with an example or a stored submission. Use `{{name | there}}` for a fallback and **Show when this field** for conditional blocks. The editor exports HTML and EML and retains up to 12 saved versions per template. Use **Reuse a saved design** to copy another template’s accent color, one section or all its blocks. Copies are independent. Set a public publishing base URL in Page Builder so relative header or footer logo paths resolve for `{{site.logo}}`. Visual blocks use inline styles. The HTML block accepts an allowlisted set of tags and HTTP(S) links. PHP DOM enables formatted HTML blocks on the deployed receiver.
+
+The preview blocks remote requests. For a static public HTTPS destination in a visual block, choose **Check URL** and review the exact address before confirming. The server sends a single HEAD request without cookies or redirects. This requires PHP cURL and public IPv4 DNS. A 404 or 410 indicates a broken link. Check redirects, hosts that reject HEAD, dynamic fields, query strings, fragments and HTML block links manually.
+
+Leave **Plain text override** empty to generate text for each recipient. **Edit generated text** copies the unconditional blocks into the override and keeps their placeholders. Clear the override to pick up conditional sections and later design changes.
+
+In Page Builder, use **Load mail connections** to see named connections, then open a PHP form's **Form actions**. Choose a field from the form for a visitor address or rule. Only the connection reference travels with the action. Add and enable actions for owner notifications, visitor replies, tags, department assignments, appointment acknowledgements, webhook notifications or downloadable receipts. Actions can match a field value or take the otherwise branch. **Load saved templates** copies the selected template into the action. Use the move controls to change the order. Shared footer actions apply to every page using that footer. Override the footer on a page to change its actions independently. Disabled actions are omitted. Save the draft and export the site again when an action or template changes. An optional thank-you page must be an HTML path within the exported site. The receiver stores the submission before processing email. Owner notifications include the submission reference even with a custom template. Configure the sender on the destination connection and use a validated visitor address for Reply-To.
+
+On the destination host, set **Hosted form actions** to Disabled, Capture or Live under **Mail → Site defaults and queue processing**. Live automatic email requires explicit activation there and a configured connection. Local development captures mail. Visitor replies allow a bounded name and site and submission metadata. They skip the site’s configured sender and Reply-To addresses, set an Auto-Submitted header and limit replies to one per address per 15 minutes. A disabled owner notification leaves the visitor’s acknowledgement independent. Review their content and recipient selection before activating live delivery.
+
+For a webhook action, enter a **Private form webhook URL** in the destination site defaults. The handler posts the submission reference, form, page, receipt time, answers, tags and department as JSON to that one endpoint. Review the receiving service’s access to submitted data before enabling Live. Capture stores the payload in Mail Catcher. Live requests need PHP 8.2+, cURL, a public IPv4 address and HTTPS on port 443. Redirects are disabled. Deduplicate on the receiver using the `Idempotency-Key` header. Check the endpoint before repeating any uncertain handoff.
+
+The Brevo and Postmark API connections use PHP cURL and private API tokens. Provider acceptance appears in delivery history with the returned message reference. [Brevo transactional send API](https://developers.brevo.com/reference/sendtransacemail) · [Postmark email API](https://postmarkapp.com/developer/user-guide/send-email-with-api)
+
+### Newsletter consent and subscribers
+
+In a PHP newsletter form, open **Newsletter consent** and enter a list reference. Set the consent wording and choose single or double opt-in. Double opt-in is the form editor's default. Leave the list reference blank to use the existing intake and signup CSV workflow. Before deploying subscriber signup, set the **Public site URL** in Mail settings so verification and unsubscribe links use the correct HTTPS origin. PHP's built-in server also accepts a loopback HTTP URL for capture tests.
+
+Choose saved verification and welcome templates in **Newsletter consent**. Use `{{verification_url}}` or `{{unsubscribe_url}}` as the full destination of a button, social link or footer link. The receiver supplies a missing link automatically. Token values stay out of image URLs, subjects and custom HTML. Set optional local HTML pages for the result of confirmation and unsubscribe. These destinations are used only after the visitor submits the confirmation form.
+
+A visitor must submit consent, then explicitly confirm a double opt-in link. Verification links expire at the configured interval. The queue checks expiry and replacement before dispatch. Mail Catcher prevents live replay of subscriber links and webhook payloads. Resubmitting a pending signup can request another verification email after 15 minutes. Subscriber CSV exports include status and consent history. Import up to 500 addresses at a time, with up to 5,000 subscriber records per site. Imports skip duplicates and suppressed addresses. New addresses enter as pending without sending mail. On signup, the history keeps the most recent 24 events before subsequent status changes. Choose an exact list and the active status to export a send list. Keep historical signup CSVs separate. Complained, bounced and blocked addresses are suppressed across mailing lists within a site. Local opt-out removes a subscriber from the selected list.
+
+### Schedule a newsletter
+
+In **Mail → Newsletter campaigns**, choose a list, optional tag, template and named Capture or SMTP connection. Preview the eligible addresses. Check the mode, sender, start time and delay between recipients before confirming the bulk send. Use a dedicated SMTP connection approved for newsletters. The transactional API connections are excluded. Campaigns take 1–100 recipients and share the 500-job limit with other messages. A matching cron job or worker must have run within the previous hour. Live SMTP also requires a live scheduler run. The queue checks eligibility again before dispatch, enforces the chosen interval and preserves earlier unsubscribe links. Pausing or cancelling leaves any in-flight attempt alone. At 100 campaigns, creating a campaign requires a finished record old enough to remove under the mail retention setting.
+
+### Conversations and connected mailboxes
+
+Open **Mail → Conversations** to browse form submissions alongside their outgoing delivery history. Search by submitted content or reference. Set priorities, labels, statuses and assignees, star conversations, or select up to 25 to move at once. **Export conversation** downloads a private JSON file with the submission, notes, saved draft, matched replies and delivery history. Protect this file as customer data. The separate submission backup excludes conversation metadata, private connection settings, mail jobs, templates, subscriber records and campaigns. Include the private directory in your protected host backup.
+
+Use **Compose** for a new message or open a submission to reply. The inbox can suggest a recipient when there is one unambiguous, validated email field. **Forward submission** copies the submitted answers and clears the recipient. Internal notes stay private. Review the recipient, sender and content. Insert a saved template as editable text, or write plain text or allowlisted HTML with a signature and an attachment up to 64 KiB. Each conversation and the site's standalone composer can keep one draft. Reattach files, choose a new send time and reconfirm live delivery after reopening a draft.
+
+For scheduled messages, select Cron or Background worker. The corresponding scheduler must have run in the last hour with live delivery enabled for live messages. Scheduled times are stored in UTC.
+
+Deleting a submission deletes its local notes, draft and matched reply metadata. Trash is kept indefinitely by default. To enable automatic deletion, set **Delete trashed submissions after days** to 1–3650 in site defaults and confirm. Manual processing, cron and the worker remove up to 25 eligible submissions per cleanup. The worker checks hourly. Pending intake, queued, in-flight and uncertain jobs protect the submission. Mail history, subscriber records and suppression have separate lifetimes.
+
+#### Connect an IMAP mailbox
+
+In **Connected mailboxes**, save a unique reference, a public TLS hostname, port, username and password for an account you control. The host needs PHP cURL with [IMAPS support](https://curl.se/docs/url-syntax.html#IMAP). Configure a separate SMTP connection for sending. Up to 12 mailboxes can be saved per site.
+
+- Use **List folders** to select a folder. **Create folder** and **Rename selected folder** change the server after confirmation. Use simple ASCII names. INBOX is reserved. Delete folders in your provider’s own interface.
+- **Refresh mailbox** reads up to ten recent headers from the last 30 days using a read-only selection. Use **Unread on refresh** or **Labeled** to filter them. A configured sender or subject keyword adds a local label. **Mark read** and **Mark unread** update the server. Opening the raw message for inspection or EML download can mark it as read. Messages larger than 512 KiB cannot be opened here.
+- Enable **Sync INBOX with live cron or worker** separately for each account. Run the [scheduler](#process-and-retain-mail) with `--allow-live` on the destination host. One due account is checked per pass, at most once every five minutes per account. The actual interval depends on the host and number of accounts. Local capture skips automatic sync. Manual refresh connects to the mailbox even in Capture.
+- The private account file retains the last complete INBOX header list and its refresh time. A failed refresh leaves the previous list available. Retry manually or let the next scheduled pass retry. Refresh after a mailbox reset or account change before opening or marking messages. Removing the connection clears its cache. Matched replies already in conversations remain there.
+
+Replies join a conversation only when the sender matches the original recipient and In-Reply-To identifies one accepted message. Conflicting headers stay unlinked. An exact match does not authenticate the sender. Up to 40 recent matches are retained per conversation. IMAP and inbound callbacks sharing a Message-ID produce one entry. Keep the originals in your mailbox.
+
+### Brevo and Postmark webhooks
+
+Use a different random password for each provider. Require HTTPS and HTTP Basic authentication. Check that PHP receives `HTTPS=on` or `1`, `PHP_AUTH_USER` and `PHP_AUTH_PW`. Accept one JSON event per POST, up to 512 KiB. Delivery events must match the sending provider, a retained message ID and the recipient. Repeated events are deduplicated. Hard bounces and complaints suppress newsletters across site lists.
+
+For Brevo, set **Brevo webhook password** to 32–128 random letters, digits, underscores or dashes. Configure [webhook authentication](https://developers.brevo.com/docs/secured-webhooks) with username `brevo` at `https://your-site.example/forms.php?brevo=1`. The receiver handles the [transactional events](https://developers.brevo.com/docs/transactional-webhooks) `delivered`, `soft_bounce`, `hard_bounce` and `spam`.
+
+#### Postmark webhooks
+
+Set a unique random 32–128 character **Postmark webhook password** in the deployed site defaults. Use letters, digits, underscores and dashes. Configure Postmark to POST to `https://your-site.example/forms.php?postmark=1` using HTTP Basic authentication with username `postmark` and that password. Require TLS, have the web server expose HTTPS and the Basic credentials to PHP, and restrict the route to Postmark’s published IP ranges where possible. Keep credentials out of request logs. Clearing the password disables callbacks. See [Postmark webhook authentication](https://postmarkapp.com/developer/webhooks/webhooks-overview).
+
+To receive replies, configure a mailbox or forwarding address for your domain and route it to the [Postmark inbound service](https://postmarkapp.com/developer/webhooks/inbound-webhook). A catch-all is optional. Preserve original reply headers. The [Postmark API](https://postmarkapp.com/developer/user-guide/send-email-with-api) receives a custom Message-ID for matching replies. The provider’s separate MessageID tracks delivery events. The receiver keeps a bounded text excerpt for exact matches and discards unlinked inbound payloads. Retain your mailbox copy for manual review. Verify matching on your provider, since some services rewrite message IDs.
+
+### Capture SMTP traffic locally
+
+Pass the deployed development folder and its public document root to the optional listener:
+
+```sh
+node tools/mail-catcher.mjs /absolute/site/folder /absolute/document/root 1025
+```
+
+Point the development application's SMTP settings at `127.0.0.1:1025`. The listener accepts messages locally without SMTP authentication and caps each message at 256 KiB. Open the same folder in Mail Catcher to inspect or download the captured message. [Nodemailer SMTP Server](https://nodemailer.com/extras/smtp-server) · [MailParser](https://nodemailer.com/extras/mailparser)
 
 ### Process and retain mail
 
@@ -151,7 +245,7 @@ On hosts that support scheduled commands, set the execution method to **Cron** a
 php /absolute/path/to/site/forms.php cron /absolute/document/root --allow-live
 ```
 
-For a supervised worker, select **Background worker** and replace `cron` with `worker`. The command checks at most five jobs per pass. The worker waits five seconds before its next pass. Omit `--allow-live` in local or staging commands. Existing Capture jobs stay captured even when live processing is enabled. Mail shows the configured processing method and last run.
+For a supervised worker, select **Background worker** and replace `cron` with `worker`. The command checks at most five jobs per pass. The worker waits five seconds before its next pass. Omit `--allow-live` in local or staging commands. Existing Capture jobs stay captured even when live processing is enabled. Mail shows the configured processing method, the last queue run and whether the most recent matching scheduler run allowed live delivery. An immediate test or manual retry does not renew the scheduler timestamp.
 
 The queue and credentials live in owner-only files in the private form directory. Rotate credentials by editing the connection and supplying new values. Mail history has a 500-job limit. Completed history is pruned as mail is queued according to the site's retention setting. **Clear captured messages** removes the test copies. **Clear finished history** removes accepted, failed, disabled and cancelled jobs. Deleting a submission removes its inbox record. Captured messages and delivery history have their own retention. Host backups of the entire private directory include credentials and message content, so restrict access to those backups.
 
@@ -234,6 +328,8 @@ The backup command prints the snapshot path. Copy it off the host and protect it
 ## Backup and upgrade
 
 **Explorer → Backup & verify** downloads workspace files as a ZIP. **Test restore** extracts a downloaded ZIP into a temporary private folder, checks file contents against the archive, and removes the test copy. It leaves live files alone. The ZIP excludes application state, database contents, protected application files, Git metadata, and symbolic links. Continue backing up the private state separately.
+
+Before upgrading, back up the installation’s `library/` separately, including custom categories and replacements. After extracting the new release, merge your media back into the same relative paths. Keep the new `library/.htaccess` and signed starter SVGs. Check filename conflicts before overwriting anything, then select **Refresh library**. Renaming or removing files can break existing drafts.
 
 Back up the entire private folder before an upgrade. Keep separate backups off the hosting account. To upgrade, replace the application files in a clean directory at the **same absolute path**. Leave the private folder in place. Remove the old application from the site before extracting the new ZIP so obsolete scripts and the old `src/` and `lib/` directories cannot remain accessible. If a returning installation asks you to create an account, stop and verify the original path and storage permissions first.
 

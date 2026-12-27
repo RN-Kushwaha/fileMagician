@@ -524,8 +524,15 @@ final class PageBuilderTest extends SiteTest
                     + '<body><main><h1>Full source page</h1><img src="img/mountain.webp"><img src="img/stitch-animated-svg-hero-waves.svg"></main></body></html>\n', -1)
                 JS);
             $frame->locator('h1:text-is("Full source page")')->waitFor();
-            $frame->locator('img[src$="404-lost-compass.webp"]')->waitFor();
-            $frame->locator('img[src$="animated-svg-hero-waves.svg"]')->waitFor();
+            // A project parameter can follow the media filename in the preview URL.
+            $page->waitForFunction(<<<'JS'
+                () => {
+                    const images = document.querySelector('#builderPreview').contentDocument.images;
+                    return ['Error pages/404-lost-compass.webp','Animated graphics/animated-svg-hero-waves.svg']
+                        .every(file => Array.from(images).some(image => image.naturalWidth > 0
+                            && new URL(image.src).searchParams.get('file') === file));
+                }
+                JS);
             $page->click('#builderProjectFiles [aria-label="css/site.css"]');
             $page->evaluate("ace.edit('builderSourceEditor').setValue('h1 { color: rgb(30, 60, 90); }', -1)");
             $page->waitForFunction(<<<'JS'
@@ -1357,6 +1364,98 @@ final class PageBuilderTest extends SiteTest
         } finally { $driver->close(); }
     }
 
+    public function testDiscoveredMediaRefreshPreviewAndExport(): void
+    {
+        $app = $this->unpack();
+        $program = hash_file('sha256', $app . 'index.php');
+        $library = $this->home . '/state/library';
+        mkdir("$library/Campaigns",0700,true);
+        copy(self::PROJECT . '/public/images/logo.png', "$library/Campaigns/Winter & sky.png");
+        mkdir($this->workspace . '/library');
+        $site = $this->server();
+        $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
+        try {
+            $browser = $driver->chromium()->launch();
+            $page = $browser->newPage();
+            $page->setDefaultTimeout(6500);
+            $page->goto($site->url . '?route=builder');
+            $page->locator('#inputEmail')->fill(self::EMAIL);
+            $page->locator('#inputPassword')->fill($this->password);
+            $page->click('[name=signin]');
+            $page->waitForSelector('#builder[aria-busy=false]');
+            $page->click('#builderImagesTab');
+            $page->locator('#builderMediaSource')->selectOption('shared');
+            $page->locator('#builderImageSearch')->fill('campaigns');
+            $page->click('#builderImageGroups button[aria-label="Add winter & sky"]');
+            $page->waitForFunction('() => document.querySelector("#builderPreview").contentDocument.querySelector("img[alt=\"Winter & Sky\"]")?.naturalWidth > 0');
+            $clip = self::PROJECT . '/library/builtin/Videos/studio-reel.webm';
+            copy($clip, $this->workspace . '/library/new-clip.webm');
+            copy(self::PROJECT . '/public/favicon-32x32.png', $this->workspace . '/library/unused.png');
+            $page->locator('#builderImageSearch')->fill('');
+            $page->locator('#builderMediaSource')->selectOption('project');
+            $page->locator('#builderMediaType')->selectOption('video');
+            self::assertSame(0, $page->locator('#builderImageGroups button')->count());
+            $page->click('#builderMediaRefresh');
+            $page->click('#builderImageGroups button[aria-label="Add new clip"]');
+            $page->frameLocator('#builderPreview')->locator('video')->evaluate('video => { video.preload = "metadata"; video.load(); }');
+            $page->waitForFunction('() => document.querySelector("#builderPreview").contentDocument.querySelector("video")?.videoWidth > 0');
+            // Add media directly to the running installation, both to an existing and a new category.
+            $dir = $app . 'library/Summer trips/Mountains';
+            mkdir($dir,0700,true);
+            copy(self::PROJECT . '/public/favicon-32x32.png', "$dir/ridge.png");
+            copy($clip, $app . 'library/Videos/lake-view.webm');
+            $page->locator('#builderMediaSource')->selectOption('builtin');
+            $page->locator('#builderMediaType')->selectOption('');
+            $page->locator('#builderImageSearch')->fill('summer trips');
+            self::assertSame(0, $page->locator('#builderImageGroups button')->count());
+            $page->click('#builderMediaRefresh');
+            $page->click('#builderImageGroups button[aria-label="Add ridge"]');
+            $page->waitForFunction('() => document.querySelector("#builderPreview").contentDocument.querySelector("img[alt=\"Ridge\"]")?.naturalWidth === 32');
+            $page->locator('#builderImageSearch')->fill('lake view');
+            $page->click('#builderImageGroups button[aria-label="Add lake view"]');
+            $page->waitForFunction('() => document.querySelector("#builderPreview").contentDocument.querySelectorAll("video").length === 2');
+            self::assertSame($program,hash_file('sha256', $app . 'index.php'));
+            $page->click('#builderSave');
+            $page->waitForSelector('#builderStatus:has-text("Draft saved privately")');
+            $page->reload();
+            $page->waitForSelector('#builder[aria-busy=false]');
+            $zip = $this->exportSite($page);
+            $html = $zip->getFromName('index.html');
+            self::assertStringNotContainsString('builderMedia',$html);
+            self::assertStringNotContainsString('Campaigns/',$html);
+            self::assertStringNotContainsString('Summer trips', $html);
+            self::assertSame(2,preg_match_all('~src="(img/media-[a-f0-9]{24}\.png)"~',$html,$images));
+            self::assertSame(2,preg_match_all('~src="(video/media-[a-f0-9]{24}\.webm)"~',$html,$videos));
+            self::assertSame(file_get_contents(self::PROJECT . '/public/images/logo.png'),$zip->getFromName($images[1][0]));
+            self::assertSame(file_get_contents("$dir/ridge.png"),$zip->getFromName($images[1][1]));
+            foreach ($videos[1] as $video) self::assertSame(file_get_contents($clip),$zip->getFromName($video));
+            $exported = [];
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                if (preg_match('~^(img|video)/media-~',$zip->getNameIndex($i))) $exported[] = $zip->getNameIndex($i);
+            }
+            self::assertEqualsCanonicalizing([...$images[1],...$videos[1]],$exported);
+            $zip->close();
+            $page->click('#builderImagesTab');
+            foreach ([1440,820,390] as $width) {
+                $page->setViewportSize($width,900);
+                if ($width === 390) {
+                    // Wait for the mobile breakpoint to close the sidebar before reopening it.
+                    $page->waitForSelector('#toggleExplorer[aria-expanded=false]');
+                    $page->click('#toggleExplorer');
+                }
+                $page->waitForSelector('#builderMediaRefresh:visible');
+                self::assertTrue($page->evaluate('() => {
+                    const panel = document.querySelector("#builderImages");
+                    return panel.scrollWidth <= panel.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1;
+                }'),"Media controls at $width");
+            }
+            self::assertSame([], $page->pageErrors());
+            $browser->close();
+        } finally {
+            $driver->close();
+        }
+    }
+
     public function testMediaLibraryAndProviderEmbedsExport(): void
     {
         $this->unpack();
@@ -1438,7 +1537,9 @@ final class PageBuilderTest extends SiteTest
             self::assertTrue($present->evaluate(<<<'JS'
                 async runtime => {
                     const src = document.querySelector('img[src$="animated-svg-hero-waves.svg"]').src;
-                    const checked = [['load', src + '?skeleton=test'], ['error', src + '-missing']].map(([event,url]) => {
+                    const fresh = new URL(src);
+                    fresh.searchParams.set('skeleton', 'test');
+                    const checked = [['load', fresh.href], ['error', src + '-missing']].map(([event,url]) => {
                         const image = document.createElement('img');
                         image.loading = 'eager';
                         image.src = url;
@@ -1660,15 +1761,53 @@ final class PageBuilderTest extends SiteTest
             $page->getByRole('button',['name'=>'Edit shared footer'])->click();
             $page->click('summary:text-is("Newsletter signup")');
             $page->getByLabel('Send submissions to')->selectOption('php');
+            $page->click('summary:text-is("Newsletter consent")');
+            $page->getByLabel('Subscriber list reference')->fill('footer-list');
+            $page->getByLabel('Consent wording')->fill('I accept the footer newsletter.');
+            $page->click('summary:text-is("Form actions")');
+            $addAction = $page->getByRole('button',['name'=>'Add action','exact'=>true]);
+            $addAction->click();
+            $page->getByLabel('Enable action')->check();
+            $page->getByLabel('Owner email')->fill('shared@example.invalid');
+            $page->getByLabel('Connection override')->fill('shared');
+            $addAction->click();
+            $page->locator('.builderDelivery ol li:last-child select')->first()->selectOption('tag');
+            $page->getByLabel('Tag',['exact'=>true])->fill('footer');
+            $page->getByLabel('Enable action')->last()->check();
+            $page->locator('.builderDelivery button:text-is("Move up")')->last()->click();
+            $addAction->click();
+            $page->getByLabel('Owner email')->last()->fill('disabled@example.invalid');
             $page->click('#builderDoneLayout');
             $zip = $this->exportSite($page);
             self::assertNotFalse($zip->locateName('forms.php'));
             foreach (['index','about'] as $slug) {
+                self::assertStringContainsString('I accept the footer newsletter.', $zip->getFromName($slug . '.html'));
+                self::assertStringNotContainsString('data-fm-newsletter', $zip->getFromName($slug . '.html'));
                 self::assertStringContainsString('action="forms.php?form=' . $slug . '-1"', $zip->getFromName($slug . '.html'));
             }
             $zip->close();
             $page->click('#builder-page-tab-about');
             $page->click('#builderLayoutTab');
+            $page->getByRole('button',['name'=>'Override footer on this page'])->click();
+            $page->click('summary:text-is("Newsletter signup")');
+            $page->click('summary:text-is("Form actions")');
+            $page->getByLabel('Owner email')->first()->fill('about@example.invalid');
+            $page->getByLabel('Connection override')->first()->fill('about');
+            $page->click('#builderDoneLayout');
+            $zip = $this->exportSite($page);
+            self::assertSame(1,preg_match("~json_decode\\(base64_decode\\('([A-Za-z0-9+/=]+)'~",$zip->getFromName('forms.php'),$schema));
+            $forms = json_decode(base64_decode($schema[1],true),true,flags:JSON_THROW_ON_ERROR);
+            foreach (['index'=>'shared','about'=>'about'] as $slug=>$target) {
+                $actions = $forms[$slug . '-1']['actions'];
+                self::assertSame(['tag','notify'],array_column($actions,'type'));
+                self::assertSame($target . '@example.invalid',$actions[1]['to']);
+                self::assertSame($target,$actions[1]['connection']);
+                self::assertStringNotContainsString('@example.invalid',$zip->getFromName($slug . '.html'));
+            }
+            $zip->close();
+            $page->click('#builderLayoutTab');
+            $page->getByRole('button',['name'=>'Use shared footer'])->click();
+            $page->click('.decision:not([inert]) [aria-label="Discard override"]');
             $page->getByRole('button',['name'=>'Use shared header'])->click();
             $page->click('.decision:not([inert]) [aria-label="Discard override"]');
             $canvas->locator('[data-site-layout-region=header] .siteBrand strong:text-is("Studio Across Pages")')->waitFor();
@@ -1997,6 +2136,13 @@ final class PageBuilderTest extends SiteTest
             $page->waitForSelector('#builder[aria-busy=false]');
             $zip = $this->exportSite($page);
             self::assertNotFalse($zip->locateName('forms.php'));
+            $receiver = $zip->getFromName('forms.php');
+            self::assertStringNotContainsString('__FORM_SCHEMA__',$receiver);
+            self::assertStringNotContainsString('autoload.php',$receiver);
+            self::assertStringNotContainsString('class TemplateStore',$receiver);
+            self::assertStringContainsString('class ProviderEvents',$receiver);
+            self::assertSame(file_get_contents(self::PROJECT . '/vendor/php/phpmailer/phpmailer/LICENSE'),
+                $zip->getFromName('PHPMailer-LICENSE.txt'));
             self::assertTrue($zip->extractTo($this->root . '/published'));
             $zip->close();
 
@@ -2109,8 +2255,32 @@ final class PageBuilderTest extends SiteTest
             self::assertSame(0, proc_close($cron), $errors);
             $scheduled = json_decode($site->request($mail . '&message=' . $scheduledJob['id']), true, flags:JSON_THROW_ON_ERROR);
             self::assertSame('captured', $scheduled['message']['state']);
+            $site->request($mail,['action'=>'saveDefaults','execution'=>'worker']);
+            $batch = json_decode($site->request($mail,['action'=>'test','reference'=>'preview','to'=>'check@example.org',
+                'simulation'=>'temporary','subject'=>'Worker capture','text'=>'Worker retry.']),true,flags:JSON_THROW_ON_ERROR);
+            $retry = array_values(array_filter($batch['jobs'],static fn($job) => $job['subject'] === 'Worker capture'))[0];
+            $site->request($mail,['action'=>'retry','id'=>$retry['id']]);
+            $worker = proc_open([PHP_BINARY,$this->root . '/published/forms.php','worker',$this->root],
+                [0=>['file','/dev/null','r'],1=>['file','/dev/null','w'],2=>['file',$this->home . '/worker.log','w']],$pipes);
+            self::assertIsResource($worker);
+            try {
+                $deadline = microtime(true) + 5;
+                do {
+                    usleep(50000);
+                    $batch = json_decode($site->request($mail),true,flags:JSON_THROW_ON_ERROR);
+                    $state = array_column($batch['jobs'],'state','id')[$retry['id']];
+                } while ($state !== 'captured' && microtime(true) < $deadline);
+                self::assertSame('captured',$state,file_get_contents($this->home . '/worker.log'));
+                self::assertSame('worker',$batch['lastRun']['method']);
+            } finally {
+                proc_terminate($worker);
+                proc_close($worker);
+            }
+            $site->request($mail,['action'=>'saveDefaults','execution'=>'cron']);
+            file_put_contents($this->root . '/published/reset.html','<h1>Reset test password</h1>');
+            $reset = $guest->url . 'published/reset.html?token=local-check';
             $site->request($mail, ['action'=>'test','reference'=>'preview','to'=>'check@example.org','subject'=>'Preview check',
-                'text'=>'Local preview', 'html'=>'<p>Open the <a href="http://localhost/check">test link</a></p><img src="https://example.org/blocked.png">',
+                'text'=>'Local preview ' . $reset, 'html'=>'<p>Open the <a href="http://localhost/check">test link</a></p><img src="https://example.org/blocked.png">',
                 'attachmentName'=>'sample.txt','attachmentBytes'=>base64_encode('Attachment body')]);
             $site->request('?route=formInbox&folder=published', ['action'=>'enableSqlite'],409);
             $backup = $site->request('?route=formInbox&folder=published&list=backup');
@@ -2145,6 +2315,10 @@ final class PageBuilderTest extends SiteTest
             $page->waitForSelector('#mailPreviewText:has-text("Keep the submission.")');
             $page->getByRole('button',['name'=>'Preview check · check@example.org'])->click();
             $page->waitForSelector('#mailChecks a[href="http://localhost/check"]');
+            $resetLink = $page->locator('#mailChecks a[href*="reset.html"]')->getAttribute('href');
+            self::assertSame($reset,$resetLink);
+            $live->goto($resetLink);
+            $live->waitForSelector('h1:text-is("Reset test password")');
             $page->waitForSelector('#mailChecks button:has-text("sample.txt")');
             self::assertStringNotContainsString('blocked.png', $page->locator('#mailPreviewHtml')->getAttribute('srcdoc'));
             $page->getByRole('button',['name'=>'Mobile HTML'])->click();
@@ -2156,6 +2330,296 @@ final class PageBuilderTest extends SiteTest
                 $layout = $page->evaluate('() => ({content:document.querySelector(".mailWorkspace").scrollWidth, viewport:innerWidth})');
                 self::assertLessThanOrEqual($layout['viewport'], $layout['content'], 'Mail workspace at ' . $width . ' px');
             }
+        } finally {
+            $driver->close();
+        }
+    }
+
+    public function testEmailTemplateActionsAndNewsletterConsentInAnExportedSite(): void
+    {
+        $this->unpack('app');
+        $site = $this->server(['FILEMAGICIAN_ROOT'=>$this->root], prefix:'app/');
+        $guest = new Tests\Client(substr($site->url, 0, -4));
+        $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
+        try {
+            $page = $driver->chromium()->launch()->newPage();
+            $page->setViewportSize(1440,900);
+            $page->goto($site->url . '?route=mail#emailDesigner');
+            $page->locator('#inputEmail')->fill(self::EMAIL);
+            $page->locator('#inputPassword')->fill($this->password);
+            $page->click('[name=signin]');
+            $page->waitForSelector('#mailBody:visible');
+            $designer = $page->locator('#emailDesigner');
+            if ($designer->getAttribute('open') === null) $designer->locator('summary:text-is("Email Template Designer")')->click();
+            $starters = $page->evaluate('() => [...document.querySelectorAll("#emailTemplateStarter option")].map(item => item.text)');
+            self::assertSame(['Form notification','Contact acknowledgement','Subscription verification','Welcome','Newsletter',
+                'Quotation','Invoice','Password reset','Order confirmation'],$starters);
+            foreach ($starters as $index=>$name) {
+                $page->locator('#emailTemplateStarter')->selectOption((string)$index);
+                $page->click('#emailTemplateNew');
+                self::assertSame($name,$designer->getByLabel('Template name')->inputValue());
+                self::assertGreaterThanOrEqual(3,$designer->locator('#emailBlocks fieldset')->count());
+            }
+            $page->locator('#emailTemplateStarter')->selectOption('2');
+            $page->click('#emailTemplateNew');
+            $checkLink = $designer->locator('#emailBlocks li:nth-child(3) button:text-is("Check URL")');
+            self::assertTrue($checkLink->isDisabled());
+            $designer->getByLabel('URL or dynamic field')->first()->fill('https://example.invalid/test');
+            self::assertTrue($checkLink->isEnabled());
+            $designer->getByLabel('URL or dynamic field')->first()->fill('https://example.invalid/reset?secret=test');
+            self::assertTrue($checkLink->isDisabled());
+            $discarded = false;
+            $page->events()->onDialog(static function ($dialog) use (&$discarded) {
+                if (!$discarded && $dialog->type() === 'confirm' && $dialog->message() === 'Discard unsaved edits to this email template?') {
+                    $discarded = true;
+                    $dialog->accept();
+                    return;
+                }
+                $dialog->dismiss();
+                self::fail('Unexpected dialog while testing email workflows.');
+            });
+            $page->locator('#emailTemplateStarter')->selectOption('0');
+            $page->click('#emailTemplateNew');
+            self::assertTrue($discarded);
+            $page->click('#emailGenerateText');
+            $page->waitForFunction('() => document.querySelector("#emailTemplateModel textarea[name=text]").value.includes("{{submission.answers}}")');
+            $designer->getByLabel('Template name')->fill('Browser sample');
+            $designer->getByLabel('Subject', ['exact'=>true])->fill('Browser receipt {{submission.id}}');
+            $designer->getByRole('button',['name'=>'Save template'])->click();
+            $designer->locator('[role=status]:has-text("Saved template version 1")')->waitFor();
+            foreach ([390,768,1440] as $width) {
+                $page->setViewportSize($width,900);
+                self::assertTrue($page->evaluate('() => document.querySelector("#emailDesignerLayout").scrollWidth <= document.querySelector("#emailDesignerLayout").clientWidth'), "Template designer at $width px");
+            }
+            $templates = $page->evaluate("async () => (await fetch('?route=formInbox&view=templates')).json()");
+            self::assertSame('Browser sample',$templates['templates'][0]['name'] ?? json_encode($templates));
+            $designer->locator('summary:text-is("Reuse a saved design")')->click();
+            $page->locator('#emailReuseTemplate')->selectOption(['label'=>'Browser sample']);
+            $page->waitForSelector('#emailCopyBrand:enabled');
+            $accent = $designer->locator('[name=accent]');
+            $original = $accent->inputValue();
+            $accent->fill('#123456');
+            $page->click('#emailCopyBrand');
+            self::assertSame($original,$accent->inputValue());
+            $blocks = $page->locator('#emailBlocks li');
+            $count = $blocks->count();
+            $header = $page->locator('#emailBlocks li:first-child legend')->textContent();
+            $page->locator('#emailReuseSection')->selectOption('0');
+            $page->click('#emailCopySection');
+            self::assertSame($count + 1,$blocks->count());
+            self::assertSame($header,$page->locator('#emailBlocks li:last-child legend')->textContent());
+            $page->click('#emailBlocks li:last-child button:text-is("Move up")');
+            self::assertSame($header,$page->locator('#emailBlocks li:nth-last-child(2) legend')->textContent());
+
+            $page->goto($site->url . '?route=builder&scope=account');
+            $page->waitForSelector('#builder[aria-busy=false]');
+            $page->click('#builderPresets button[aria-label="Add contact form"]');
+            $page->getByLabel('Send submissions to')->selectOption('php');
+            $page->click('button:text-is("Load mail connections")');
+            $page->waitForSelector('.builderDelivery p:has-text("No saved connections")');
+            $page->getByLabel('Thank-you page (optional)')->fill('index.html');
+            $page->locator('summary:text-is("Form actions")')->click();
+            $page->getByRole('button',['name'=>'Add action','exact'=>true])->click();
+            $page->getByLabel('Enable action')->check();
+            $page->getByLabel('Owner email')->fill('owner@example.invalid');
+            $picker = $page->locator('.builderDelivery select[aria-label="Email template"]');
+            $page->getByRole('button',['name'=>'Load saved templates','exact'=>true])->click();
+            $page->waitForFunction('() => [...document.querySelectorAll(".builderDelivery [role=status]")].some(node => node.textContent !== "")', options:["timeout"=>5000]);
+            $feedback = $page->locator('.builderDelivery [role=status]')->first()->textContent();
+            self::assertSame('Choose a saved email template.',$feedback);
+            $page->waitForFunction('() => [...document.querySelectorAll("select option")].some(option => option.textContent === "Browser sample")');
+            $picker->selectOption(['label'=>'Browser sample']);
+            $page->waitForSelector('[role=status]:has-text("Template copied into this action")');
+            $page->getByLabel('Visitor email field for Reply-To (optional)')->fill('email');
+            $page->getByLabel('Condition field (optional)')->fill('name');
+            $page->getByLabel('Field equals')->fill('Alex');
+            $page->click('summary:text-is("Test rules with sample answers")');
+            $sample = $page->getByLabel('Sample answers as JSON');
+            $sample->fill('{"name":"Other"}');
+            $page->click('button:text-is("Check rules")');
+            self::assertSame('No enabled actions match.',$page->locator('.builderDelivery output')->textContent());
+            $sample->fill('{"name":"Alex"}');
+            $page->click('button:text-is("Check rules")');
+            self::assertSame('Notify owner',$page->locator('.builderDelivery output')->textContent());
+            $page->click('#builderPresets button[aria-label="Add newsletter signup"]');
+            $page->getByLabel('Send submissions to')->selectOption('php');
+            $page->locator('summary:text-is("Newsletter consent")')->click();
+            $page->getByLabel('Subscriber list reference')->fill('studio');
+            $newsletter = $page->locator('details:has(> summary:text-is("Newsletter consent"))');
+            $newsletter->getByRole('button',['name'=>'Load saved templates'])->first()->click();
+            $newsletter->locator('[role=status]:has-text("Choose a saved email template")')->waitFor();
+            $newsletter->locator('select[aria-label="Verification template"]')->selectOption(['label'=>'Browser sample']);
+            $newsletter->locator('[role=status]:has-text("Template copied into this action")')->waitFor();
+            $zip = $this->exportSite($page);
+            self::assertTrue($zip->extractTo($this->root . '/followup'));
+            self::assertStringNotContainsString('owner@example.invalid',$zip->getFromName('index.html'));
+            $zip->close();
+
+            $site->login($this->password);
+            $mail = '?route=formInbox&view=mail&folder=followup';
+            $site->request($mail,['action'=>'saveDefaults','publicUrl'=>$guest->url . 'followup','execution'=>'cron','formActions'=>'capture']);
+            $live = $page->context()->newPage();
+            $live->goto($guest->url . 'followup/index.html');
+            $contact = 'followup/' . $live->locator('form[data-fm-inbox=form]')->getAttribute('action');
+            $signup = 'followup/' . $live->locator('form[data-fm-inbox=newsletter]')->getAttribute('action');
+            $guest->request('followup/forms.php?postmark=1',['event'=>'Unauthenticated'],403);
+            $guest->request('followup/forms.php?brevo=1',['event'=>'Unauthenticated'],403);
+            $outcome = $live->evaluate(<<<'JS'
+                async () => {
+                    const form = document.querySelector('form[data-fm-inbox=form]');
+                    const data = new URLSearchParams({name:'Alex',email:'alex@example.invalid',message:'Hello',_fm_check:''});
+                    const response = await fetch(form.action,{method:'POST',headers:{Accept:'application/json'},body:data});
+                    return response.json();
+                }
+                JS);
+            self::assertSame('index.html',$outcome['thanks']);
+            $guest->request($signup,['email'=>'alex@example.invalid','_fm_check'=>''],422);
+            $guest->request($signup,['email'=>'alex@example.invalid','_fm_check'=>'','_fm_consent'=>'1']);
+
+            $audience = '?route=formInbox&view=audience&folder=followup';
+            $pending = json_decode($site->request($audience),true,flags:JSON_THROW_ON_ERROR);
+            self::assertSame('pending',$pending['records'][0]['status']);
+            $jobs = json_decode($site->request($mail),true,flags:JSON_THROW_ON_ERROR)['jobs'];
+            $notice = array_values(array_filter($jobs,static fn($item) => $item['to'] === 'owner@example.invalid' && str_starts_with($item['subject'],'Browser receipt ')));
+            self::assertSame('captured',$notice[0]['state']);
+            self::assertSame('owner@example.invalid',$notice[0]['to']);
+            self::assertSame('alex@example.invalid',$notice[0]['replyTo']);
+            $verification = array_values(array_filter($jobs,static fn($item) => str_contains($item['action'],'newsletter-verify')));
+            $message = json_decode($site->request($mail . '&message=' . $verification[0]['id']),true,flags:JSON_THROW_ON_ERROR)['message'];
+            self::assertStringStartsWith('Browser receipt ',$message['subject']);
+            preg_match('/subscription=([a-f0-9]{64})/',$message['text'],$link);
+            $confirm = 'followup/forms.php?subscription=' . $link[1];
+            $guest->request($confirm);
+            $pending = json_decode($site->request($audience),true,flags:JSON_THROW_ON_ERROR);
+            self::assertSame('pending',$pending['records'][0]['status']);
+            $guest->request($confirm,['confirm_subscription'=>'1']);
+            $guest->request($confirm,['confirm_subscription'=>'1'],410);
+            $active = json_decode($site->request($audience),true,flags:JSON_THROW_ON_ERROR);
+            self::assertSame('active',$active['records'][0]['status']);
+
+            $threads = '?route=formInbox&view=threads&folder=followup';
+            $id = $notice[0]['submission'];
+            $site->request($threads,['id'=>$id,'action'=>'save','notes'=>'Keep this private','draft'=>'A draft reply']);
+            $site->request($threads,['id'=>$id,'action'=>'send','to'=>'alex@example.invalid',
+                'subject'=>'Missing scheduler','text'=>'Not queued','scheduled'=>gmdate('Y-m-d\TH:i:s.000\Z',time()+3600)],409);
+            $cron = proc_open([PHP_BINARY,$this->root . '/followup/forms.php','cron',$this->root],
+                [0=>['file','/dev/null','r'],1=>['file','/dev/null','w'],2=>['pipe','w']],$pipes);
+            self::assertIsResource($cron);
+            $errors = stream_get_contents($pipes[2]);
+            fclose($pipes[2]);
+            self::assertSame(0,proc_close($cron),$errors);
+            $result = json_decode($site->request($threads,['id'=>$id,'action'=>'send','to'=>'alex@example.invalid',
+                'subject'=>'Scheduled reply','text'=>'I will reply tomorrow.','scheduled'=>gmdate('Y-m-d\TH:i:s.000\Z',time()+3600)]),true,flags:JSON_THROW_ON_ERROR);
+            self::assertStringContainsString('Scheduled for',$result['notice']);
+            $thread = json_decode($site->request($threads . '&id=' . $id),true,flags:JSON_THROW_ON_ERROR);
+            self::assertSame('Keep this private',$thread['metadata']['notes']);
+            self::assertContains('queued',array_column($thread['jobs'],'state'));
+            $site->request($threads,['action'=>'move','ids'=>$id,'destination'=>'archive']);
+            $archive = json_decode($site->request($threads . '&mailFolder=archive'),true,flags:JSON_THROW_ON_ERROR);
+            self::assertSame($id,$archive['items'][0]['id']);
+            $sent = json_decode($site->request($threads,['id'=>$id,'action'=>'send','to'=>'alex@example.invalid',
+                'subject'=>'Test HTML','format'=>'html','text'=>'<b>Hello</b><script>bad()</script>',
+                'attachmentName'=>'receipt.txt','attachmentBytes'=>base64_encode('Receipt')]),true,flags:JSON_THROW_ON_ERROR);
+            $captured = json_decode($site->request($mail . '&message=' . $sent['job']),true,flags:JSON_THROW_ON_ERROR)['message'];
+            self::assertStringContainsString('<b>Hello</b>',$captured['html']);
+            self::assertStringNotContainsString('bad()',$captured['html']);
+            self::assertSame('receipt.txt',$captured['attachment']['name']);
+
+            $site->request($mail,['action'=>'saveConnection','mode'=>'capture','reference'=>'news',
+                'from'=>'sender@example.invalid','name'=>'Newsletter capture']);
+            $site->request('?route=formInbox&view=templates&folder=followup',['action'=>'save','version'=>'0',
+                'template'=>json_encode(['name'=>'News','subject'=>'Weekly update','blocks'=>[['type'=>'text','text'=>'Welcome.']]],JSON_THROW_ON_ERROR)]);
+            $page->goto($site->url . '?route=mail&folder=followup');
+            $page->click('#mailCampaigns > summary');
+            $campaign = $page->locator('#campaignForm');
+            $campaign->locator('[name=list]')->fill('studio');
+            $campaign->locator('[name=template]')->selectOption(['label'=>'News']);
+            $campaign->locator('[name=reference]')->selectOption('news');
+            $page->click('#campaignPreview');
+            $page->waitForSelector('#campaignSummary:has-text("Capture")');
+            self::assertSame('alex@example.invalid',$page->locator('#campaignRecipients')->textContent());
+            self::assertFalse($campaign->locator('[name=confirm]')->isChecked());
+            $campaign->locator('[name=tag]')->fill('missing');
+            self::assertTrue($page->locator('#campaignReview')->isHidden());
+            $site->request($mail,['action'=>'replay','id'=>$verification[0]['id'],'confirmLive'=>'1','to'=>'other@example.invalid'],409);
+            $page->click('#mailThreads > summary');
+            $page->click('#mailCompose');
+            $reply = $page->locator('#mailThreadReply');
+            $reply->locator('#mailSavedReply')->selectOption(['label'=>'News']);
+            $page->click('#mailInsertReply');
+            $page->waitForFunction('() => document.querySelector("#mailThreadReply textarea[name=text]").value === "Welcome."');
+            $reply->locator('[name=to]')->fill('standalone@example.invalid');
+            $page->click('#mailSaveThreadDraft');
+            $page->waitForSelector('#mailThreadStatus:has-text("Conversation saved.")');
+            $page->click('#mailCompose');
+            $page->waitForFunction('() => document.querySelector("#mailThreadReply input[name=to]").value === "standalone@example.invalid"');
+            $reply->locator('button.primary')->click();
+            $page->waitForSelector('#mailThreadHistory:has-text("standalone@example.invalid")');
+            $page->locator('#mailThreadSearch select')->selectOption('archive');
+            $page->click('#mailThreadSearch button:text-is("Search")');
+            $page->click('#mailThreadList button:has-text("' . $id . '")');
+            $page->waitForSelector('#mailThreadTitle:has-text("' . $id . '")');
+            $export = $page->evaluate(<<<'JS'
+                async () => {
+                    const original = URL.createObjectURL;
+                    try {
+                        const download = new Promise(resolve => {
+                            URL.createObjectURL = blob => {
+                                resolve(blob.text());
+                                return original.call(URL, blob);
+                            };
+                        });
+                        document.querySelector('#mailThreadExport').click();
+                        return JSON.parse(await download);
+                    } finally { URL.createObjectURL = original; }
+                }
+                JS);
+            self::assertSame($id,$export['id']);
+            self::assertSame('Keep this private',$export['metadata']['notes']);
+            self::assertContains('Hello',array_column($export['record']['answers'],'value'));
+            self::assertContains('queued',array_column($export['jobs'],'state'));
+            self::assertArrayNotHasKey('settings',$export);
+            self::assertSame('alex@example.invalid',$reply->locator('[name=to]')->inputValue());
+            $reply->locator('[name=text]')->fill('');
+            $page->click('#mailThreadForward');
+            self::assertSame('',$reply->locator('[name=to]')->inputValue());
+            self::assertStringContainsString('Hello',$reply->locator('[name=text]')->inputValue());
+            self::assertStringNotContainsString('Keep this private',$reply->locator('[name=text]')->inputValue());
+            $page->click('#mailboxesPanel > summary');
+            $box = $page->locator('#mailboxConnection');
+            $page->waitForSelector('#mailboxesPanel:not([aria-busy]) #mailboxConnection:not([inert])');
+            foreach (['reference'=>'support','name'=>'Support','host'=>'mail.example.invalid','username'=>'fixture',
+                'password'=>'private-fixture','keyword'=>'Help','label'=>'Support'] as $field=>$value) {
+                $box->locator('[name=' . $field . ']')->fill($value);
+            }
+            self::assertFalse($box->locator('[name=scheduled]')->isChecked());
+            $box->locator('[name=scheduled]')->check();
+            self::assertSame('support',$box->locator('[name=reference]')->inputValue());
+            $box->locator('button.primary')->click();
+            $page->waitForSelector('#mailboxesPanel:not([aria-busy]) #mailboxConnection:not([inert])');
+            self::assertSame('Mailbox saved.',$page->locator('#mailboxStatus')->textContent());
+            self::assertSame('',$box->locator('[name=password]')->inputValue());
+            self::assertSame('support',$page->locator('#mailboxRefresh [name=mailbox]')->inputValue());
+            self::assertTrue($box->locator('[name=scheduled]')->isChecked());
+            self::assertTrue($page->locator('#mailboxFolders')->isVisible());
+            $mailboxes = '?route=formInbox&view=mailboxes&folder=followup';
+            self::assertStringNotContainsString('private-fixture',$site->request($mailboxes));
+            $site->request($mailboxes,['action'=>'rename','mailbox'=>'support','mailFolder'=>'INBOX','newFolder'=>'Other'],400);
+            $site->request($mailboxes,['action'=>'read','mailbox'=>'support','uid'=>'42','validity'=>'1','revision'=>'stale'],409);
+
+            foreach ([390,768,1440] as $width) {
+                $page->setViewportSize($width,900);
+                self::assertTrue($page->evaluate('() => document.querySelector(".mailWorkspace").scrollWidth <= document.querySelector(".mailWorkspace").clientWidth'),"Conversations at $width px");
+            }
+            $site->csrf = '';
+            $site->request($threads,['action'=>'move','ids'=>$id,'destination'=>'trash'],403);
+            $site->request($mailboxes,['action'=>'create','mailbox'=>'support','newFolder'=>'Test'],403);
+            $site->request('?route=formInbox&view=campaigns&folder=followup',['action'=>'schedule'],403);
+            $page->locator('#mailSite [name=folder]')->fill('');
+            $page->click('#mailSite button');
+            $page->waitForFunction('() => !location.search.includes("followup") && document.querySelector("#mailBody:not([hidden])") !== null');
+            self::assertSame('',$page->locator('#mailThreadReply [name=text]')->inputValue());
+            self::assertSame(0,$page->locator('#mailThreadAnswers dd')->count());
         } finally {
             $driver->close();
         }

@@ -1,0 +1,68 @@
+.backupCodesPage {
+    grid-template-rows: 1fr auto;
+
+    .loginLayout {
+        box-sizing: border-box;
+        grid-template-columns: minmax(0, 1fr);
+        width: min(100%, 480px);
+        max-width: none;
+        box-shadow: 0 4px 16px #14204414, 0 18px 55px #14204414;
+    }
+
+    .backupCodesHeader {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px 14px;
+        margin-block-end: 20px;
+    }
+}
+
+.backupCodesContent {
+    .backupCodesActions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 14px;
+        margin-block-start: 18px;
+        .primary { white-space: normal; text-align: center; }
+    }
+
+    .backupCodesStatus {
+        margin-block-start: 14px;
+        padding: 12px 14px;
+        border-inline-start: 2px solid var(--accent);
+        border-radius: 0 8px 8px 0;
+        background: var(--wash);
+        h2 { font-size: 1rem; }
+        p { margin: 5px 0 0; color: var(--muted); }
+    }
+
+    form { display: grid; gap: 8px; margin-block-start: 14px; }
+    form p, form .backupCodesActions { margin: 0; }
+    [role=alert] { color: var(--danger); }
+    .backupCodesFeedback { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+    .backupCodesFeedback:empty { display: none; }
+    .backupCodesConfirm { display: flex; align-items: center; gap: 8px; flex-basis: 100%; cursor: pointer; }
+    .backupCodesContinueRow { justify-content: flex-end; }
+
+    label[for=setupBackupCodes] { display: block; margin-block-start: 16px; font-weight: 600; }
+    textarea {
+        box-sizing: border-box;
+        display: block;
+        width: 100%;
+        margin-block-start: 6px;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--paper);
+        color: var(--ink);
+        resize: vertical;
+        line-height: 1.6;
+    }
+}
+
+[data-mode=dark] .backupCodesPage .loginLayout {
+    box-shadow: 0 3px 10px #0004, 0 18px 48px #0006;
+}

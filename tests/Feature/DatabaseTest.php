@@ -7,7 +7,7 @@ final class DatabaseTest extends SiteTest
 {
     public function testNewConnectionAcceptsAnEmptyPassword(): void
     {
-        $profile = FileMagician\Database\MySqlBrowser::profile([
+        $profile = FileMagician\Modules\Database\Services\MySqlBrowser::profile([
             'name'=>'Local database', 'schema'=>'demo', 'user'=>'reader', 'password'=>'',
         ]);
         self::assertSame('', $profile['password']);

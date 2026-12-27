@@ -1,0 +1,10 @@
+#layers { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+#layers > div { display: flex; align-items: center; gap: 1px; padding: 0 8px 0 0; border-inline-start: 2px solid transparent; }
+#layers > div:is(:hover,:focus-within) { background: var(--wash); }
+#layers > div:has(.selected) { background: var(--wash); border-inline-start-color: var(--accent); }
+#inspector #layers button { min-height: 25px; padding-block: 2px; border: 0; background: transparent; color: var(--muted); font-size: 12px; }
+#inspector #layers button:not(:first-child) { flex: 0 0 27px; min-width: 27px; padding: 3px; }
+#inspector #layers button:first-child { display: flex; flex: 1; gap: 7px; justify-content: start; color: var(--ink); text-align: start; }
+#inspector #layers button:first-child.selected, #inspector #layers button:not(:first-child):hover { color: var(--accent); }
+#layers button:first-child span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#inspector #layers button svg { width: 14px; height: 14px; flex: none; }

@@ -1,0 +1,108 @@
+#folderBrowser { display: flex; min-height: 0; flex: 1; overflow-x: auto; }
+#folderAncestors { display: contents; }
+#fileLists, .ancestorColumn {
+    overflow: auto;
+    min-width: 0;
+    padding-block: 3px;
+    color: var(--muted);
+    button, a {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 26px;
+        padding: 0 5px;
+        border: none;
+        border-radius: 4px;
+        background: transparent;
+        color: inherit;
+        font-size: inherit;
+        &:hover { background: var(--hover); text-decoration: none; color: var(--accent); }
+    }
+    svg { width: 15px; height: 15px; }
+    span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    input[type=checkbox] { width: 15px; height: 15px; }
+}
+#fileLists {
+    flex: 1; container-type: inline-size;
+    --file-col-size: 75px; --file-col-modified: 220px; --file-col-type: 85px; --file-col-permissions: 80px;
+}
+.folderItem {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 3px 1px 8px;
+    min-height: 27px;
+    border-radius: 4px;
+    &:hover { background: var(--paper); }
+    &:has(input:checked) { background: var(--wash); }
+    small { white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; margin-inline: 5px; }
+    img { width: 20px; height: 20px; object-fit: contain; }
+    audio, video { max-width: 25%; max-height: 45px; }
+    .folderArrow { margin-inline: 5px; }
+    #fileLists & .itemName { flex: 1; min-width: 0; color: var(--ink); justify-content: start; }
+    #fileLists & .itemName svg:not(.fileIcon) { color: var(--accent); }
+    #fileLists & .itemDelete {
+        color: var(--danger);
+        opacity: 0;
+        pointer-events: none;
+
+        &:focus-visible { opacity: 1; pointer-events: auto; }
+    }
+}
+@media (hover: hover) {
+    #fileLists .folderItem:hover .itemDelete { opacity: 1; pointer-events: auto; }
+}
+#folderBrowser[data-view=grid] #fileLists {
+    display: grid;
+    grid-template-columns: repeat(auto-fill,minmax(min(130px,100%),1fr));
+    align-content: start;
+    gap: 6px;
+    padding-block: 8px;
+    .folderItem { position: relative; flex-direction: column; padding: 5px; border: 1px solid var(--line); border-radius: 7px; }
+    input { position: absolute; top: 6px; left: 6px; }
+    .itemName { width: 100%; flex-direction: column; padding: 8px 4px 2px; }
+    .itemName :is(svg,img) { width: 44px; height: 44px; }
+    .itemName span { max-width: 100%; }
+    .itemDelete, a, .folderArrow, .mediaPreviewTrigger { position: absolute; top: 0; right: 0; }
+    a, .folderArrow { top: 26px; }
+    .mediaPreviewTrigger { left: 0; top: 22px; width: 26px; }
+    audio, video { max-width: 100%; }
+}
+#folderBrowser[data-view=columns] {
+    .ancestorColumn {
+        flex: 0 0 min(210px, 54cqw);
+        padding-inline: 3px;
+        &[data-error=true] { border-inline-end: 1px solid var(--line); }
+        button { width: 100%; justify-content: start; color: var(--ink); }
+        button[aria-current=true] { background: var(--wash); color: var(--accent); }
+        svg:last-child { margin-left: auto; }
+    }
+    #fileLists { flex: 1 0 min(310px, 87cqw); }
+    small { display: none; }
+}
+#uploadDrop {
+    position: fixed;
+    z-index: 35;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+    box-sizing: border-box;
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    color: var(--accent);
+    border: 2px dashed currentColor;
+    overflow-wrap: anywhere;
+    text-align: center;
+    > * { pointer-events: none; }
+    svg { width: 32px; height: 32px; }
+}
+#progress { position: fixed; top: 44px; right: 0; width: auto; height: 5px; z-index: 36; }
+@container (width < 480px) {
+    #right_panel > #uploader { padding-inline: 4px; }
+    .folderItem small { display: none; }
+}
+@media (max-width: 620px) {
+    #folderToolbar { padding-inline: 2px; gap: 0; }
+    #folderName { font-size: 12px; margin-inline: 2px; }
+}

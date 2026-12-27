@@ -3,10 +3,11 @@ declare(strict_types=1);
 
 /**
  * Publish a shared-hosting ZIP and its SHA-256 checksum. Only the compiled
- * entry point, static assets and license notices can enter the release.
+ * entry point, static assets, starter library, server rules and license notices enter the release.
  */
 if (PHP_SAPI !== 'cli') exit;
 require __DIR__ . '/bundle.php';
+require __DIR__ . '/starter-media.php';
 require __DIR__ . '/release-version.php';
 chdir(dirname(__DIR__));
 if (!extension_loaded('zip')) throw new RuntimeException('Builds require PHP ZIP.');
@@ -15,20 +16,21 @@ $output = 'dist/fileMagician.zip';
 $files = [
     'LICENSE.txt', 'public/.htaccess', 'public/favicon.ico', 'public/favicon-32x32.png',
     'public/favicon-512x512.png', 'public/apple-touch-icon.png', 'public/images/logo.png',
-    'public/assets/css/style.css', 'public/assets/js/manager.js', 'public/assets/js/image.js',
 ];
-foreach (['appearance', 'icons', 'shared', 'system', 'systemView', 'api', 'activity', 'settings', 'editor-preferences', 'preferences', 'keybindings', 'panels', 'loading', 'screen', 'sidebar-width', 'not-found', 'office-worker', 'ace-loader', 'ace', 'ace-web', 'ace-code', 'ace-php', 'ext-prompt',
-          'worker-css', 'worker-html', 'worker-javascript', 'worker-json', 'worker-php', 'worker-xml', 'worker-yaml', 'workspace-picker',
-          'mail', 'database-workspace', 'sidebarResize', 'editorSidebars', 'page-builder', 'builder-preview', 'builder-runtime', 'formReceiver', 'design-library', 'project-notes', 'clipboard', 'download', 'toast'] as $script) {
-    $files[] = "public/assets/js/$script.js";
+$assets = json_decode(file_get_contents('public/assets/.build.json'), true, flags:JSON_THROW_ON_ERROR);
+if (!isset($assets['css/style.css'], $assets['js/manager.js'])) throw new RuntimeException('Run the frontend build first.');
+foreach ($assets as $name=>$hash) {
+    $file = 'public/assets/' . $name;
+    if (!preg_match('~^(?:css/[a-zA-Z0-9_-]+\.css|js/[a-zA-Z0-9_-]+\.js)$~D', $name)
+        || realpath($file) !== getcwd() . '/' . $file || !is_file($file) || hash_file('sha256', $file) !== $hash) {
+        throw new RuntimeException("Invalid or stale frontend asset $name. Rebuild the frontend.");
+    }
+    $files[] = $file;
 }
 
-foreach (['webp','svg'] as $extension) {
-    foreach (glob(__DIR__ . '/../src/Pages/placeholders/*.' . $extension) as $asset) {
-        $files[] = 'public/assets/img/' . basename($asset);
-    }
-}
-$files[] = 'public/assets/video/studio-reel.webm';
+$bundle = new Bundle();
+$files[] = 'tools/library.htaccess';
+array_push($files, ...starterMedia());
 
 // Include the full notices for the pinned browser dependencies only in the ZIP.
 $assetHeaders = file_get_contents(__DIR__ . '/static-assets.htaccess');
@@ -46,10 +48,9 @@ foreach ($manifest['dependencies'] as $name => $version) {
     $notices .= "\n" . str_repeat('=', 72) . "\n$name $version\n\n$text\n";
 }
 
-$mailLicense = file_get_contents('vendor/php/phpmailer/phpmailer/LICENSE');
-if (!$mailLicense) throw new RuntimeException('Cannot read the PHPMailer license.');
+$mailLicense = $bundle->mailLicense();
 $notices .= "\n" . str_repeat('=', 72) . "\nPHPMailer (https://github.com/PHPMailer/PHPMailer)\n\n" . $mailLicense;
-$program = (new Bundle())->compile();
+$program = $bundle->compile();
 // Fingerprint the packaged inputs even for tagged releases, for precise bug reports.
 $digest = hash_init('sha256');
 hash_update($digest, $program);
@@ -78,7 +79,8 @@ $marker = 'namespace {const FM_PACKAGED=true;';
 if (!str_contains($program, $marker)) throw new RuntimeException('Cannot embed release version.');
 $program = str_replace($marker, $marker . 'const FM_VERSION=' . var_export($version, true)
     . ';const FM_BUILD_KIND=' . var_export($buildKind, true) . ';const FM_BUILD_ID=' . var_export($buildId, true)
-    . ';const FM_RELEASE_TAG=' . var_export($buildKind === 'tag' ? $gitTag : '', true) . ';', $program);
+    . ';const FM_RELEASE_TAG=' . var_export($buildKind === 'tag' ? $gitTag : '', true)
+    . ';', $program);
 $stage = tempnam('dist', 'fileMagician-');
 if (!$stage) throw new RuntimeException('Cannot stage release.');
 try {
@@ -101,7 +103,11 @@ try {
         if (!is_file($file) || realpath($file) !== getcwd() . '/' . $file) {
             throw new RuntimeException("Invalid release input $file");
         }
-        if (str_starts_with($name, 'assets/')) {
+        if ($file === 'tools/library.htaccess') {
+            $name = 'library/.htaccess';
+        } elseif (str_starts_with($file, 'library/builtin/')) {
+            $name = 'library/' . substr($file, strlen('library/builtin/'));
+        } elseif (str_starts_with($name, 'assets/')) {
             $name = $assetDirectory . substr($name, 7);
         } elseif (str_ends_with($name, '.png')) {
             $name = $assetDirectory . 'img/' . basename($name);

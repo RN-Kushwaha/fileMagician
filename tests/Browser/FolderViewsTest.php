@@ -150,7 +150,19 @@ JS));
             $page->locator('#fileLists .itemName[title="space + 日本語.txt"]')->dblclick();
             $page->waitForSelector('.editor:visible');
             self::assertSame($link('scratch/space + 日本語.txt'), $page->url());
+            // The note in the background tab still has the draft verified above.
+            $discarded = false;
+            $page->events()->onDialog(static function ($dialog) use (&$discarded): void {
+                if (!$discarded && $dialog->type() === 'beforeunload') {
+                    $discarded = true;
+                    $dialog->accept();
+                    return;
+                }
+                $dialog->dismiss();
+                self::fail('Unexpected dialog during folder navigation.');
+            });
             $page->reload();
+            self::assertTrue($discarded, 'Reload must warn about the unsaved note.');
             $page->waitForSelector('.editor:visible .ace_line:has-text("encoded link")');
             $page->click('#folderBack');
             $page->waitForSelector('#fileLists [title="note.txt"]');

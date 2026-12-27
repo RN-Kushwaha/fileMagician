@@ -1,6 +1,6 @@
 # This file is packaged only inside the release's versioned asset directory.
 <IfModule mod_headers.c>
-    <FilesMatch "\.(css|js|png|ico|svg|webm|webp)$">
+    <FilesMatch "\.(css|js|png|jpe?g|gif|avif|ico|svg|mp4|ogv|webm|webp)$">
         Header set Cache-Control "public, max-age=31536000, immutable"
     </FilesMatch>
 </IfModule>

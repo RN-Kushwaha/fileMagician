@@ -1,0 +1,60 @@
+.builderWorkspace { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+#builderLayoutMode { justify-content: space-between; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+#builderLayoutActions > section, #builderAddLayoutForm { margin-block: 8px; padding-block-start: 4px; border-block-start: 1px solid var(--line); }
+#builderLayoutActions button, #builderAddLayoutForm button { margin: 3px 4px 3px 0; }
+.builderPageBar {
+    flex: 1 1 0;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 3px;
+    padding-inline: 4px;
+}
+.builderPage .studioBar .builderBarActions { flex: 0 0 auto; }
+#builderPages {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: 2px;
+    align-items: center;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    button {
+        position: relative;
+        flex: none;
+        max-width: 168px;
+        min-height: var(--toolbar-control-size);
+        padding: 2px 9px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--muted);
+        font-size: 12px;
+        &:focus-visible { outline-offset: -2px; }
+        &:hover { color: var(--ink); background: var(--hover); }
+        &[aria-selected=true] { color: var(--ink); background: var(--wash); box-shadow: inset 0 2px var(--accent); }
+        &[data-dragging] { opacity: .6; }
+        &[data-drop-edge]::after {
+            content: '';
+            position: absolute;
+            inset-block: 2px;
+            width: 2px;
+            background: var(--accent);
+        }
+        &[data-drop-edge=before]::after { inset-inline-start: 0; }
+        &[data-drop-edge=after]::after { inset-inline-end: 0; }
+    }
+    .builderPageRename {
+        flex: none;
+        min-width: 100px;
+        height: var(--toolbar-control-size);
+        padding: 2px 5px;
+        font-size: 12px;
+    }
+}
+.builderPageBar #builderNewPage { border: 0; background: transparent; color: var(--muted); }
+.builderPageBar #builderNewPage:hover { color: var(--accent); background: var(--wash); }
+.builderStage { display: flex; flex: 1; min-width: 0; min-height: 0; background: var(--surface); }

@@ -1,0 +1,65 @@
+#inspector .inspectorTabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: 2px; padding: 0 4px; border-block: 1px solid var(--line); background: var(--surface); }
+#inspector .inspectorTabs button { display: grid; place-items: center; min-height: var(--toolbar-control-size); min-width: 0; max-width: none; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
+#inspector .inspectorTabs svg { width: var(--toolbar-icon-size); height: var(--toolbar-icon-size); }
+#inspector .inspectorTabs button:is(:hover,:focus-visible) { color: var(--ink); background: var(--wash); }
+#inspector .inspectorTabs button[aria-pressed=true] { color: var(--accent); box-shadow: inset 0 -2px currentColor; }
+.inspectorContent {
+    flex: 1 1 0;
+    box-sizing: border-box;
+    min-height: min(120px, 30%);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 8px;
+}
+#inspector .inspectorContent section > h3:not(:first-child),
+#inspector .inspectorSection,
+#inspectorGrade > section + section:not([hidden]),
+#inspectorProperties > section + section:not([hidden]) { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); }
+#inspectorProperties > section[hidden] + section { margin-top: 0; padding-top: 0; border-top: 0; }
+#canvasResize { display: grid; gap: 8px; }
+.inspectorCheck { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+#inspector .inspectorCheck input { min-height: 0; padding: 0; }
+.inspectorField { display: grid; min-width: 0; gap: 3px; margin-top: 4px; }
+.inspectorField > span, .inspectorDatum > span, .inspectorSlider > span { color: var(--muted); font-size: 12px; }
+.inspectorSettings { display: flex; flex-wrap: wrap; gap: 6px; }
+.inspectorSettings .inspectorField { flex: 1 1 52px; }
+.inspectorSettings .inspectorField:has(#font, #brush) { flex-grow: 2; }
+#inspector .inspectorField :is(select,input) { width: 100%; max-width: none; min-height: 28px; padding-block: 3px; }
+#inspector .inspectorField textarea { width: 100%; min-width: 0; padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); font: inherit; resize: vertical; }
+#inspector .inspectorField input[type=color], #tools input#draftColor {
+    width: 28px;
+    height: 28px;
+    min-height: 28px;
+    padding: 2px;
+}
+.inspectorSlider, .inspectorDatum { display: flex; align-items: center; gap: 6px; margin-block: 4px; }
+.inspectorSlider input { width: 100%; min-width: 0; }
+.inspectorSlider output { min-width: 4ch; text-align: end; }
+.inspectorDatum output { margin-inline-start: auto; }
+#inspector #layerSizeControl button { min-width: 26px; min-height: 24px; padding: 2px 4px; }
+.gradeHeading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+#inspector .gradeHeading button { min-height: 25px; padding: 2px 6px; font-size: 11px; }
+.gradeSliders { display: grid; gap: 8px; margin-top: 8px; }
+.gradeSlider { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 6px; }
+.gradeSlider label { color: var(--muted); font-size: 12px; }
+.gradeSlider output { font: 11px ui-monospace, monospace; color: var(--accent); }
+#inspector .gradeSlider > input { grid-column: 1 / -1; }
+.gradeRange { grid-column: 1 / -1; display: grid; grid-template-columns: 24px minmax(0,1fr) 24px; gap: 6px; align-items: center; margin-top: 2px; }
+#inspector .gradeRange button { min-height: 23px; padding: 0; border: 0; background: var(--surface); }
+#inspector .gradeRange button:hover { color: var(--accent); background: var(--wash); }
+#inspector .gradeSlider input { width: 100%; min-height: 20px; margin: 0; padding: 0; accent-color: var(--accent); background: transparent; }
+.gradeLooks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+#inspector .gradeLooks button { flex: 1; min-height: 25px; font-size: 12px; }
+.replaceColorFields { display: grid; grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr); gap: 6px; align-items: end; margin-bottom: 6px; }
+#inspector .replaceColorFields input { min-height: 28px; padding: 2px; }
+#inspector :is(#pickReplaceColor, #applyReplaceColor) { min-height: 28px; max-width: none; padding: 3px 7px; font-size: 12px; }
+#inspector #pickReplaceColor { min-width: 28px; padding: 3px; }
+#inspector #pickReplaceColor[aria-pressed=true] { background: var(--wash); color: var(--accent); }
+#canvasArea[data-picking-color] .upper-canvas { cursor: crosshair !important; }
+.inspectorSlider output, .inspectorDatum output { font: 11px ui-monospace, monospace; }
+.inspectorHint { font-size: 12px; color: var(--muted); }
+.inspectorCommands { display: grid; gap: 4px; }
+#inspector .inspectorCommands { margin-top: 6px; }
+#inspector .inspectorCommands > button { display: flex; align-items: center; justify-content: start; max-width: none; text-align: start; }
+#inspector #removeLayer { color: var(--danger); }
+#inspector .inspectorIconRow #removeLayer:hover:enabled { color: var(--danger); }

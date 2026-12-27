@@ -41,7 +41,7 @@ if ($path !== '/_dev/terminal-auth') {
     $file = str_contains($decodedPath, "\0") ? false : realpath($public . $decodedPath);
     if (in_array($path, ['/favicon.ico', '/favicon-32x32.png', '/favicon-512x512.png', '/apple-touch-icon.png', '/images/logo.png'], true) || ($file && str_starts_with($path, '/assets/')
         && str_starts_with($file, $public . '/assets/') && is_file($file)
-        && preg_match('/\.(css|js|png|ico|svg|webm|webp|woff2)$/iD', $file))) return false;
+        && preg_match('/\.(css|js|png|jpe?g|gif|avif|ico|svg|mp4|ogv|webm|webp|woff2)$/iD', $file))) return false;
     // Missing assets get plain 404s; all application routes use the dispatcher.
     if (!str_starts_with($path, '/api/') && !str_starts_with($path, '/files/') && !str_starts_with($path, '/review/') && !str_starts_with($path, '/image/') && ($decodedPath === '/assets'
         || str_starts_with($decodedPath, '/assets/')
@@ -66,14 +66,14 @@ if (!defined('FM_LOCAL_TERMINAL_PORT') || $_SERVER['REQUEST_URI'] !== '/_dev/ter
 
 define('FM_PUBLIC', realpath(__DIR__ . '/../public'));
 require __DIR__ . '/../src/autoload.php';
-require __DIR__ . '/../src/Shared/php/requests.php';
-require __DIR__ . '/../src/Auth/session.php';
-if (FileMagician\Storage\Projects::enabled()) {
+require __DIR__ . '/../src/Core/Http/bootstrap.php';
+require __DIR__ . '/../src/Core/Security/session.php';
+if (FileMagician\Core\Configuration\Projects::enabled()) {
     http_response_code(403);
     exit;
 }
-if (FileMagician\Storage\State::canChooseWorkspace()) {
-    $workspaceConfigLock = FileMagician\Storage\State::lock('workspace-config.lock', false);
+if (FileMagician\Core\Storage\State::canChooseWorkspace()) {
+    $workspaceConfigLock = FileMagician\Core\Storage\State::lock('workspace-config.lock', false);
 }
 $renew = ($_SERVER['HTTP_X_FILEMAGICIAN_RENEW'] ?? '') === '1';
 if (!isset($_SESSION['csrf']) || !hash_equals(csrfToken(), $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')

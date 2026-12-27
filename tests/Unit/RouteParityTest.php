@@ -10,7 +10,7 @@ final class RouteParityTest extends TestCase
     public function testPhpAndBrowserGenerateEquivalentRoutes(): void
     {
         define('FM_PUBLIC', __DIR__);
-        require __DIR__ . '/../../src/Shared/php/routing.php';
+        require __DIR__ . '/../../src/Core/Routing/urls.php';
         $config = routeConfig();
         $cases = [
             ['manager', []], ['manager', ['open'=>'scratch/a #%.js']],

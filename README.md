@@ -28,7 +28,7 @@ On a build machine with Make, Node.js 22.12+ with npm, PHP, and Composer 2, run 
 make release
 ```
 
-This installs the locked frontend dependencies, checks TypeScript, compiles the browser assets and produces **`dist/fileMagician.zip`** and **`dist/fileMagician.zip.sha256`**. Only upload the ZIP. The [PHP bundler](tools/bundle.php) combines the classes, handlers, templates and recovery command into one `index.php`. PHP strips comments and compresses whitespace while preserving strings and rendered HTML. The [release builder](tools/release.php) checks the generated PHP syntax and packages the following files.
+This installs the locked PHP and frontend dependencies, checks TypeScript, compiles the browser assets and produces **`dist/fileMagician.zip`** and **`dist/fileMagician.zip.sha256`**. Only upload the ZIP. The [PHP bundler](tools/bundle.php) combines the classes, handlers, templates and recovery command into one `index.php`. PHP strips comments and compresses whitespace while preserving strings and rendered HTML. The [release builder](tools/release.php) checks the generated PHP syntax and packages the following files.
 
 ```text
 fileMagician.zip
@@ -37,9 +37,13 @@ fileMagician.zip
 ├── assets/
 │   └── <build-id>/
 │       ├── css/   minified stylesheet
-│       ├── img/   app logo, PNG icons and Page Builder images
-│       ├── js/    app bundles, Ace, language bundles and workers
-│       └── video/ Page Builder sample video
+│       ├── img/   app logo and PNG icons
+│       └── js/    app bundles, Ace, language bundles and workers
+├── library/       editable Page Builder media
+│   ├── .htaccess
+│   ├── Products/
+│   ├── Videos/
+│   └── …
 ├── LICENSE.txt
 └── THIRD-PARTY-LICENSES.txt
 ```
@@ -48,7 +52,7 @@ The release builder combines the license texts of the bundled browser dependenci
 
 Edit the documented modules under `src/` and rebuild. The web server serves the static files directly. The ZIP excludes the source tree, package managers, tests, credentials, user files and history. The release needs no Composer installation on the server.
 
-**Upgrading?** Keep the private data folder and installation path stable. Follow the [upgrade notes](DEPLOY.md#backup-and-upgrade) before migrating an existing installation. The source checkout still uses `public/` as its development document root.
+**Upgrading?** Back up your additions to `library/` and keep the private data folder and installation path stable. Follow the [upgrade notes](DEPLOY.md#backup-and-upgrade) before migrating an existing installation. The source checkout still uses `public/` as its development document root.
 
 ### Publish a beta release
 
@@ -104,14 +108,26 @@ Pushes limited to Markdown, tests, or the release workflow do not trigger a rele
 - Undo and redo edits, save to supported PNG, JPEG, and WebP files, download a PNG, or export SVG. Save, download, and reopen layered `.fm.json` project copies.
 - Resize and optimize a separate PNG, JPEG, or WebP copy with proportional sizing, quality controls where supported, and an encoded-size preview.
 
+### Page Builder media library
+
+Open **Page Builder → Media** to search for an image or video by name or folder. Filter by collection and media type. Click or drag a card onto the page. The inspector also lets you choose a logo, gallery image, video or poster.
+
+In the extracted ZIP, **Installation** uses `library/` beside `index.php`. Add files to a starter category such as `library/Products/blue-chair.webp` or create a new one such as `library/Clips/Tours/shop.mp4`. Subfolders become categories automatically. No rebuild or registration is needed.
+
+Page Builder caches each collection privately for five minutes. Explorer changes clear the affected cache as soon as files are written or published. After an external upload, click **Refresh library** to rescan immediately. Otherwise, the next load after expiry picks up the changes.
+
+**Project** uses `library/` in the selected workspace. Publish staged uploads before refreshing. If the workspace and installation share a root, the files appear once under **Installation**. **Shared** uses a [private folder outside the web root](DEPLOY.md#page-builder-media-folders) across projects.
+
+Drafts reference the selected files, so keep their names and locations stable. The exported site ZIP includes local media used by the pages and works independently of the manager.
+
 ### Page Builder forms on shared hosting
 
 1. Add a **Contact form** or **Newsletter signup**. In the block inspector, click or drag fields into the form. Set unique submission names, required fields, choices, text lengths and numeric limits. **Show field when** makes a field depend on a checkbox, radio group or dropdown. You can also enable **Newsletter signup** in a shared footer.
 2. Choose **Send submissions to → PHP inbox on my host** and set the success message. **External URL** remains available for existing services. An empty external URL disables submission. Preview never sends data.
 3. Export the site ZIP and upload the whole site, including `forms.php`, to a PHP 8.1+ host. Keep the site in a separate folder from the fileMagician application. The handler needs permission to create a private folder beside the web root. It requires no database, shell or external service. Test a real submission after deployment.
-4. Open **Page Builder → Form inbox** in fileMagician on that host. The deployed folder must be inside the workspace and the configured public document root. Enter its workspace-relative path or leave it blank for the workspace root. Use the deployment guide if the editor runs on a separate subdomain. Read, mark or delete submissions there. **Download newsletter emails (CSV)** includes unique addresses from the first required, always-visible email field of each retained newsletter signup across all pages. Contact emails are excluded. This collects signups without sending mail or verifying ownership of addresses.
+4. Open **Page Builder → Form inbox** in fileMagician on that host. The deployed folder must be inside the workspace and the configured public document root. Enter its workspace-relative path or leave it blank for the workspace root. Use the deployment guide if the editor runs on a separate subdomain. Read, mark or delete submissions there. **Download newsletter emails (CSV)** includes unique addresses from the first required, always-visible email field of each retained newsletter signup across all pages. Contact emails are excluded. This historical export includes unverified signups. For verified lists, configure [newsletter consent and subscribers](DEPLOY.md#newsletter-consent-and-subscribers) and export active subscribers from Mail.
 
-Submissions use private files by default. Choose **Use SQLite** in Form inbox before accepting submissions if the host supports PDO SQLite. The inbox key follows the absolute deployment folder. Redeploying to the same path keeps the inbox. Use **Download backup** and **Restore backup** to move submissions to a new deployment. Mail settings, delivery tests, and Mail Catcher are available from **Mail**. [Mail setup, queue processing, and inbox backups](DEPLOY.md#configure-mail-for-an-exported-site) Deleting a draft does not delete submissions. The handler accepts up to 128 KiB per request, eight submissions per minute per client address, 120 per minute per site and 5,000 stored submissions per site. When full, export needed data and delete old entries to resume collection.
+Submissions use private files by default. Choose **Use SQLite** in Form inbox before accepting submissions if the host supports PDO SQLite. The inbox key follows the absolute deployment folder. Redeploying to the same path keeps the inbox. Use **Download backup** and **Restore backup** to move submissions to a new deployment. Use **Mail** to [configure delivery and backups](DEPLOY.md#configure-mail-for-an-exported-site), [design templates and test form actions](DEPLOY.md#design-email-and-configure-form-actions), or [manage conversations and mailboxes](DEPLOY.md#conversations-and-connected-mailboxes). Deleting a draft does not delete submissions. The handler accepts up to 128 KiB per request, eight submissions per minute per client address, 120 per minute per site and 5,000 stored submissions per site. When full, export needed data and delete old entries to resume collection.
 
 ### Source control, recovery, and activity
 
@@ -145,7 +161,7 @@ Submissions use private files by default. Choose **Use SQLite** in Form inbox be
 - See how many recovery codes remain under **Settings → Backup codes**, also accessible from the Profile menu. Generate or replace a set after signing in again.
 - Configure the workspace, code editor, image editor, Markdown, JSON, source control, and keyboard shortcuts in the Settings slide panel. Open directly to a Settings section through its URL.
 - Use responsive views, keyboard-accessible controls, inline confirmations, loading placeholders, and stacked notifications with individual dismiss controls and progress indicators. Transitions respect reduced-motion settings.
-- Build the production ZIP and checksum with `make release`. The ZIP contains one bundled PHP entry point, compiled browser assets, and license notices.
+- Build the production ZIP and checksum with `make release`. The ZIP contains one bundled PHP entry point, compiled browser assets, the editable media library and license notices.
 
 ## Feature guides
 
@@ -257,22 +273,21 @@ Hosted installations default to the **Workspace** prompt. See [shared-hosting te
 - **Office files** open on this device. Select **Edit a copy** to save to the workspace or download a new file. DOC and DOCX export as plain paragraphs in a new DOCX. XLS and XLSX export displayed values from all sheets as text in a new XLSX. Layout, graphics, formulas, cell types, macros and formatting are not preserved in edited copies. The original stays untouched. Use its download link for full-fidelity editing.
 - **Office limits** include 8 MiB per input, 24 MiB of declared ZIP expansion, 32 worksheets, 5,000 rows and 128 columns per sheet, and 100,000 cells overall. Word text extraction is best effort, including Word 97–2003 DOC. Password-protected, unsupported or oversized documents remain downloadable. PDF, supported audio and video use the browser viewer.
 - **ZIP creation** accepts up to 5,000 entries and 256 MiB of inputs, with a 50 MB output cap. Choose an unused name. The normal file import rules still apply when extracting an archive.
-- **Limits** include 16 MiB per editable text or image file, 12 megapixels per image, 50 MB per upload, 20 files per batch, 256 MiB per archive expansion and a default 1 GiB combined data and history budget. Imports accept [supported filename extensions](src/Files/Workspace.php) and reject hidden filenames.
+- **Limits** include 16 MiB per editable text or image file, 12 megapixels per image, 50 MB per upload, 20 files per batch, 256 MiB per archive expansion and a default 1 GiB combined data and history budget. Imports accept [supported filename extensions](src/Modules/Files/Services/Workspace.php) and reject hidden filenames.
 
 ## Project structure
+
+fileMagician is a modular monolith. Each feature owns its source files. The production manager remains a single PHP entry point with prebuilt assets. See [Architecture](ARCHITECTURE.md) for module conventions and how to extend the build.
 
 | Location | Contents |
 | --- | --- |
 | [public/](public/) | Development web root. One entry point, `index.php`, and the generated `assets/` directory |
-| [src/route.php](src/route.php) | Maps named routes to handlers and checks authentication, allowed methods and CSRF tokens |
-| [src/Auth/](src/Auth/) | First account, sign-in form, sessions, throttling and logout |
-| [src/Files/](src/Files/) | Workspace operations, downloads, manager view and interactive file tree |
-| [src/Editor/](src/Editor/) and [src/Images/](src/Images/) | Text tabs, image validation, previews and the image editor |
-| [src/Documents/](src/Documents/) | Live Markdown and CSV, the Office parsing worker and copy editor |
-| [src/Terminal/](src/Terminal/) | Workspace commands and optional system terminal panel |
-| [src/Uploads/](src/Uploads/) and [src/Archives/](src/Archives/) | Upload handling, ZIP creation, extraction and rollback |
-| [src/Storage/](src/Storage/) | Private state, optional SQLite activity index, locks, quota, history and command-line recovery |
-| [src/Shared/](src/Shared/) | Shared PHP, JavaScript and styles, organized by file type |
+| [library/builtin/](library/builtin/) | Trusted starter images and videos grouped by category |
+| [src/Core/](src/Core/) | HTTP and CLI entry logic, routing, security, configuration and private storage |
+| [src/Modules/](src/Modules/) | Feature modules with their own routes, controllers, services, views, scripts and styles as needed |
+| [PageBuilder](src/Modules/PageBuilder/), [Forms](src/Modules/Forms/) and [MediaLibrary](src/Modules/MediaLibrary/) | Editing, form processing, standalone site export and runtime media discovery |
+| [Mail](src/Modules/Mail/) | Inbox, subscribers, campaigns, templates, mailbox and delivery providers |
+| [src/Shared/](src/Shared/) | Reusable view components, browser helpers and common styles |
 | [storage/files/](storage/files/) | Optional private local workspace. Git ignores managed files and account state. |
 | [tests/](tests/) | PHPUnit unit, HTTP, release and browser tests |
 | [tools/](tools/) | Local launcher, PHP bundler and ZIP builder |
@@ -282,13 +297,13 @@ Hosted installations default to the **Workspace** prompt. See [shared-hosting te
 
 With the dependencies installed, run `make dev` from the project root. It checks TypeScript, builds the frontend, then starts PHP at [http://127.0.0.1:8000/](http://127.0.0.1:8000/). If there’s no account, choose your email and password and save the backup codes shown during setup. The loopback development server needs no setup code. Your account persists in `storage/state/` by default. On later runs, sign in with your email and password. If you forget your password, use a backup code or open the recovery-code file in the private directory shown on the reset page. Open **Settings → Backup codes** to manage backup codes.
 
-Vite watches the frontend modules in [src/](src/) and rebuilds when you save changes. Refresh your browser to see them. Press **Ctrl+C** to stop both PHP and Vite.
+Vite watches the frontend modules in [src/](src/) and the PHP files used by the exported form receiver. It rebuilds when you save changes. Refresh your browser to see them. Press **Ctrl+C** to stop both PHP and Vite.
 
 ### 1. Install the dependencies
 
-Use PHP 8.4.1 or newer in the 8.x series and Node.js 22.12 or newer with npm. Use a current browser with support for popovers and CSS container queries. PHP needs sessions and Fileinfo. Enable ZIP, Phar and zlib for archive support. The editor reads text files up to 16 MiB. Uploads are limited to 50 MB per file and PHP’s configured request limits. Install GD for resized thumbnails. Composer 2 installs test dependencies on the build machine.
+Use PHP 8.4.1 or newer in the 8.x series and Node.js 22.12 or newer with npm. Use a current browser with support for popovers and CSS container queries. PHP needs sessions and Fileinfo. Enable ZIP, Phar and zlib for archive support. The editor reads text files up to 16 MiB. Uploads are limited to 50 MB per file and PHP’s configured request limits. Install GD for resized thumbnails. Install Composer 2 and keep the PHP CLI on your build machine’s PATH.
 
-The release and exported form receiver bundle PHPMailer. Composer is needed on the build machine. The locked PHPUnit 13 test dependency requires PHP 8.4.1; the application also uses PHP 8.4's driver-specific MySQL PDO constants. Older PHP versions are not currently supported or tested.
+Run `composer install` with development dependencies. The source checkout uses Composer’s autoloader. Both builds use `nikic/php-parser` to discover PHP dependencies, including PHPMailer. The deployed manager and exported form receiver run without Composer or a vendor directory. The locked PHPUnit 13 test dependency requires PHP 8.4.1, and the application uses PHP 8.4's driver-specific MySQL PDO constants. Older PHP versions are not currently supported or tested.
 
 ```sh
 git clone https://github.com/RN-Kushwaha/fileMagician.git
@@ -305,13 +320,13 @@ Vite minifies the stylesheet and application JavaScript. The manager and image e
 
 The editor defaults to **Match application** and switches between Eclipse and Monokai. Choose Eclipse, Monokai or TextMate explicitly to keep the editor theme independent.
 
-Vite compiles [style.scss](src/Shared/css/style.scss) into one minified `assets/css/style.css`. Edit the SCSS partial beside each feature. The [skin map](src/Shared/css/_appearance.scss) supplies the palette buttons and the light and dark accent colors. Sass runs only on the build machine.
+Vite compiles [style.scss](src/Shared/Styles/style.scss) into one minified `assets/css/style.css`. Vite discovers each module’s `Styles/index.scss` automatically. Use `@use` in that file to load the module’s partials in order. See the [stylesheet conventions](ARCHITECTURE.md#browser-assets). The [skin map](src/Shared/Styles/_appearance.scss) supplies the palette buttons and the light and dark accent colors. Sass runs only on the build machine.
 
-To change language support, update [the extension map](src/Editor/languages.js) and [the workspace allowlist](src/Files/Workspace.php) together. Check any new snippet or worker requirements in [the Vite configuration](vite.config.mjs), the [release file list](tools/release.php) and the [asset tests](tests/Feature/ReleaseTest.php).
+To change language support, update [the extension map](src/Modules/Editor/Scripts/languages.js) and [the workspace allowlist](src/Modules/Files/Services/Workspace.php) together. Check any new snippet or worker requirements in [the Vite configuration](vite.config.mjs), the [release asset checks](tools/release.php) and the [asset tests](tests/Feature/ReleaseTest.php).
 
 #### Routes and custom clients
 
-Open the installation folder directly. A single [entry point](public/index.php) dispatches requests through [route.php](src/route.php). The bundled Apache rewrite rules enable clean paths at the domain root or in a subfolder. If rewriting is unavailable, the application automatically uses query routes. Both forms remain accepted when rewriting is enabled; the former script URLs have been retired.
+Open the installation folder directly. A single [entry point](public/index.php) dispatches requests through [the dispatcher](src/Core/Routing/dispatch.php). The bundled Apache rewrite rules enable clean paths at the domain root or in a subfolder. If rewriting is unavailable, the application automatically uses query routes. Both forms remain accepted when rewriting is enabled; the former script URLs have been retired.
 
 | Action | Relative URL | Method |
 | --- | --- | --- |
@@ -338,7 +353,7 @@ On hosts without rewriting, use `?route=files&operation=get_node`, `?route=sourc
 
 Encode each filename segment separately; keep path separators as `/` because many Apache hosts reject encoded slashes. The previous `api/files/get_node?id=…` and `api/files/get_content?id=…` forms remain available.
 
-Application code should generate links with the named `routeUrl()` utility: PHP uses `routeUrl('files', ['operation'=>'get_content', 'id'=>$path])`, while JavaScript uses `routeUrl('files', {operation:'get_content', id:path})` from `src/Shared/js/routes.js`. The PHP route configuration supplies the names and clean paths to both the dispatcher and browser. The utility selects the rewrite-aware or query form and encodes parameters; callers should not concatenate route query strings.
+Application code should generate links with the named `routeUrl()` utility: PHP uses `routeUrl('files', ['operation'=>'get_content', 'id'=>$path])`, while JavaScript uses `routeUrl('files', {operation:'get_content', id:path})` from `src/Shared/Scripts/routes.js`. The PHP route configuration supplies the names and clean paths to both the dispatcher and browser. The utility selects the rewrite-aware or query form and encodes parameters; callers should not concatenate route query strings.
 
 For signed-in POSTs, include the page's `csrf-token` meta value in the `X-CSRF-Token` header or the `csrf` form field. When updating text or images, send `info.revision` from `get_content` as `revision`. Use the new revision returned on success. A missing revision returns HTTP 428 and a stale one returns 409.
 
@@ -383,7 +398,7 @@ Save the **local password** printed in the terminal for sign-in. The command exp
 - **Configured accounts** require both settings. Supply a valid email and the full output of [`password_hash()`](https://www.php.net/manual/en/function.password-hash.php). Preserve the literal dollar signs in the hash. Set the values in the PHP environment or in the private `filemagician.ini` shown during setup. The PHP environment overrides the INI. The app does not read `.env` files.
 - **Troubleshooting** — If either variable is set but the pair is incomplete or invalid, the login page returns HTTP 503 and disables sign-in. Check the environment of the running PHP process and restart it after changes.
 
-No image base URL is needed. The application serves files and thumbnails through [the download route](src/Files/download.php) after checking the session. The former `FILEMAGICIAN_PUBLIC_URL` setting is ignored. `FILEMAGICIAN_TIMEZONE` defaults to `Asia/Kolkata`.
+No image base URL is needed. The application serves files and thumbnails through [the download route](src/Modules/Files/Controllers/DownloadController.php) after checking the session. The former `FILEMAGICIAN_PUBLIC_URL` setting is ignored. `FILEMAGICIAN_TIMEZONE` defaults to `Asia/Kolkata`.
 
 ### 4. Run and verify
 
@@ -424,7 +439,15 @@ Tests start temporary loopback servers and use disposable credentials and worksp
 
 ### Maintaining the source
 
-Give each source file a short header explaining its responsibility and any important constraints. The [router](src/route.php) uses literal `require __DIR__ . '/…'` paths so the bundler can resolve them at build time. Shared request helpers are split between URL generation, authentication return validation and HTTP guards; their [bootstrap](src/Shared/php/requests.php) is also used by the development server. Add new application classes to the module list in [tools/bundle.php](tools/bundle.php). The route parity test compares PHP and browser URLs in clean and fallback modes; extend its cases when adding routes. Run `make test` after changing routes or module boundaries.
+Register endpoints in the owning module’s `routes.php`. The [dispatcher](src/Core/Routing/dispatch.php) enforces access and HTTP method checks before invoking a controller. The [HTTP bootstrap](src/Core/Http/bootstrap.php) also supplies helpers to the development server. Extend the route parity test when adding URL formats.
+
+The [inbox dispatcher](src/Modules/Mail/Controllers/InboxController.php) maps supported view names to controller methods. Add an explicit entry when adding a view. The shared route guards handle sign-in, method checks, CSRF and read-only projects.
+
+In development, add starter files to `library/builtin/<category>/`. Page Builder discovers supported files at runtime and caches the catalog for five minutes. The [release builder](tools/starter-media.php) packages supported files under `library/` in the ZIP. New files need no catalog entry. Page Builder derives labels and stable IDs from paths. It recognizes the original filename prefixes in template categories so existing drafts and exported URLs keep working.
+
+Reviewed SVGs with animation or styling carry a trailing Ed25519 signature over the exact preceding bytes. [MediaFile](src/Modules/MediaLibrary/Services/MediaFile.php) verifies them with PHP Sodium at discovery and delivery. The release builder never signs incoming files. Use PHP Sodium for release builds and preserve the SVG bytes when checking out the repository. New, unsigned SVGs must pass the static SVG validator. To change reviewed artwork, independently review all artwork that needs the exception, sign the reviewed bytes offline with a fresh key, and replace the verification key and signatures together. Keep signing keys out of the repository and release.
+
+Place each application class, interface, trait or enum in its own PSR-4 file under `src/` with a semicolon-style namespace declaration. The [bundler](tools/bundle.php) starts from [the manager](public/index.php) and [the receiver](src/Modules/Forms/Receiver/index.php) separately. It [resolves static references](tools/bundle-classes.php) through Composer and includes only reachable application and PHPMailer classes, with parents, interfaces and traits first. For dynamic dispatch, reference the class explicitly with `Example::class` so discovery can find it. An unused import or a string containing a class name is insufficient. Run `make test` after changing routes or module boundaries.
 
 Use `git rev-parse HEAD`, `git blame README.md` and `git show HEAD` for local history and change reports.
 

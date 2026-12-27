@@ -1,0 +1,106 @@
+.dbDiagram {
+    min-height: 0;
+    overflow: hidden;
+}
+.databaseDiagramToolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 5px var(--database-gutter);
+    border-block-end: 1px solid var(--line);
+    background: var(--database-raised);
+    > select { min-height: 28px; max-width: min(230px, 100%); padding-block: 2px; font-size: 12px; }
+    .databaseConnectionSearch { width: min(180px, 100%); }
+    input { min-height: 28px; }
+}
+.databaseDiagramZoom {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-inline-start: auto;
+    output { min-width: 36px; text-align: center; font: 12px ui-monospace, monospace; color: var(--muted); }
+}
+.dbDiagramStatus {
+    padding: 5px var(--database-gutter);
+    border-block-end: 1px solid var(--line);
+    font-size: 12px;
+}
+.dbDiagramViewport {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    background-color: var(--surface);
+    background-image: radial-gradient(circle, var(--line) 1px, transparent 1px);
+    background-size: 20px 20px;
+}
+#dbDiagramExtent { position: relative; overflow: hidden; }
+.dbDiagramCanvas {
+    position: absolute;
+    inset: 0 auto auto 0;
+    transform-origin: top left;
+    > svg { position: absolute; inset: 0 auto auto 0; width: auto; height: auto; max-width: none; overflow: visible; }
+}
+.databaseDiagramArrow { fill: var(--accent); }
+.databaseDiagramLink {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    opacity: .76;
+    &:hover { stroke-width: 3; opacity: 1; }
+}
+.databaseDiagramEntity {
+    position: absolute;
+    box-sizing: border-box;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--surface);
+    box-shadow: 0 2px 9px #0002;
+    &:focus-within, &[data-inspected] { border-color: var(--accent); }
+    > header { display: flex; align-items: center; height: 32px; border-block-end: 1px solid var(--line); background: var(--database-grid-head); }
+    .databaseDiagramEntityTitle {
+        display: block;
+        flex: 1;
+        min-width: 0;
+        height: 32px;
+        min-height: 0;
+        padding: 4px 8px;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        font: 600 13px ui-monospace, monospace;
+        text-align: start;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        &:hover { color: var(--accent); background: var(--wash); }
+    }
+    .databaseDiagramInspect { margin-inline-end: 3px; padding: 2px 5px; min-height: 24px; border: 0; background: transparent; color: var(--muted); font-size: 11px; }
+    ul { padding: 0; margin: 0; list-style: none; }
+    li {
+        display: grid;
+        grid-template-columns: 36px minmax(0, 1fr) minmax(0, .7fr);
+        align-items: center;
+        gap: 4px;
+        height: 24px;
+        padding-inline: 5px;
+        font: 12px ui-monospace, monospace;
+        &:nth-child(even) { background: var(--database-raised); }
+        > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+        code { color: var(--muted); text-align: end; }
+    }
+}
+.databaseDiagramColumnKey { color: var(--accent); font-size: 10px; }
+.dbDiagramRelationships {
+    flex: none;
+    max-height: min(180px, 30dvh);
+    overflow: auto;
+    border-block-start: 1px solid var(--line);
+    background: var(--database-raised);
+    summary { padding: 5px var(--database-gutter); cursor: pointer; font-size: 12px; font-weight: 600; }
+    summary span { margin-inline-start: 4px; color: var(--muted); }
+    ul { padding: 0 var(--database-gutter) 5px; margin: 0; list-style: none; }
+    li { padding-block: 4px; font: 12px ui-monospace, monospace; overflow-wrap: anywhere; }
+}

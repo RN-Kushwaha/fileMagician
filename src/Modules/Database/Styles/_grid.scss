@@ -1,0 +1,64 @@
+.databaseConnectionSearch {
+    position: relative;
+    align-self: flex-start;
+    width: min(100%, 310px);
+    svg { position: absolute; inset: 0 auto 0 8px; margin-block: auto; width: 15px; height: 15px; color: var(--muted); pointer-events: none; }
+    input { width: 100%; min-height: 30px; padding: 3px 8px 3px 29px; border-radius: 6px; font-size: 13px; }
+}
+#dbConnectionsStatus:empty { display: none; }
+#dbFilterPanel { width: 380px; }
+.databaseFilterRow { display: grid; align-items: end; gap: 6px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+.databaseFilterRow {
+    padding-block: 6px;
+    border-block-end: 1px solid var(--line);
+    .compactField:has(input) { grid-row: 2; grid-column: 1 / -1; }
+}
+.dbStatus { margin: 0; color: var(--muted); }
+.dbStatus.databaseError { color: var(--danger); }
+.dbGrid {
+    flex: 1 1 0;
+    min-height: 60px;
+    overflow: auto;
+    table { min-width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; text-align: start; }
+    .databaseGridNumber { width: 44px; }
+    th, td { border-block-end: 1px solid var(--line); }
+    thead th {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        padding: 0;
+        background: var(--database-grid-head);
+        text-align: start;
+        border-inline-end: 1px solid var(--line);
+    }
+    tbody td { padding: 3px 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    tbody { font: 12px/1.45 ui-monospace, monospace; }
+    tbody tr:nth-child(even) { background: color-mix(in srgb, var(--paper) 37%, var(--surface)); }
+    tbody tr:hover { background: var(--hover); }
+    .databaseRowNumber { padding: 3px 6px; text-align: center; font-feature-settings: "tnum"; color: var(--muted); font-weight: 500; }
+    .databaseNull { color: var(--muted); font-style: italic; }
+    .databaseValueCell { position: relative; }
+    .databaseCellActions {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-end: 2px;
+        display: flex;
+        align-items: center;
+        gap: 1px;
+        opacity: 0;
+        pointer-events: none;
+        button {
+            width: 21px;
+            height: 21px;
+            min-height: 21px;
+            background: var(--surface);
+            &:hover { background: var(--wash); color: var(--accent); }
+            svg { width: 13px; height: 13px; }
+        }
+    }
+    .databaseValueCell:is(:hover, :focus-within) .databaseCellActions { opacity: 1; pointer-events: auto; }
+    @media (hover: none) {
+        .databaseValueCell { padding-inline-end: 49px; }
+        .databaseCellActions { opacity: 1; pointer-events: auto; }
+    }
+}

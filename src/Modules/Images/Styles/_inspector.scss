@@ -1,0 +1,35 @@
+/* Keep the layer stack and panel navigation visible while properties scroll. */
+.inspectorLayout { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.inspectorLayout > :not(.inspectorContent, .inspectorLayers) { flex: none; }
+#inspector .studioMobileTools { position: static; padding-inline: 8px; }
+.inspectorPresets { margin-block: 5px; }
+#inspector .inspectorPresets > :is([data-crop-shape], [data-brush-style]) {
+    border: 0;
+    background: transparent;
+    &:is(:hover, [aria-pressed=true]) { background: var(--wash); color: var(--accent); }
+}
+#brushPresets {
+    --toolbar-control-width: calc(var(--toolbar-control-size) + 18px);
+    --toolbar-icon-width: 36px;
+}
+#inspector h3 { margin: 0; padding: 0; border: 0; font-size: 12px; color: var(--ink); }
+#inspector .inspectorLayers { display: flex; flex: 0 1 var(--layers-height, auto); flex-direction: column; box-sizing: border-box; min-height: 0; padding-block: 3px; }
+#layersGrip { height: 10px; }
+#inspector .inspectorLayers header { display: flex; flex: none; flex-wrap: wrap; gap: 4px; justify-content: space-between; align-items: center; padding: 0 6px 2px; }
+#layerCount { margin-inline-start: 4px; color: var(--muted); font: 11px ui-monospace, monospace; }
+#inspector #layerMultiSelect[aria-pressed=true] { color: var(--accent); background: var(--wash); }
+.inspectorIconRow { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; }
+#inspector .inspectorIconRow button {
+    background: transparent;
+    &:hover:enabled { background: var(--wash); color: var(--accent); }
+}
+#selectedLayerTools > .inspectorIconRow { margin-block: 3px; }
+#inspector .inspectorActionGrid button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    max-width: none;
+}
+.inspectorActionGrid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 108px),1fr)); gap: 4px; margin-block: 6px; }
+#inspector .inspectorActionGrid > button { justify-content: start; border-color: transparent; background: transparent; }
+#inspector .inspectorActionGrid > button:hover:enabled { background: var(--wash); color: var(--accent); }

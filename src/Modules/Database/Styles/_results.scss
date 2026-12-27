@@ -1,0 +1,96 @@
+#dbRowDuration { margin-inline-start: auto; font-family: ui-monospace, monospace; }
+.databaseColumnLabel {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: start;
+    width: calc(100% - 7px);
+    min-height: 29px;
+    padding: 4px 8px;
+    gap: 4px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    text-align: start;
+    font-weight: 600;
+    &:hover { background: var(--hover); }
+    span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    svg { width: 13px; height: 13px; }
+}
+.databaseColumnGrip {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 8px;
+    cursor: col-resize;
+    touch-action: none;
+    &:hover, &:focus-visible { background: var(--wash); }
+}
+.dbPager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex: none;
+    min-height: 30px;
+    gap: 7px;
+    padding-inline: var(--database-gutter);
+    border-block-start: 1px solid var(--line);
+    background: var(--database-raised);
+    color: var(--muted);
+    font-size: 12px;
+}
+.databaseRowStatus, #dbQueryStatus { padding: 5px var(--database-gutter); }
+.dbQueryResultTabs {
+    display: flex;
+    flex: none;
+    gap: 3px;
+    overflow-x: auto;
+    padding: 2px var(--database-gutter) 0;
+    border-block-end: 1px solid var(--line);
+    background: var(--database-raised);
+    &[hidden] { display: none; }
+    button {
+        flex: none;
+        min-height: 26px;
+        padding: 2px 8px;
+        border: 0;
+        border-block-end: 2px solid transparent;
+        border-radius: 4px 4px 0 0;
+        background: transparent;
+        color: var(--muted);
+        font-size: 12px;
+        &[aria-selected=true] { border-block-end-color: var(--accent); color: var(--accent); }
+    }
+}
+.dbQueryProgress, .dbQueryReview {
+    flex: none;
+    padding: 5px var(--database-gutter);
+    border-block-end: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 12px;
+    &[hidden] { display: none; }
+}
+.dbQueryProgress {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.dbQueryReview {
+    display: grid;
+    justify-items: start;
+    gap: 5px;
+    code {
+        max-width: 100%;
+        max-height: 5em;
+        overflow: auto;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        color: var(--ink);
+    }
+}
+.databaseQueryReviewActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    [aria-pressed=true] { color: var(--accent); background: var(--wash); }
+}

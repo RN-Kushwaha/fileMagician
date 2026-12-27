@@ -22,10 +22,16 @@ final class ReleaseTest extends SiteTest
         self::assertFileEquals(self::PROJECT . '/LICENSE.txt', $app . 'LICENSE.txt');
         self::assertFileEquals(self::PROJECT . '/public/favicon.ico', $app . 'favicon.ico');
         $program = file_get_contents($app . 'index.php');
+        self::assertStringNotContainsString('FM_MEDIA_PRESETS', $program);
+        self::assertStringNotContainsString('animated-svg-hero-waves.svg', $program);
+        self::assertFileDoesNotExist($app . 'library/presets.json');
         self::assertStringNotContainsString('WebAuthn', $program);
         self::assertFileDoesNotExist($app . $assetDirectory . 'js/passkeys.js');
-        foreach (['renderPageHead','renderPagebar','renderNotesDrawer','renderStatusBar','handleNotesRequest'] as $function) {
+        foreach (['renderPageHead','renderPagebar','renderNotesDrawer','renderStatusBar'] as $function) {
             self::assertSame(1, preg_match_all('/\bfunction\s+' . $function . '\s*\(/', $program), $function);
+        }
+        foreach (['NotesController', 'DraftController'] as $controller) {
+            self::assertSame(1, preg_match_all('/\bclass\s+' . $controller . '\b/', $program), $controller);
         }
         self::assertSame(1, substr_count($program, 'id="notesPanel"'));
         self::assertMatchesRegularExpression("/const FM_VERSION='(?:dev-[a-f0-9]{12}|[0-9]+\\.[0-9]+\\.[0-9]+[0-9A-Za-z.+-]*)'/", $program);
@@ -93,13 +99,23 @@ final class ReleaseTest extends SiteTest
         self::assertMatchesRegularExpression('~^assets/[a-f0-9]{12}/$~', $assetDirectory);
         $assets = $app . $assetDirectory;
         self::assertSame([$assets], glob($app . 'assets/*', GLOB_ONLYDIR | GLOB_MARK));
-        self::assertSame(['css','img','js','video'], array_map('basename', glob($assets . '*')));
+        self::assertSame(['css','img','js'], array_map('basename', glob($assets . '*')));
         self::assertStringContainsString('public, max-age=31536000, immutable', file_get_contents($assets . '.htaccess'));
         self::assertStringNotContainsString('immutable', file_get_contents($app . '.htaccess'));
         self::assertSame(['style.css'], array_map('basename', glob($assets . 'css/*')));
         self::assertDirectoryDoesNotExist($app . 'images');
         self::assertFileEquals(self::PROJECT . '/public/images/logo.png', $assets . 'img/logo.png');
-        self::assertCount(60, glob($assets . 'img/*'));
+        self::assertCount(4, glob($assets . 'img/*'));
+        self::assertDirectoryDoesNotExist($assets . 'video');
+        self::assertDirectoryDoesNotExist($app . 'library/builtin');
+        self::assertFileEquals(self::PROJECT . '/tools/library.htaccess', $app . 'library/.htaccess');
+        $files = glob(self::PROJECT . '/library/builtin/*/*.*');
+        self::assertNotEmpty($files);
+        foreach ($files as $source) {
+            $relative = substr($source,strlen(self::PROJECT . '/library/builtin/'));
+            self::assertFileEquals($source, $app . 'library/' . $relative);
+            self::assertFileDoesNotExist($assets . 'img/' . basename($source));
+        }
         self::assertSame([], glob($assets . 'img/stitch-*'));
         foreach (['favicon-32x32.png','favicon-512x512.png','apple-touch-icon.png'] as $path) {
             self::assertFileDoesNotExist($app . $path);
@@ -120,8 +136,7 @@ final class ReleaseTest extends SiteTest
             'worker-css.js','worker-html.js','worker-javascript.js','worker-json.js','worker-php.js','worker-xml.js','worker-yaml.js','workspace-picker.js',
         ], array_map('basename', glob($assets . 'js/*')));
         foreach (['css/style.css','js/manager.js','js/page-builder.js','js/ace-loader.js',
-            'img/logo.png','img/favicon-32x32.png','img/favicon-512x512.png','img/apple-touch-icon.png',
-            'img/hero-banner-dark-3d-glass.webp','img/animated-svg-hero-waves.svg','video/studio-reel.webm'] as $path) {
+            'img/logo.png','img/favicon-32x32.png','img/favicon-512x512.png','img/apple-touch-icon.png'] as $path) {
             self::assertSame(file_get_contents($assets . $path), $client->request($assetDirectory . $path));
         }
     }
@@ -210,6 +225,10 @@ final class ReleaseTest extends SiteTest
         $first->files('delete_node', ['id'=>$protected], 403);
         if ($folder === '') {
             $first->files('delete_node', ['id'=>'assets'], 403);
+            $first->files('delete_node', ['id'=>'library/.htaccess'], 403);
+            self::assertContains('library', $items);
+            $first->files('create_node', ['id'=>'library','text'=>'Extra photos','type'=>'folder']);
+            self::assertDirectoryExists($app . 'library/Extra photos');
             self::assertFileExists($app . $this->assetDirectory($app) . 'css/style.css');
         }
         $existing = $first->files('get_content', ['id'=>'existing.txt']);
