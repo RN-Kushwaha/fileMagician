@@ -2077,6 +2077,85 @@ final class PageBuilderTest extends SiteTest
             for ($i = 0; $i < 5; ++$i) $guest->request($action,$post);
             $guest->request($action,$post,429);
             self::assertCount(7,glob($this->home . '/.filemagician-forms-*/*.json'));
+
+            $mail = '?route=formInbox&view=mail&folder=published';
+            $history = json_decode($site->request($mail), true, flags:JSON_THROW_ON_ERROR);
+            self::assertSame('local', $history['environment']);
+            self::assertCount(8, $history['jobs']);
+            self::assertSame(['captured'], array_values(array_unique(array_column($history['jobs'], 'state'))));
+            preg_match('/name="csrf-token" content="([a-f0-9]+)"/', $site->request('?route=mail&folder=published'), $token);
+            $site->csrf = $token[1];
+            $site->request($mail, ['action'=>'saveConnection','reference'=>'preview','name'=>'Preview','mode'=>'capture',
+                'from'=>'preview@example.org','interval'=>'10']);
+            $history = json_decode($site->request($mail, ['action'=>'test','reference'=>'preview','to'=>'check@example.org',
+                'simulation'=>'temporary','subject'=>'Retry check','text'=>'Keep the submission.']), true, flags:JSON_THROW_ON_ERROR);
+            $job = array_values(array_filter($history['jobs'], static fn($item) => $item['subject'] === 'Retry check'))[0];
+            self::assertSame('retry', $job['state']);
+            $site->request($mail, ['action'=>'retry','id'=>$job['id']]);
+            $site->request($mail, ['action'=>'process']);
+            $captured = json_decode($site->request($mail . '&message=' . $job['id']), true, flags:JSON_THROW_ON_ERROR);
+            self::assertSame('captured', $captured['message']['state']);
+            $site->request($mail, ['action'=>'saveDefaults','execution'=>'cron']);
+            $scheduled = json_decode($site->request($mail, ['action'=>'test','reference'=>'preview','to'=>'check@example.org',
+                'simulation'=>'temporary','subject'=>'Scheduled capture','text'=>'The CLI can retry this.']), true, flags:JSON_THROW_ON_ERROR);
+            $scheduledJob = array_values(array_filter($scheduled['jobs'], static fn($item) => $item['subject'] === 'Scheduled capture'))[0];
+            $site->request($mail, ['action'=>'retry','id'=>$scheduledJob['id']]);
+            $cron = proc_open([PHP_BINARY, $this->root . '/published/forms.php', 'cron', $this->root],
+                [0=>['file','/dev/null','r'], 1=>['pipe','w'], 2=>['pipe','w']], $pipes);
+            self::assertIsResource($cron);
+            fclose($pipes[1]);
+            $errors = stream_get_contents($pipes[2]);
+            fclose($pipes[2]);
+            self::assertSame(0, proc_close($cron), $errors);
+            $scheduled = json_decode($site->request($mail . '&message=' . $scheduledJob['id']), true, flags:JSON_THROW_ON_ERROR);
+            self::assertSame('captured', $scheduled['message']['state']);
+            $site->request($mail, ['action'=>'test','reference'=>'preview','to'=>'check@example.org','subject'=>'Preview check',
+                'text'=>'Local preview', 'html'=>'<p>Open the <a href="http://localhost/check">test link</a></p><img src="https://example.org/blocked.png">',
+                'attachmentName'=>'sample.txt','attachmentBytes'=>base64_encode('Attachment body')]);
+            $site->request('?route=formInbox&folder=published', ['action'=>'enableSqlite'],409);
+            $backup = $site->request('?route=formInbox&folder=published&list=backup');
+            self::assertStringStartsWith("filemagician-form-inbox/1\n", $backup);
+            self::assertStringNotContainsString('Retry check', $backup);
+            $viewer->request('?route=formInbox&view=mail&project=published', ['action'=>'process'],403);
+
+            $restoreFile = $this->home . '/inbox.ndjson';
+            file_put_contents($restoreFile, $backup);
+            mkdir($this->root . '/restored');
+            copy($this->root . '/published/forms.php', $this->root . '/restored/forms.php');
+            $page->locator('#inboxFolder')->fill('restored');
+            $page->click('#builderFormInbox button[type=submit]');
+            $page->waitForSelector('#inboxBackend:has-text("Private file storage")');
+            $page->locator('#inboxEnableSqlite')->click();
+            $page->waitForSelector('#inboxBackend:has-text("SQLite storage")');
+            $page->locator('#inboxRestore')->setInputFiles($restoreFile);
+            $page->waitForSelector('#inboxStatus:has-text("Restored 7 submissions")');
+            $page->locator('#inboxRestore')->setInputFiles($restoreFile);
+            $page->waitForSelector('#inboxStatus:has-text("Kept 7 matching entries")');
+            $restored = json_decode($site->request('?route=formInbox&folder=restored'), true, flags:JSON_THROW_ON_ERROR);
+            self::assertSame(7, $restored['total']);
+            self::assertSame(1, count(array_filter($restored['items'], static fn($item) => $item['read'])));
+            $guest->request('restored/' . $form->getAttribute('action'), $post);
+            $received = json_decode($site->request('?route=formInbox&folder=restored'), true, flags:JSON_THROW_ON_ERROR);
+            self::assertSame('sqlite', $received['storage']);
+            self::assertSame(8, $received['total']);
+
+            $page->goto($site->url . '?route=mail&folder=published');
+            $page->waitForSelector('#mailMode:has-text("Capture environment")');
+            $page->getByRole('button',['name'=>'Retry check · check@example.org'])->click();
+            $page->waitForSelector('#mailPreviewText:has-text("Keep the submission.")');
+            $page->getByRole('button',['name'=>'Preview check · check@example.org'])->click();
+            $page->waitForSelector('#mailChecks a[href="http://localhost/check"]');
+            $page->waitForSelector('#mailChecks button:has-text("sample.txt")');
+            self::assertStringNotContainsString('blocked.png', $page->locator('#mailPreviewHtml')->getAttribute('srcdoc'));
+            $page->getByRole('button',['name'=>'Mobile HTML'])->click();
+            self::assertNotNull($page->locator('#mailPreviewHtml')->getAttribute('data-mobile'));
+            $page->getByRole('button',['name'=>'Raw MIME'])->click();
+            $page->waitForSelector('#mailPreviewText:has-text("sample.txt")');
+            foreach ([390, 768, 1440] as $width) {
+                $page->setViewportSize($width,900);
+                $layout = $page->evaluate('() => ({content:document.querySelector(".mailWorkspace").scrollWidth, viewport:innerWidth})');
+                self::assertLessThanOrEqual($layout['viewport'], $layout['content'], 'Mail workspace at ' . $width . ' px');
+            }
         } finally {
             $driver->close();
         }

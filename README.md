@@ -44,7 +44,7 @@ fileMagician.zip
 └── THIRD-PARTY-LICENSES.txt
 ```
 
-The release builder combines the license texts of the browser dependencies into `THIRD-PARTY-LICENSES.txt` inside the ZIP. Development builds skip this step. The browser tab icon and footer logo are served from the versioned `img/` folder. The root `favicon.ico` remains available for browsers that request it automatically.
+The release builder combines the license texts of the bundled browser dependencies and PHPMailer into `THIRD-PARTY-LICENSES.txt` inside the ZIP. Development builds skip this step. The browser tab icon and footer logo are served from the versioned `img/` folder. The root `favicon.ico` remains available for browsers that request it automatically.
 
 Edit the documented modules under `src/` and rebuild. The web server serves the static files directly. The ZIP excludes the source tree, package managers, tests, credentials, user files and history. The release needs no Composer installation on the server.
 
@@ -109,9 +109,9 @@ Pushes limited to Markdown, tests, or the release workflow do not trigger a rele
 1. Add a **Contact form** or **Newsletter signup**. In the block inspector, click or drag fields into the form. Set unique submission names, required fields, choices, text lengths and numeric limits. **Show field when** makes a field depend on a checkbox, radio group or dropdown. You can also enable **Newsletter signup** in a shared footer.
 2. Choose **Send submissions to → PHP inbox on my host** and set the success message. **External URL** remains available for existing services. An empty external URL disables submission. Preview never sends data.
 3. Export the site ZIP and upload the whole site, including `forms.php`, to a PHP 8.1+ host. Keep the site in a separate folder from the fileMagician application. The handler needs permission to create a private folder beside the web root. It requires no database, shell or external service. Test a real submission after deployment.
-4. Open **Page Builder → Form inbox** in fileMagician on that host. The deployed folder must be inside both its workspace and the same document root. Enter its workspace-relative path or leave it blank for the workspace root. Read, mark or delete submissions there. **Download newsletter emails (CSV)** includes unique addresses from the first required, always-visible email field of each retained newsletter signup across all pages. Contact emails are excluded. This collects signups without sending mail or verifying ownership of addresses.
+4. Open **Page Builder → Form inbox** in fileMagician on that host. The deployed folder must be inside the workspace and the configured public document root. Enter its workspace-relative path or leave it blank for the workspace root. Use the deployment guide if the editor runs on a separate subdomain. Read, mark or delete submissions there. **Download newsletter emails (CSV)** includes unique addresses from the first required, always-visible email field of each retained newsletter signup across all pages. Contact emails are excluded. This collects signups without sending mail or verifying ownership of addresses.
 
-Submissions are JSON files under `.filemagician-forms-<hash>` beside the web root, keyed by the absolute deployment folder. Redeploying to the same path keeps the inbox. Moving a site changes the key. Back up the private folder separately and remove records you no longer need. Deleting a draft does not delete submissions. The handler accepts up to 128 KiB per request, eight submissions per minute per client address, 120 per minute per site and 5,000 stored submissions per site. When full, export needed data and delete old entries to resume collection.
+Submissions use private files by default. Choose **Use SQLite** in Form inbox before accepting submissions if the host supports PDO SQLite. The inbox key follows the absolute deployment folder. Redeploying to the same path keeps the inbox. Use **Download backup** and **Restore backup** to move submissions to a new deployment. Mail settings, delivery tests, and Mail Catcher are available from **Mail**. [Mail setup, queue processing, and inbox backups](DEPLOY.md#configure-mail-for-an-exported-site) Deleting a draft does not delete submissions. The handler accepts up to 128 KiB per request, eight submissions per minute per client address, 120 per minute per site and 5,000 stored submissions per site. When full, export needed data and delete old entries to resume collection.
 
 ### Source control, recovery, and activity
 
@@ -288,7 +288,7 @@ Vite watches the frontend modules in [src/](src/) and rebuilds when you save cha
 
 Use PHP 8.4.1 or newer in the 8.x series and Node.js 22.12 or newer with npm. Use a current browser with support for popovers and CSS container queries. PHP needs sessions and Fileinfo. Enable ZIP, Phar and zlib for archive support. The editor reads text files up to 16 MiB. Uploads are limited to 50 MB per file and PHP’s configured request limits. Install GD for resized thumbnails. Composer 2 installs test dependencies on the build machine.
 
-The release ZIP has no Composer runtime dependencies. The locked PHPUnit 13 test dependency requires PHP 8.4.1; the application also uses PHP 8.4's driver-specific MySQL PDO constants. Older PHP versions are not currently supported or tested.
+The release and exported form receiver bundle PHPMailer. Composer is needed on the build machine. The locked PHPUnit 13 test dependency requires PHP 8.4.1; the application also uses PHP 8.4's driver-specific MySQL PDO constants. Older PHP versions are not currently supported or tested.
 
 ```sh
 git clone https://github.com/RN-Kushwaha/fileMagician.git

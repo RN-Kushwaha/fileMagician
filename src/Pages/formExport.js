@@ -1,5 +1,3 @@
-import storage from './FormStorage.php?raw';
-import receiver from './submit.php.txt?raw';
 import { formTypes, maxFormFields } from './formFields.js';
 
 // Inspect the final markup so shared layouts, overrides and custom HTML use the
@@ -49,6 +47,7 @@ export function connectForms(doc,page,forms) {
         const id = page.slice(0,-5) + '-' + (index + 1);
         forms.set(id,{
             page, fields, kind, email,
+            connection:/^[a-z][a-z0-9-]{0,39}$/.test(attr('data-fm-connection') ?? '') ? attr('data-fm-connection') : '',
             title:all('h2,h3')[0]?.textContent.trim() || attr('aria-label') || 'Form',
             success:attr('data-success') || 'Thank you. Your submission has been received.',
         });
@@ -62,11 +61,4 @@ export function connectForms(doc,page,forms) {
         Element.prototype.append.call(form,check);
     }
     return targets.length > 0;
-}
-
-export function formHandler(forms) {
-    const bytes = new TextEncoder().encode(JSON.stringify(Object.fromEntries(forms)));
-    let content = '';
-    for (let i = 0; i < bytes.length; i += 8192) content += String.fromCharCode(...bytes.subarray(i,i + 8192));
-    return storage + receiver.replace('__FORM_SCHEMA__', btoa(content));
 }

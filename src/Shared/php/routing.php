@@ -47,7 +47,7 @@ function routeConfig(): array
             'settings'=>'api/settings', 'server'=>'server', 'image'=>'image', 'imageNew'=>'image/new', 'files'=>'api/files', 'uploads'=>'api/uploads',
             'download'=>'api/download', 'activity'=>'api/activity', 'source'=>'api/source', 'database'=>'database', 'databaseApi'=>'api/database',
             'session'=>'api/session', 'projects'=>'projects', 'notes'=>'api/notes',
-            'builder'=>'builder', 'builderDraft'=>'api/builder', 'formInbox'=>'api/form-inbox'],
+            'mail'=>'mail', 'builder'=>'builder', 'builderDraft'=>'api/builder', 'formInbox'=>'api/form-inbox'],
         'project' => Projects::slug(),
         'projectId' => Projects::id(),
         'fileReads' => ['get_node'=>'node', 'get_content'=>'content'],

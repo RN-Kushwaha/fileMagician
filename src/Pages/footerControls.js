@@ -2,7 +2,7 @@ import { deliveryControls } from './formDelivery.js';
 import { brandIcon, paymentIcons, socialIcons } from './brandIcons.js';
 import { newsletterPositions, profileUrl, readFooterOptions, signupUrl, socialStyles } from './footerOptions.js';
 
-export function editFooterOptions(parent,block,remember,changed) {
+export function editFooterOptions(parent,block,remember,changed,mailUrl) {
     const settings = readFooterOptions(block.footerOptions);
     function save() {
         block.footerOptions = settings;
@@ -117,7 +117,7 @@ export function editFooterOptions(parent,block,remember,changed) {
         const valid = signupUrl(field.value);
         field.setAttribute('aria-invalid',!!field.value && !valid);
     });
-    deliveryControls(fields,settings,external,remember,save);
+    deliveryControls(fields,settings,external,remember,save,mailUrl);
 
     const payments = panel('Payment icons');
     const list = document.createElement('div');

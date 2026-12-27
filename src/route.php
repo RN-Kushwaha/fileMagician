@@ -37,6 +37,7 @@ $routes = [
     'projects' => [['GET','POST'], static function () { require __DIR__ . '/Settings/projects.php'; }],
     'notes' => [['GET','POST'], handleNotesRequest(...)],
     'builderDraft' => [['GET','POST'], handleNotesRequest(...)],
+    'mail' => [['GET'], static function () { require __DIR__ . '/Mail/page.php'; }],
     'formInbox' => [['GET','POST'], static function () { require __DIR__ . '/Pages/inbox.php'; }],
     'builder' => [['GET'], static function () { require __DIR__ . '/Pages/builder.php'; }],
     'manager'  => [['GET'], static function () {
@@ -150,9 +151,9 @@ $installationSettings = $route === 'settings'
     && ($_SERVER['REQUEST_METHOD'] === 'GET' || ($_GET['section'] ?? null) === 'backup');
 if (FileMagician\Storage\Projects::id() === null
     && !$installationSettings
-    && in_array($route, ['manager','files','download','uploads','image','source','activity','server','settings','database','databaseApi','formInbox'], true)
+    && in_array($route, ['manager','files','download','uploads','image','source','activity','server','settings','database','databaseApi','formInbox','mail'], true)
     && FileMagician\Storage\Projects::managed()) {
-    if ($_SERVER['REQUEST_METHOD'] === 'GET' && in_array($route, ['manager','image','server','database'], true)) {
+    if ($_SERVER['REQUEST_METHOD'] === 'GET' && in_array($route, ['manager','image','server','database','mail'], true)) {
         header('Location: ' . routeUrl('projects'));
         exit;
     }

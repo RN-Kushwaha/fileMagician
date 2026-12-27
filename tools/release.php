@@ -19,7 +19,7 @@ $files = [
 ];
 foreach (['appearance', 'icons', 'shared', 'system', 'systemView', 'api', 'activity', 'settings', 'editor-preferences', 'preferences', 'keybindings', 'panels', 'loading', 'screen', 'sidebar-width', 'not-found', 'office-worker', 'ace-loader', 'ace', 'ace-web', 'ace-code', 'ace-php', 'ext-prompt',
           'worker-css', 'worker-html', 'worker-javascript', 'worker-json', 'worker-php', 'worker-xml', 'worker-yaml', 'workspace-picker',
-          'database-workspace', 'sidebarResize', 'editorSidebars', 'page-builder', 'builder-preview', 'builder-runtime', 'design-library', 'project-notes', 'clipboard', 'download', 'toast'] as $script) {
+          'mail', 'database-workspace', 'sidebarResize', 'editorSidebars', 'page-builder', 'builder-preview', 'builder-runtime', 'formReceiver', 'design-library', 'project-notes', 'clipboard', 'download', 'toast'] as $script) {
     $files[] = "public/assets/js/$script.js";
 }
 
@@ -46,6 +46,9 @@ foreach ($manifest['dependencies'] as $name => $version) {
     $notices .= "\n" . str_repeat('=', 72) . "\n$name $version\n\n$text\n";
 }
 
+$mailLicense = file_get_contents('vendor/php/phpmailer/phpmailer/LICENSE');
+if (!$mailLicense) throw new RuntimeException('Cannot read the PHPMailer license.');
+$notices .= "\n" . str_repeat('=', 72) . "\nPHPMailer (https://github.com/PHPMailer/PHPMailer)\n\n" . $mailLicense;
 $program = (new Bundle())->compile();
 // Fingerprint the packaged inputs even for tagged releases, for precise bug reports.
 $digest = hash_init('sha256');

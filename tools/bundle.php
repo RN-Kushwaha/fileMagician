@@ -74,9 +74,13 @@ final class Bundle
         $entry = $this->inline('public/index.php');
         $program = '<?php declare(strict_types=1);namespace {const FM_PACKAGED=true;'
             . implode('', $this->constants) . '}';
+        foreach (['Exception', 'SMTP', 'PHPMailer'] as $class) {
+            $body = $this->source("vendor/php/phpmailer/phpmailer/src/$class.php");
+            $program .= preg_replace('/^namespace ([^;]+);/', 'namespace $1{', $body) . '}';
+        }
         foreach (['Archives/ArchiveExtractor', 'Archives/BackupVerification', 'Archives/ZipCreator', 'Auth/Setup', 'Database/MySqlBrowser', 'Database/ConnectionStore', 'Database/DatabaseObjects', 'Database/ObjectDefinition', 'Database/SelectQuery', 'Database/TableRows', 'Database/SchemaChanges', 'Database/SqlMutation', 'Files/Workspace', 'Images/Images', 'Images/ImageEdits',
                   'Files/PublishBatch', 'Files/WorkspaceSearch', 'SourceControl/Git', 'SourceControl/Snapshots', 'SourceControl/Checkpoints',
-                  'Pages/FormStorage', 'Server/IniSettings', 'Server/BuildInfo', 'Storage/Database', 'Storage/Activity', 'Storage/Projects', 'Storage/ProjectNotes', 'Storage/State', 'Storage/Config', 'Storage/Storage', 'Uploads/Uploads'] as $module) {
+                  'Pages/FormStorage', 'Pages/FormEntries', 'Pages/InboxBackup', 'Mail/Connections', 'Mail/SmtpAttempt', 'Mail/Transport', 'Mail/DeliveryQueue', 'Server/IniSettings', 'Server/BuildInfo', 'Storage/Database', 'Storage/Activity', 'Storage/Projects', 'Storage/ProjectNotes', 'Storage/State', 'Storage/Config', 'Storage/Storage', 'Uploads/Uploads'] as $module) {
             $body = $this->source("src/$module.php");
             if (!str_starts_with($body, 'namespace ')) throw new RuntimeException("Missing namespace in $module");
             $program .= preg_replace('/^namespace ([^;]+);/', 'namespace $1{', $body) . '}';

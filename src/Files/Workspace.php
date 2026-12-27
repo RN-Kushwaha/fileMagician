@@ -46,6 +46,7 @@ final class Workspace
         if (!$path || !is_dir($path)) {
             throw new RuntimeException('Configure an existing workspace directory.');
         }
+        if (self::isPrivateFormPath($path)) throw new RuntimeException('Private form storage is unavailable as a workspace.', 403);
         $this->root = $path;
         $this->applicationPaths = self::applicationPaths($path);
         $write = PHP_SAPI === 'cli' || $_SERVER['REQUEST_METHOD'] !== 'GET';
@@ -65,6 +66,11 @@ final class Workspace
         return $path === $dir || str_starts_with($path, rtrim($dir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR);
     }
 
+    private static function isPrivateFormPath(string $path): bool
+    {
+        return preg_match('~(?:^|/)\.filemagician-forms-[a-f0-9]{64}(?:/|$)~i', $path) === 1;
+    }
+
     /** Exclude the installed app while leaving its neighboring website files editable. */
     private static function applicationPaths(string $root): array
     {
@@ -82,7 +88,7 @@ final class Workspace
 
     public static function isSiteWorkspace(string $path, string $site): bool
     {
-        if (!self::inside($path, $site)) return false;
+        if (!self::inside($path, $site) || self::isPrivateFormPath($path)) return false;
         foreach (self::applicationPaths($site) as $protected) {
             if (self::inside(strtolower($path), strtolower($protected))) return false;
         }
@@ -91,6 +97,7 @@ final class Workspace
 
     private function isApplicationPath(string $path, bool $includeParents = false): bool
     {
+        if (self::isPrivateFormPath($path)) return true;
         foreach ($this->applicationPaths as $protected) {
             if (self::inside(strtolower($path), strtolower($protected))
                 || ($includeParents && self::inside(strtolower($protected), strtolower($path)))) return true;

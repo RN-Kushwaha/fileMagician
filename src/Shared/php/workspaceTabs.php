@@ -26,6 +26,8 @@ function renderWorkspaceTabs(string $standalonePage, bool $isStudio, array $proj
     <a id="sidebarBuilder" href="<?= h(routeUrl('builder', $projectFrom === null ? ['scope'=>'account'] : [])) ?>"
        <?= $standalonePage === 'builder' ? 'aria-current="page"' : 'target="_blank" rel="noopener"' ?>
        aria-label="<?= $standalonePage === 'builder' ? 'Page builder' : 'Page builder (opens in a new tab)' ?>" title="Page builder"><?= titlebarIcon('layout-template') ?></a>
+    <a id="sidebarMail" href="<?= $workspaceLink('mail') ?>"
+       <?= $standalonePage === 'mail' ? 'aria-current="page"' : 'target="_blank" rel="noopener"' ?> aria-label="Mail" title="Mail"><?= titlebarIcon('mail') ?></a>
     <a id="sidebarDatabase" href="<?= $workspaceLink('database') ?>"
        <?= $standalonePage === 'database' ? 'aria-current="page"' : 'target="_blank" rel="noopener"' ?> aria-label="Database" title="Database"><?= titlebarIcon('database') ?></a>
     <a id="sidebarProjects" href="<?= h($projectsLink) ?>"

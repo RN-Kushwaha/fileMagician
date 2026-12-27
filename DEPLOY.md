@@ -128,6 +128,41 @@ FILEMAGICIAN_PROJECTS={"Main site":{"root":"/home/account/public_html","mode":"l
 
 The installed CLI recovery command uses explicit PHP environment settings because it has no web document root.
 
+## Configure mail for an exported site
+
+Upload the site ZIP, including its new `forms.php` and `PHPMailer-LICENSE.txt`. Keep the exported site under the workspace you manage. In fileMagician, open **Mail** and enter the deployed folder relative to the workspace. Leave it blank to manage the workspace root. In a subfolder, enable **Use connections and defaults from the project root** if the site should share its project's connections. A site connection with the same reference takes precedence. A host can provide separate defaults for local and hosted use. Both the application and receiver must have access to the private directory assigned to that deployment.
+
+For an editor on a different subdomain, set `FILEMAGICIAN_FORM_ROOT` in the editor's private INI or PHP environment to the deployed site's actual document root. Keep `FILEMAGICIAN_ROOT` pointed at the workspace the editor may manage. The public receiver uses its own web server's document root. The two configurations must resolve the same absolute deployed folder and private sibling directory. The web processes must be able to share that directory without serving it through either document root. An install with neither shared private storage nor a common host can still collect submissions on the deployment host.
+
+1. Create a named connection and copy its reference into the PHP form's **Mail connection reference** field if it should override the site default. The ZIP carries the reference. Bind it on the deployment host by creating a connection with that reference in Mail settings.
+2. Choose Disabled, Capture, PHP `mail()`, or authenticated SMTP. Mail offers editable SMTP presets for Brevo, Postmark, Amazon SES, SendGrid and Resend. Use the endpoint and credentials for your provider and region. Confirm the From address with the provider. SMTP uses a public DNS hostname, verified TLS, and PHP OpenSSL with outbound socket access. PHP `mail()` requires a working local mail service. [PHPMailer](https://github.com/PHPMailer/PHPMailer/)
+3. Choose **Check connection**, then enter an explicit test recipient. Hosted mail and SMTP require confirmation before sending a real message. **Accepted** means the local service or SMTP server accepted the handoff. The interface shows delivery or bounce evidence only when a transport can provide it.
+4. Open **Mail Catcher** to inspect a captured message. It shows desktop or mobile HTML, plain text, headers, MIME, links and optional test attachments. Use Download EML to keep a local copy. Links open only when selected. Enter a verification or reset URL in a test message to exercise the endpoint on a local site.
+
+On PHP's built-in server, the receiver captures intake previews by default and uses a non-deliverable placeholder recipient. Set `FILEMAGICIAN_MAIL_MODE=capture` in the public site's PHP environment for a hosted staging copy. In a Capture environment, connecting a live provider still captures tests. Set an intake test recipient to inspect submissions with a named Capture connection on a hosted site. A deployed reference that has no binding appears as disabled in the queue. The receiver stores contact submissions before it queues mail. To test a local ZIP, serve the extracted folder as its own PHP document root. Point the editor's `FILEMAGICIAN_ROOT` and `FILEMAGICIAN_FORM_ROOT` at that folder so Mail can read the receiver's private storage. Live form notifications and acknowledgement actions are separate roadmap features.
+
+### Process and retain mail
+
+Transport tests attempt delivery immediately. The queue records each attempt with a redacted outcome. Manual processing attempts one due job. Request-triggered processing runs due work when a valid form submission reaches the site. Queue retries can run late on idle sites. Temporary failures use the configured interval and attempt limit. A configured live fallback is eligible only after a confirmed failure. Review uncertain jobs with your provider before sending another copy.
+
+On hosts that support scheduled commands, set the execution method to **Cron** and run:
+
+```sh
+php /absolute/path/to/site/forms.php cron /absolute/document/root --allow-live
+```
+
+For a supervised worker, select **Background worker** and replace `cron` with `worker`. The command checks at most five jobs per pass. The worker waits five seconds before its next pass. Omit `--allow-live` in local or staging commands. Existing Capture jobs stay captured even when live processing is enabled. Mail shows the configured processing method and last run.
+
+The queue and credentials live in owner-only files in the private form directory. Rotate credentials by editing the connection and supplying new values. Mail history has a 500-job limit. Completed history is pruned as mail is queued according to the site's retention setting. **Clear captured messages** removes the test copies. **Clear finished history** removes accepted, failed, disabled and cancelled jobs. Deleting a submission removes its inbox record. Captured messages and delivery history have their own retention. Host backups of the entire private directory include credentials and message content, so restrict access to those backups.
+
+### Choose storage and back up a form inbox
+
+**Form inbox → Download backup** exports submissions and read state as a portable NDJSON file. Keep it private. It contains submitted answers. The backup excludes mail settings, credentials, and queue history.
+
+A fresh deployment uses private files by default. To use SQLite, enable PDO SQLite in both the receiver and application PHP environments, then select **Use SQLite** in Form inbox before opening the site to submissions.
+
+Before moving a site or changing hosts, download its inbox backup. Deploy to the new folder, open it in Form inbox, and use **Restore backup**. Restore merges by submission ID and keeps existing records for duplicates. Check the resulting count and read state before retiring the old site. The upload is subject to the host's PHP limits. For a large inbox, ask the host to raise those limits. Recreate mail connections privately on the destination. To retain pending jobs and mail history on the same host, ask the host administrator to make a protected copy of the original private directory while receipt and queue processing are stopped. Check the new environment's mode and sender bindings before resuming processing.
+
 ## Host requirements and troubleshooting
 
 - PHP needs sessions, JSON and Fileinfo. Enable ZIP, Phar and zlib for archive support and GD for resized thumbnails. Use a private PHP account and local storage with working file locks, hard links and atomic rename.

@@ -27,6 +27,13 @@ function pageReturnUrl(array $query): ?string
         }
         return routeUrl('projects', $params + $drawer);
     }
+    if ($route === 'mail') {
+        $folder = $query['folder'] ?? null;
+        $params = validWorkspaceItem($folder) ? ['folder'=>$folder] : [];
+        $submission = $query['submission'] ?? null;
+        if (is_string($submission) && preg_match('/^\d{10}-[a-f0-9]{24}$/D', $submission)) $params['submission'] = $submission;
+        return routeUrl('mail', $params + $drawer);
+    }
     if ($route === 'builder') {
         if (($query['scope'] ?? null) === 'account' || !isset($drawer['project'])) $drawer['scope'] = 'account';
         return routeUrl('builder', $drawer);
@@ -144,7 +151,7 @@ function validateAuthBack(mixed $back): ?string
         $query .= '&route=' . $route . '&' . $key . '=' . $value;
     } elseif ($path === $newImage) {
         $query .= '&route=imageNew';
-    } elseif (in_array($path, [$root . 'image', $root . 'server', $root . 'database', $root . 'projects', $root . 'builder'], true)) {
+    } elseif (in_array($path, [$root . 'image', $root . 'server', $root . 'database', $root . 'projects', $root . 'builder', $root . 'mail'], true)) {
         $query .= '&route=' . substr($path, strlen($root));
     } elseif ($path !== '' && $path !== './' && $path !== $root) return null;
     $separators = substr_count($query, '&') + substr_count($query, ';');

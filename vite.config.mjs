@@ -26,6 +26,7 @@ export default defineConfig({
         rolldownOptions: {
             input: {
                 appearance: 'src/Shared/js/appearance.js',
+                mail: 'src/Mail/workspace.js',
                 manager: 'src/Files/main.js',
                 'page-builder': 'src/Pages/builder.js',
                 'builder-preview': 'src/Pages/previewPage.js',

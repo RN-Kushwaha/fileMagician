@@ -844,7 +844,7 @@ function inspect() {
             syncSource(true);
             updatePreview();
         };
-        editFooterOptions(settings,block,remember,refreshFooter);
+        editFooterOptions(settings,block,remember,refreshFooter,routeUrl('mail'));
         editFooterGroups(settings,block,site.pages,remember,refreshFooter);
     }
     const imageColumns = block.type === 'columns' && block.layout?.startsWith('image-');
@@ -929,7 +929,7 @@ function inspect() {
             syncSource(true);
             updatePreview();
         };
-        deliveryControls(settings,block,settings.querySelector('[data-property="action"]').closest('label'),remember,refresh);
+        deliveryControls(settings,block,settings.querySelector('[data-property="action"]').closest('label'),remember,refresh,routeUrl('mail'));
         addFormControls(settings,block,remember,refresh,startDrag,endDrag);
     }
 }

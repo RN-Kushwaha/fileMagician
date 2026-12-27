@@ -1,4 +1,4 @@
-import { connectForms, formHandler } from './formExport.js';
+import { connectForms } from './formExport.js';
 import { pageFilename, pageMetadata, publishingFiles, readAppearance, siteAdditions, themeSwitchMarkup, placeThemeSwitch } from './publishing.js';
 import { assetUrl } from '../Shared/js/routes.js';
 import { blockContent, pageHtml, renderBlock, siteScript, siteStyles } from './layout.js';
@@ -293,6 +293,9 @@ export async function exportSite(site, workspaceMedia) {
         files.set(output,content);
     }
     files.set('index.html',home[2]);
-    if (forms.size) files.set('forms.php',formHandler(forms));
+    if (forms.size) {
+        const {addFormReceiver} = await import('./formReceiver.js');
+        addFormReceiver(files,forms);
+    }
     return archive(files);
 }

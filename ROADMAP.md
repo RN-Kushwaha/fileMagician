@@ -373,9 +373,9 @@ The diagram in section 10 shows the original product concept. Its branches descr
 
 **Deployment boundary** — The ZIP carries form definitions, selected actions, required template content and connection references. Resolve secrets privately on the destination host. If a reference is missing, retain the submission, show the owner which connection needs setup and keep the affected action from sending. An external URL continues to hand processing to that service. fileMagician cannot claim receipt or delivery for that path without a separate integration.
 
-### Storage compatibility and delivery recovery
+### Submission storage and delivery recovery
 
-Today the PHP receiver and Form inbox share private, per-deployment JSON files. The folder key depends on the absolute deployment path. Preserve that history through upgrades, document path changes and keep draft deletion separate from submission deletion. SQLite is proposed for searchable history and coordinated writes. The file-backed path must keep working on hosts without the extension.
+The PHP receiver and Form inbox share private, per-deployment storage keyed by the absolute deployment path. File storage is the default. A new inbox can use SQLite when PDO SQLite is available. Keep draft deletion separate from submission deletion and support portable inbox backups for site moves.
 
 | Records | What must remain linked |
 | --- | --- |
@@ -394,6 +394,13 @@ Save the enquiry before contacting any provider. Recover interrupted work withou
 | Basic shared hosting | Attempt immediately after saving, retry on later requests or by manual action | Idle sites may have overdue jobs. Show the last run, queue age and a manual processing control. |
 | Shared hosting with cron | Run due jobs at configured intervals | Show the interval and last successful run. Timing depends on the host's scheduler. |
 | VPS or dedicated server | Optional continuous worker | Show worker health and recover interrupted jobs after restart. |
+
+### Phase 1 deployment decisions
+
+- Keep file storage as the default and offer SQLite for empty inboxes. Both storage options support portable backups for site moves. The pre-production scope excludes legacy JSON migration.
+- Resolve a named connection through the deployed site's owner-only settings. A site can explicitly inherit named connections and environment defaults from its project root. The exported PHP receiver locates settings with the existing absolute-path key. An editor on another subdomain can specify the public site's document root through private host configuration.
+- Bundle PHPMailer for TLS SMTP and MIME. Treat transport acceptance as a handoff. A claim that expires in flight requires operator review. Keep capture jobs out of live transports and require explicit live replay. Intake previews use a durable intent tied to the stored submission.
+- The Phase 1 Mail Catcher can inspect test links and capture a sample attachment. Verification and subscription actions belong to their later tracker rows. [Deployment and operation](DEPLOY.md#configure-mail-for-an-exported-site)
 
 ### Mail settings, templates and local testing
 
@@ -466,30 +473,30 @@ See [Page Builder forms on shared hosting](README.md#page-builder-forms-on-share
 
 | ID | Feature | Completion criteria | Status |
 | --- | --- | --- | --- |
-| S01 | Optional SQLite storage | Store submissions, answers, timestamps and status by deployed site. Keep private file storage usable on hosts without SQLite. Both the exported receiver and inbox use the selected store. | Planned |
-| S02 | Migration and recovery | Import existing JSON without duplicates. Preserve IDs and read state, verify totals, support backup and restore, and document moving a site to a different path. | Planned |
-| S03 | Outgoing queue | Save the submission before delivery. Track each action separately, prevent duplicate dispatch on retries, recover interrupted jobs and flag uncertain outcomes for review. | Planned |
-| S04 | Shared hosting execution | Support immediate sending, request-triggered retries, manual processing, optional cron and a background worker. Show the active method and last run. Explain timing limits when no scheduler is available. | Planned |
-| S05 | Delivery history | Show queued, attempted, accepted, failed and retry states per submission. Show delivery or bounce only with supporting evidence. Allow controlled retries and cancellation of queued jobs. | Planned |
+| S01 | Optional SQLite storage | Store submissions, answers, timestamps and status by deployed site. Keep private file storage usable on hosts without SQLite. Both the exported receiver and inbox use the selected store. | Done |
+| S02 | Backup and recovery | Preserve IDs and read state, verify totals, restore backups without duplicates, and document moving a site to a different path. | Done |
+| S03 | Outgoing queue | Save the submission before delivery. Track each action separately, prevent duplicate dispatch on retries, recover interrupted jobs and flag uncertain outcomes for review. | Done |
+| S04 | Shared hosting execution | Support immediate sending, request-triggered retries, manual processing, optional cron and a background worker. Show the active method and last run. Explain timing limits when no scheduler is available. | In progress · Local CLI processing verified. Verify scheduled execution on a hosted deployment. |
+| S05 | Delivery history | Show queued, attempted, accepted, failed and retry states per submission. Show delivery or bounce only with supporting evidence. Allow controlled retries and cancellation of queued jobs. | Done |
 
 ### P1 · Mail settings and transport
 
 | ID | Feature | Completion criteria | Status |
 | --- | --- | --- | --- |
-| M01 | Central connection manager | Configure named connections in Mail settings or directly from Page Builder. Select defaults per project, site and environment, with per-action overrides. | Planned |
-| M02 | Delivery methods | Offer Disabled, Capture, PHP `mail()` and authenticated SMTP. Configure sender name, From, Reply-To, host, port, TLS, authentication and timeout. Explain unavailable host features. | Planned |
-| M03 | Provider presets | Provide editable SMTP presets for Brevo, Postmark, Amazon SES, SendGrid and Resend. Keep custom SMTP available. Track provider-specific API support separately. | Planned |
-| M04 | Deployment setup | Export connection references only. Let the owner bind them to private credentials on the destination host without shell access. Missing connections keep submissions available and surface a setup warning. | Planned |
-| M05 | Test email and diagnostics | Check configuration and connection, then send to an explicitly chosen test address. Show capture, transport acceptance or failure, with actionable errors and redacted logs. | Planned |
-| M06 | Sending controls | Configure daily limits, timeouts, retry intervals and maximum attempts. Allow explicit fallback only for confirmed failures. Never route disabled or captured mail to a live provider. | Planned |
+| M01 | Central connection manager | Configure named connections in Mail settings or directly from Page Builder. Select defaults per project, site and environment, with per-action overrides. | Done |
+| M02 | Delivery methods | Offer Disabled, Capture, PHP `mail()` and authenticated SMTP. Configure sender name, From, Reply-To, host, port, TLS, authentication and timeout. Explain unavailable host features. | In progress · Capture verified. Verify PHP mail and authenticated SMTP with a configured host. |
+| M03 | Provider presets | Provide editable SMTP presets for Brevo, Postmark, Amazon SES, SendGrid and Resend. Keep custom SMTP available. Track provider-specific API support separately. | Done |
+| M04 | Deployment setup | Export connection references only. Let the owner bind them to private credentials on the destination host without shell access. Missing connections keep submissions available and surface a setup warning. | Done |
+| M05 | Test email and diagnostics | Check configuration and connection, then send to an explicitly chosen test address. Show capture, transport acceptance or failure, with actionable errors and redacted logs. | In progress · Capture verified. Verify connection diagnostics and acceptance using a configured host. |
+| M06 | Sending controls | Configure daily limits, timeouts, retry intervals and maximum attempts. Allow explicit fallback only for confirmed failures. Never route disabled or captured mail to a live provider. | In progress · Retry limits and simulations verified. Verify live daily limits and fallback with a configured host. |
 
 ### P1 · Local mail catcher
 
 | ID | Feature | Completion criteria | Status |
 | --- | --- | --- | --- |
-| C01 | Embedded capture | Default local testing to capture. Show a persistent mode indicator. Generated forms and test emails appear locally with no outbound delivery. | Planned |
-| C02 | Message inspection | Inspect desktop and mobile HTML, plain text, headers, recipients, raw MIME, links and attachments. Check for common spam indicators. Download an EML file and clear test messages. | Planned |
-| C03 | Workflow testing | Exercise verification and reset links locally, simulate temporary and permanent delivery failures, and require explicit confirmation before resending a captured message through a live connection. | Planned |
+| C01 | Embedded capture | Default local testing to capture. Show a persistent mode indicator. Generated forms and test emails appear locally with no outbound delivery. | Done |
+| C02 | Message inspection | Inspect desktop and mobile HTML, plain text, headers, recipients, raw MIME, links and attachments. Check for common spam indicators. Download an EML file and clear test messages. | Done |
+| C03 | Workflow testing | Exercise verification and reset links locally, simulate temporary and permanent delivery failures, and require explicit confirmation before resending a captured message through a live connection. | In progress · Link inspection and failure simulation verified. Verify confirmed replay with a configured live connection. |
 
 ### P2 · Email template designer
 
@@ -551,9 +558,11 @@ Review all safeguards in [9. Security and trust](#9-security-and-trust) and appl
 | Content safety | Escape dynamic values for their destination. Sanitize and isolate incoming HTML, block remote images by default and handle attachments safely. |
 | Privacy | Configure retention and deletion for submissions, messages and logs. Preserve necessary suppression records. Document what backups include. |
 | Local testing | Demonstrate capture without external traffic, test invalid inputs and failed delivery, and verify that retries do not duplicate submissions or messages. |
-| Shared hosting | Test a fresh ZIP deployment without Git, shell, cron or SQLite. Test upgrades with existing JSON inboxes, shared layouts, external endpoints and PHP delivery disabled. |
+| Shared hosting | Test a fresh ZIP deployment without Git, shell, cron or SQLite. Test fresh deployments with both storage options, shared layouts, external endpoints and PHP delivery disabled. |
 
 ### Handoff for the next implementation session
+
+See the Phase 1 deployment decisions above for resolved storage, transport and host configuration choices.
 
 1. Check the tracker and the [current deployment workflow](README.md#page-builder-forms-on-shared-hosting). Start with the first unfinished dependency. Keep completed rows and their IDs when adding or moving work.
 2. Trace the existing [delivery controls](src/Pages/formDelivery.js), [exported schema](src/Pages/formExport.js), [PHP receiver](src/Pages/submit.php.txt), [private storage](src/Pages/FormStorage.php) and [inbox API](src/Pages/inbox.php). These are the integration points for P1.
@@ -562,9 +571,6 @@ Review all safeguards in [9. Security and trust](#9-security-and-trust) and appl
 
 | Open decision | Resolve before | Constraint to preserve |
 | --- | --- | --- |
-| How will an exported receiver locate the host's private configuration and queued work when fileMagician is installed separately or absent? | S01, S03, M04 | Standalone capture continues even if mail setup is incomplete. |
-| How will owners migrate or reconnect a moved site to its existing inbox? | S02 | No silent data loss or access to another site's records. |
-| Which SMTP library, host requirements and credential storage mechanism will be supported? | M02–M04 | No shell dependency for the site owner and no credentials in exported assets. |
 | How will sender identity, consent retention and subscription policies be configured per site? | A02, N01 | Existing email addresses alone do not establish consent. |
 | Which mailbox providers and authentication methods should ship first? | I03–I04 | Receiving mail remains optional and independent of form capture. |
 

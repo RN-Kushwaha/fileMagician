@@ -671,7 +671,8 @@
     overflow-wrap: anywhere;
     header, form, .inboxPaging { display: flex; align-items: center; gap: 6px; }
     h2, input, [role=status] { flex: 1; min-width: 0; margin: 0; }
-    .inboxPaging { margin-block: 12px; color: var(--muted); font-size: 12px; }
+    .inboxPaging { flex-wrap: wrap; margin-block: 12px; color: var(--muted); font-size: 12px; }
+    #inboxRestore { max-width: 100%; }
     details { border-top: 1px solid var(--line); padding-block: 10px; }
     summary { cursor: pointer; font-weight: 600; }
     summary strong { margin-inline-end: 6px; font-size: 11px; color: var(--accent); }

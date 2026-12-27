@@ -1,4 +1,4 @@
-import { byId, request } from '../Shared/js/api.js';
+import { byId, csrf, request } from '../Shared/js/api.js';
 import { routeUrl } from '../Shared/js/routes.js';
 import { confirmRemoval, showPanel } from '../Shared/js/panels.js';
 
@@ -12,6 +12,9 @@ export function mountFormInbox() {
     const prev = byId('inboxPrev');
     const next = byId('inboxNext');
     const filter = byId('inboxFilter');
+    const storage = byId('inboxStorage');
+    const enableSqlite = byId('inboxEnableSqlite');
+    const restore = byId('inboxRestore');
     const controls = panel.querySelector('form');
     let current = 1;
     let busy = false;
@@ -30,7 +33,11 @@ export function mountFormInbox() {
         entry.append(summary);
         const answers = document.createElement('dl');
         for (const answer of item.answers) answers.append(element('dt',answer.label),element('dd',answer.value));
-        entry.append(answers);
+        const delivery = element('a','Delivery history');
+        delivery.href = routeUrl('mail',{folder:folder.value.trim(),submission:item.id.replace(/-read$/,'')});
+        delivery.target = '_blank';
+        delivery.rel = 'noopener';
+        entry.append(answers,delivery);
         if (writable) {
             const read = element('button',item.read ? 'Mark unread' : 'Mark read');
             read.onclick = () => load(current,{id:item.id,action:item.read ? 'unread' : 'read'});
@@ -45,22 +52,40 @@ export function mountFormInbox() {
         }
         return entry;
     }
-    async function load(page,data) {
+    async function load(page,data,upload) {
         if (busy) return;
         busy = true;
         controls.inert = list.inert = true;
         signups.disabled = prev.disabled = next.disabled = true;
         status.textContent = 'Loading submissions…';
         try {
-            const result = await request(routeUrl('formInbox',{folder:folder.value.trim(),filter:filter.value,page}),data);
+            const path = folder.value.trim();
+            const url = routeUrl('formInbox',{folder:path,filter:filter.value,page});
+            let result;
+            if (upload) {
+                const body = new FormData();
+                body.append('action','restore');
+                body.append('backup',upload);
+                result = await request(url,undefined,{method:'POST',headers:{'X-CSRF-Token':csrf},body});
+            } else {
+                result = await request(url,data);
+            }
+            byId('inboxBackend').textContent = result.storage === 'sqlite' ? 'SQLite storage' : 'Private file storage';
+            byId('inboxBackup').href = routeUrl('formInbox',{folder:path,list:'backup'});
+            byId('inboxMail').href = routeUrl('mail',{folder:path});
+            enableSqlite.hidden = !result.canEnableSqlite;
+            byId('inboxRestoreLabel').hidden = !result.writable;
+            storage.hidden = false;
             list.replaceChildren(...result.items.map(item => row(item,result.writable)));
             current = result.page;
             signups.disabled = false;
             status.textContent = result.total ? result.total + (result.total === 1 ? ' submission' : ' submissions') + ' · Page ' + current + ' of ' + result.pages
                 : filter.value === 'unread' ? 'No unread submissions.' : 'No submissions yet. Send a test from the deployed site.';
+            if (result.notice) status.textContent = result.notice + ' ' + status.textContent;
             prev.disabled = current <= 1;
             next.disabled = current >= result.pages;
         } catch (error) {
+            storage.hidden = true;
             status.textContent = error.message;
             list.replaceChildren();
         } finally {
@@ -92,7 +117,13 @@ export function mountFormInbox() {
         }
     };
     controls.onsubmit = event => { event.preventDefault(); load(1); };
+    enableSqlite.onclick = () => load(current,{action:'enableSqlite'});
+    restore.onchange = () => {
+        if (restore.files[0]) void load(1,undefined,restore.files[0]);
+        restore.value = '';
+    };
     folder.oninput = () => {
+        storage.hidden = true;
         list.replaceChildren();
         signups.disabled = prev.disabled = next.disabled = true;
         status.textContent = 'Choose Open to load this folder.';

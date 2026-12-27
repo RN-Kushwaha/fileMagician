@@ -103,7 +103,12 @@ final class ReleaseVersionTest extends TestCase
             if (!is_dir(dirname($target))) mkdir(dirname($target), 0700, true);
             copy($root . '/' . $license, $target);
         }
-        file_put_contents($this->directory . '/.gitignore', "/node_modules/\n/public/assets/\n/dist/\n");
+        $mailPackage = '/vendor/php/phpmailer/phpmailer';
+        mkdir($this->directory . $mailPackage . '/src', 0700, true);
+        foreach (['LICENSE','src/Exception.php','src/SMTP.php','src/PHPMailer.php'] as $file) {
+            copy($root . $mailPackage . '/' . $file, $this->directory . $mailPackage . '/' . $file);
+        }
+        file_put_contents($this->directory . '/.gitignore', "/node_modules/\n/vendor/\n/public/assets/\n/dist/\n");
         $this->git('init', '-q');
         $this->git('add', '.');
         $this->git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'Release');

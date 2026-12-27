@@ -23,7 +23,7 @@ function renderPagebar(string $standalonePage = '', string $pageTitle = '', stri
     };
     ?>
 <header class="topbar toolbarControls<?= $isStudio ? ' studioBar' : ($standalonePage === 'database' ? ' databaseTitlebar' : '') ?>">
-    <?php if ($standalonePage !== 'projects'): ?>
+    <?php if (!in_array($standalonePage, ['projects','mail'], true)): ?>
     <button type="button" id="toggleExplorer" aria-label="<?= $sidebarLabel ?>" title="<?= $sidebarLabel ?>"
             aria-controls="<?= $sidebarId ?>" aria-expanded="<?= $standalonePage ? 'true' : 'false' ?>">
         <?= titlebarIcon('panel-left') ?>

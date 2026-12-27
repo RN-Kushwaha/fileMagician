@@ -1,5 +1,6 @@
 export function readDelivery(value) {
     return {
+        connection:typeof value?.connection === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(value.connection) ? value.connection : '',
         mode:value?.mode === 'php' ? 'php' : 'external',
         success:typeof value?.success === 'string' ? value.success.slice(0,300) : '',
     };
@@ -7,10 +8,10 @@ export function readDelivery(value) {
 
 export function deliveryAttributes(delivery,kind,escape) {
     if (delivery?.mode !== 'php') return '';
-    return ' data-fm-inbox="' + kind + '" data-success="' + escape(delivery.success || '') + '"';
+    return ' data-fm-inbox="' + kind + '" data-success="' + escape(delivery.success || '') + '" data-fm-connection="' + escape(delivery.connection || '') + '"';
 }
 
-export function deliveryControls(parent,model,external,remember,changed) {
+export function deliveryControls(parent,model,external,remember,changed,mailUrl) {
     const delivery = readDelivery(model.delivery);
     const group = document.createElement('div');
     group.className = 'builderDelivery';
@@ -33,15 +34,35 @@ export function deliveryControls(parent,model,external,remember,changed) {
     message.value = delivery.success;
     message.placeholder = 'Thank you. Your submission has been received.';
     const success = label('Success message',message);
+    const ref = document.createElement('input');
+    ref.maxLength = 40;
+    ref.value = delivery.connection;
+    ref.placeholder = 'Site default';
+    const connection = label('Mail connection reference',ref);
+    ref.onfocus = remember;
+    ref.oninput = () => {
+        delivery.connection = ref.value.trim();
+        model.delivery = delivery;
+        changed();
+    };
+    const mail = document.createElement('a');
+    mail.textContent = 'Open Mail settings';
+    mail.href = mailUrl;
+    mail.target = '_blank';
+    mail.rel = 'noopener';
+    const catcher = mail.cloneNode();
+    catcher.textContent = 'Open Mail Catcher';
+    catcher.href = mailUrl + '#mailCatcher';
+    group.append(mail,catcher);
     const hint = document.createElement('p');
     hint.className = 'inspectorHint';
     group.append(hint);
     function update() {
         const php = mode.value === 'php';
         external.hidden = php;
-        success.hidden = !php;
+        success.hidden = connection.hidden = mail.hidden = catcher.hidden = !php;
         hint.textContent = php
-            ? 'Upload forms.php with your site. Open Form inbox in fileMagician on that host to read submissions. Preview never submits. No email is sent.'
+            ? 'Upload forms.php with your site. Open Form inbox in fileMagician on that host to read submissions. Preview never submits. Mail settings can enable a local intake test.'
             : 'Enter a URL to enable POST on the exported site. Leave it blank to disable submissions.';
     }
     mode.onchange = () => {
