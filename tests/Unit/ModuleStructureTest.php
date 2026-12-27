@@ -52,7 +52,7 @@ final class ModuleStructureTest extends TestCase
             self::assertContains(dirname($reflection->getFileName(), 2) . '/routes.php', $files);
         }
         $access = static fn(string $flag) => array_keys(array_filter($routes, static fn($route) => $route[$flag]));
-        self::assertEqualsCanonicalizing(['files','uploads','source','activity','server','databaseApi','formInbox','releaseApi'],
+        self::assertEqualsCanonicalizing(['files','uploads','source','activity','server','databaseApi','formInbox','releaseApi','assistant'],
             $access('writesProject'));
         self::assertEqualsCanonicalizing(['manager','image','server','database','mail','releases'], $access('redirectToProjects'));
         self::assertEqualsCanonicalizing(['login','logout','session','projects','builderMedia','builder','builderDraft','notes'],

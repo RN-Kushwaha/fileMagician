@@ -139,6 +139,12 @@ Open **Projects → Staging & releases** or use the project menu in Explorer. Re
 
 [Host setup and recovery](DEPLOY.md#staging-and-releases) covers private storage, protected preview URLs and optional directory switching for static sites. Copying a folder does not isolate databases, jobs or external services.
 
+### AI assistant
+
+Open **AI assistant** on a staging copy or from its editor banner. Connect your own OpenAI, OpenRouter or Gemini account, choose a model, then select saved files or line ranges. **Preview request** shows the exact instructions and input before anything is sent. **Explain only** returns text. **Propose edits** lets you review a diff and apply checked changes to staging with a checkpoint. Publishing remains a separate action.
+
+See [provider setup and privacy](DEPLOY.md#ai-assisted-staging), [local checks](DEPLOY.md#local-test-and-build-tasks) and [database isolation](DEPLOY.md#database-isolation-checks) before working on a real site.
+
 ### Source control, recovery, and activity
 
 - Track workspace changes, review text diffs, and save checkpoints for selected files. Browse checkpoint history, compare two checkpoints, and restore files from saved revisions.

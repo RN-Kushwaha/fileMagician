@@ -59,7 +59,13 @@ const imap = tls(credentials, socket => {
     socket.on('error',() => socket.destroy());
     const write = text => socket.write(text + '\r\n');
     write('* OK IMAP fixture');
-    createInterface({input:socket,crlfDelay:Infinity}).on('line',line => {
+    const commands = createInterface({input:socket,crlfDelay:Infinity});
+    // cURL can disconnect before the final LOGOUT reply drains. Readline forwards the socket error.
+    commands.on('error',error => {
+        if (!['EPIPE','ECONNRESET'].includes(error.code)) throw error;
+        commands.close();
+    });
+    commands.on('line',line => {
         const [,tag,cmd] = line.match(/^(\S+) (.*)$/);
         const validity = existsSync('reset') ? '2' : '1';
         if (cmd === 'CAPABILITY') write('* CAPABILITY IMAP4rev1');

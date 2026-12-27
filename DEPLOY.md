@@ -148,6 +148,47 @@ FILEMAGICIAN_RELEASE_KEEP=5
 
 Review the exclusions for each site. Name-based detection cannot identify every credential or writable directory. Staging-specific settings such as a separate `.env` can be created in the staging copy and stay excluded. Install required dependencies separately. Check available hosting quota as well as filesystem space. The estimate includes a working copy and a private base. The configured `FILEMAGICIAN_QUOTA_BYTES` also bounds per-project staging and backup storage. History, filesystem overhead and concurrent writes can need extra space. Large operations run within a PHP request. Remove incomplete copies and retry with narrower scope after a timeout.
 
+### AI-assisted staging
+
+Open **Staging & releases → AI assistant** for a ready workspace. Each project can save one provider, model ID and API key for its staging copies. Use the model ID from your account, including the provider prefix for OpenRouter when required. The server needs PHP sodium for key storage and cURL with a trusted certificate store for requests. Allow outbound HTTPS to the chosen provider only.
+
+| Provider | Request endpoint | Authentication |
+| --- | --- | --- |
+| [OpenAI](https://developers.openai.com/api/docs/quickstart) | api.openai.com/v1/responses | Bearer token |
+| [OpenRouter](https://openrouter.ai/docs/api/reference/overview) | openrouter.ai/api/v1/chat/completions | Bearer token |
+| [Gemini](https://ai.google.dev/api/generate-content) | generativelanguage.googleapis.com/v1beta/models/{model}:generateContent | x-goog-api-key header |
+
+The installation stores the encrypted profile and its encryption key in separate permission-restricted files inside the project's private release directory. A host administrator or anyone who can read both files can recover credentials. Protect backups accordingly. Save a replacement key to rotate it, then revoke the old key with the provider. **Remove key** deletes both the saved profile and its local encryption key for all staging copies in that project. Existing requests in flight may still complete. Removing a staging copy alone keeps the project connection.
+
+1. Save any pending editor changes. Select **Explain only** or **Propose edits**. Choose up to eight text files of 256 KiB each. Narrow the line ranges to 48 KiB total. Set reference files to **Read only**. A new file target requires an unused name in an existing staging folder.
+2. Choose **Preview request**. Read the instructions, paths, excerpts and prompt. The filter rejects release-protected paths, common credential patterns, binary data and hidden direction controls. It cannot identify all personal information or secrets. Remove anything you cannot share. Each preview can authorize one send within ten minutes. Only **Send** contacts the provider. Preview again after a failed attempt. Check its retention and pricing terms. OpenRouter may forward requests to another provider.
+3. The assistant reports token counts when supplied. Each project allows six sends per minute. Before sending, the server checks the project storage limit for the request and an additional 320 KiB for the response and audit metadata. A request times out after 40 seconds and has a maximum output budget of 8,192 tokens. Unsupported models, truncated output and invalid proposals can fail. A failed request may still be billable.
+4. Review the explanation, both sides of each change and the highlighted diff. Check only the edits you want. Applying creates a staging checkpoint and closes the proposal. A changed source, including a reference file, requires a fresh proposal. The diff reflects the line endings that will be applied to Windows text files. Sign in to the same stage to reopen the latest 20 requests. They include the request, selected excerpts, proposed edits, approvals and checkpoint IDs. Proposals expire for editing after 24 hours. Removing a stage clears its history.
+5. Inspect the staging editor and checkpoints before previewing or executing generated code. If a request is interrupted during application, reopen the workspace and inspect the files and checkpoints before requesting another change. Use **Compare & release** for a separate review. The assistant cannot publish, run commands, fetch arbitrary URLs or access the Database workspace.
+
+### Local test and build tasks
+
+Only the loopback development server started by `make dev` offers local tasks. Define a `tasks` object in the private `storage/dev.json` and restart the server. Key it by the canonical **live** project path. Each task is a fixed argument array starting with an absolute executable path. For example, adjust these paths for your installation.
+
+```json
+{
+  "tasks": {
+    "/home/user/site": {
+      "Check PHP syntax": ["/usr/bin/php", "-l", "index.php"],
+      "Run tests": ["/usr/bin/npm", "test"]
+    }
+  }
+}
+```
+
+Open the assistant in a staging copy, review the command under **Local checks**, and confirm each run. No provider connection is required. Only run reviewed project code with trusted dependencies. Tasks hold the workspace lock while running, so other file operations can wait for the task to finish. Tasks start in staging with a minimal environment and display the exit code and up to 64 KiB of combined output. The runner stops the direct process after 30 seconds or excessive output. It is not a sandbox. It cannot contain child processes, network calls or filesystem writes made by the task. Use short foreground checks and a restricted local account. Never put secrets in task arguments. Hosted ZIPs do not enable task execution.
+
+### Database isolation checks
+
+Use **Check database isolation** on a staging copy before enabling a preview. The same advisory appears during comparison. The check compares literal database hosts and names in common root environment files, database URLs and WordPress definitions. It reads regular files up to 64 KiB without evaluating PHP, exposing values or connecting to either database. It treats matching hosts and database names conservatively, including local aliases and different ports. Matching targets block preview marker checks and local tasks. A manually served URL remains accessible according to its host configuration.
+
+An inconclusive or different result cannot establish isolation. Verify actual runtime variables, DNS aliases, grants, storage, queues and external-service credentials separately. Use a separate test database account with no live access. Database backup, sanitization, migration and restoration remain separate work described in the [recovery design](ROADMAP.md#database-staging-and-recovery-design).
+
 ### Check a protected preview
 
 Use **Preview setup** to find the exact staging folder. Configure a separate host, its document root, HTTPS and server-side access control through your hosting provider. Map only the selected staging folder. Never serve its parent, the state directory or the file manager itself as the preview. Run it under an appropriately isolated account. The default private permissions require a compatible host setup. Confirm access is denied from a signed-out browser before sharing the URL.

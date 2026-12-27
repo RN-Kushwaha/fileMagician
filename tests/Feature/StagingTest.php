@@ -452,4 +452,32 @@ final class StagingTest extends SiteTest
         $this->api($site,'rollback',$undo);
         self::assertSame('external',file_get_contents("$live/conflict"));
     }
+
+    public function testReadOnlyDatabaseIsolationChecksProtectPreview(): void
+    {
+        $site = $this->signedIn();
+        $live = $this->workspace.'/.env';
+        $content = "DB_HOST=db.example.test\nDB_DATABASE=customer_data\nDB_PASSWORD=private-value";
+        file_put_contents($live,$content);
+        $stage = $this->stage($site);
+        $key = ['id'=>$stage['id'],'confirm'=>$stage['id']];
+        self::assertStringContainsString('No staging database',$this->api($site,'isolation',$key)['message']);
+        $draft = $stage['path'].'/wp-config.php';
+        file_put_contents($draft,"<?php\ndefine('DB_NAME','customer_data');\ndefine('DB_HOST','db.example.test');\nthrow new Exception('never execute');");
+        $result = $this->api($site,'isolation',$key);
+        self::assertTrue($result['risk']);
+        self::assertStringNotContainsString('customer_data',json_encode($result));
+        self::assertStringNotContainsString('private-value',json_encode($result));
+        $this->api($site,'preview',$key+['url'=>'https://example.test/'],409);
+        self::assertTrue($this->api($site,'compare',$key)['isolation']['risk']);
+        file_put_contents($draft,"<?php define('DB_NAME','customer_data'); define('DB_HOST', 'db.example.test:3306');");
+        self::assertTrue($this->api($site,'isolation',$key)['risk']);
+        unlink($draft);
+        file_put_contents($stage['path'].'/.env','DATABASE_URL=mysql://staging:sample@db.example.test/customer_data');
+        self::assertTrue($this->api($site,'isolation',$key)['risk']);
+        file_put_contents($stage['path'].'/.env','DATABASE_URL=mysql://staging:sample@db.example.test/test_data');
+        self::assertFalse($this->api($site,'isolation',$key)['risk']);
+        $this->api($site,'preview',$key+['url'=>'https://example.test/']);
+        self::assertSame($content,file_get_contents($live));
+    }
 }

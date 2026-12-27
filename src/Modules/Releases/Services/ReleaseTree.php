@@ -48,6 +48,12 @@ final class ReleaseTree
         return false;
     }
 
+    public static function sensitive(string $text): bool
+    {
+        return str_contains($text, "\0") || preg_match('//u', $text) !== 1
+                || preg_match('/(?:(?:sk-|AIza|ghp_|github_pat_)[a-z0-9_-]{16,}|BEGIN [^\r\n]*PRIVATE KEY|(?:bearer|basic)\s+[a-z0-9_+\/.-]{6,}|:\/\/[^\s\/:@]+:[^\s\/@]+@|(?:pass(?:word|wd)|db[_-]?pass|secret|private[_-]?key|aws[_-]?access[_-]?key[_-]?id|api[_-]?key|token|authorization|database_url|db_user)[\x22\x27\s]*[:=])/i', $text) !== 0;
+    }
+
     public function scan(string $root): array
     {
         clearstatcache(true);

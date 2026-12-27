@@ -23,7 +23,7 @@ function renderPagebar(string $standalonePage = '', string $pageTitle = '', stri
     };
     ?>
 <header class="topbar toolbarControls<?= $isStudio ? ' studioBar' : ($standalonePage === 'database' ? ' databaseTitlebar' : '') ?>">
-    <?php if (!in_array($standalonePage, ['projects','mail','releases'], true)): ?>
+    <?php if (!in_array($standalonePage, ['projects','mail','releases','assistant'], true)): ?>
     <button type="button" id="toggleExplorer" aria-label="<?= $sidebarLabel ?>" title="<?= $sidebarLabel ?>"
             aria-controls="<?= $sidebarId ?>" aria-expanded="<?= $standalonePage ? 'true' : 'false' ?>">
         <?= titlebarIcon('panel-left') ?>
@@ -51,6 +51,7 @@ function renderPagebar(string $standalonePage = '', string $pageTitle = '', stri
 </header>
 <?php if (\FileMagician\Core\Storage\StageLocation::id()): ?>
     <div class="stageBanner">Staging · <?= h(\FileMagician\Core\Storage\StageLocation::name()) ?>
+        <?php if ($standalonePage !== 'assistant'): ?><a href="<?= h(routeUrl('assistant')) ?>">AI assistant</a><?php endif ?>
         <a href="<?= h(routeUrl('releases', ['workspace'=>\FileMagician\Core\Storage\StageLocation::id()])) ?>">Compare &amp; release</a>
     </div>
 <?php endif ?>

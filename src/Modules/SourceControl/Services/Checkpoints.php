@@ -312,6 +312,30 @@ final class Checkpoints
         return $sizes + compact('previous','current');
     }
 
+    /** Checkpoint just the approved paths, without scanning unrelated staging files. */
+    public function capture(array $expected, string $message): string
+    {
+        $files = $this->base['files'];
+        $paths = [];
+        foreach ($expected as $path => $sha256) {
+            $path = (string)$path;
+            foreach (explode('/', $path) as $part) {
+                if (!$this->eligible($part)) throw self::conflict();
+            }
+            $current = $this->restoreTarget($path);
+            if ($sha256 === null) {
+                if ($current !== '') throw self::conflict();
+                unset($files[$path]);
+            } else {
+                if ($current === '' || hash_file('sha256', $this->workspace->file($path)) !== $sha256) throw self::conflict();
+                $files[$path] = ['hash'=>$current, 'size'=>filesize($this->workspace->file($path))];
+            }
+            if (($this->base['files'][$path]['hash'] ?? '') !== $current) $paths[$path] = true;
+        }
+        if (!$paths) return $this->base['id'];
+        return $this->commit($files, $paths, $message)['id'];
+    }
+
     public function save(string $head, array $selection, string $message): array
     {
         $message = trim($message);
@@ -332,6 +356,11 @@ final class Checkpoints
             if (isset($live[$path])) $files[$path] = $live[$path];
             else unset($files[$path]);
         }
+        return $this->commit($files, $paths, $message);
+    }
+
+    private function commit(array $files, array $paths, string $message): array
+    {
         foreach (array_keys($files) as $path) {
             while (($path = dirname((string)$path)) !== '.') {
                 if (isset($files[$path])) throw new RuntimeException('Select both sides of the file and folder replacement.', 409);

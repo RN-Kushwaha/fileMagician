@@ -139,6 +139,7 @@ async function compare(stage, panel) {
     const deletions = review.rows.filter(row => row.kind === 'Delete').length;
     panel.append(node('h3',review.count + ' file changes to publish · ' + deletions + ' deletions · ' + review.conflicts + ' conflicts'),
         node('p','Live-only changes and identical versions stay untouched. Changes are compared with the original snapshot.'));
+    panel.append(node('p',review.isolation.message,review.isolation.risk ? 'releaseWarning' : 'releaseMeta'));
     if (review.skipped.length) {
         const exclusions = node('details');
         exclusions.append(node('summary','Excluded paths (' + review.skipped.length + ')'));
@@ -197,8 +198,18 @@ function displayStage(stage) {
     workspace.append(node('h2',stage.name), node('p',date(stage.created) + ' · ' + stage.count + ' files · ' + bytes(stage.bytes),'releaseMeta'));
     if (stage.status === 'ready') {
         workspace.append(node('code',stage.path),node('p','Use Source control for checkpoints. History and Trash are separate from live.'),previewPanel(stage));
-        actions.append(link('Open editor',stage.editor));
-        if (stage.preview?.verified) actions.append(link('Open preview',stage.preview.url));
+        actions.append(link('Open editor',stage.editor), link('AI assistant',stage.assistant));
+        const isolation = node('p','Check database settings before running staging code. This check reads local configuration only.');
+        const preview = node('span');
+        actions.append(button('Check database isolation',async ()=>{
+            preview.replaceChildren();
+            const check = await api('isolation',{id:stage.id});
+            isolation.textContent = check.message;
+            isolation.className = check.risk ? 'releaseWarning' : 'releaseMeta';
+            if (stage.preview?.verified && !check.risk) preview.append(link('Open preview',stage.preview.url));
+        }),preview);
+        workspace.append(isolation);
+        if (stage.preview?.verified) isolation.append(' Check isolation to open the verified preview.');
         actions.append(button('Compare changes', () => compare(stage,comparison),true));
     } else workspace.append(node('p','Interrupted workspace operation. Remove the incomplete copy before retrying.'));
     actions.append(button('Remove workspace', async () => {

@@ -88,7 +88,7 @@ final class Staging
         $this->store->write('stage', $id, $stage);
         $state = State::directory();
         $history = 'history-' . hash('sha256', $root);
-        foreach ([$root, "$state/$history", "$state/generation-$history", $this->store->dir . "/base-$id",
+        foreach ([$root, $this->store->dir . "/assistant-$id", "$state/$history", "$state/generation-$history", $this->store->dir . "/base-$id",
             $this->store->dir . "/base-$id.json"] as $path) {
             $this->store->discard($path);
         }
@@ -112,6 +112,9 @@ final class Staging
     public function preview(array $stage, string $url, string $code): array
     {
         $root = $this->store->stagePath($stage);
+        if (DatabaseIsolation::check($this->store->live,$root)['risk']) {
+            throw new RuntimeException('Matching database targets detected. Configure a separate staging database before checking a preview.',409);
+        }
         $previous = $stage['preview'];
         if ($code !== '') {
             $preview = $stage['preview'];
@@ -183,8 +186,9 @@ final class Staging
             }
             $rows[] = compact('path','kind') + ['size'=>$after['size'] ?? 0];
         }
+        $isolation = DatabaseIsolation::check($this->store->live,$root);
         $skipped = array_values(array_unique([...$live['skipped'], ...$draft['skipped']]));
-        return compact('revision','rows','changes','conflicts','skipped') + ['live'=>$live];
+        return compact('revision','rows','changes','conflicts','skipped','isolation') + ['live'=>$live];
     }
 
     public function diff(array $stage, string $path): array
@@ -202,8 +206,7 @@ final class Staging
             }
             if (realpath($file) !== $file || filesize($file) > 524288) throw new RuntimeException('Preview limited to 512 KiB per text file.', 413);
             $text = file_get_contents($file, false, null, 0, 524289);
-            if ($text === false || strlen($text) > 524288 || str_contains($text, "\0") || !preg_match('//u', $text)
-                || preg_match('/(?:BEGIN [^\r\n]*PRIVATE KEY|(?:bearer|basic)\s+[a-z0-9_+\/.-]{6,}|:\/\/[^\s\/:@]+:[^\s\/@]+@|(?:pass(?:word|wd)|secret|api[_-]?key|token|authorization|database_url|db_user)[\x22\x27\s]*[:=])/i', $text)) {
+            if ($text === false || strlen($text) > 524288 || ReleaseTree::sensitive($text)) {
                 throw new RuntimeException('Preview hidden for binary or potentially sensitive content.', 403);
             }
             $result[$side] = $text;

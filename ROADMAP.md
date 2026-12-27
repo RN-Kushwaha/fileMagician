@@ -600,7 +600,7 @@ Keep the private storage defaults and the pre-production decision to omit legacy
 
 ## Phase 2 · Staging, releases and AI-assisted development
 
-**Status** Staging, comparison, file releases and rollback are implemented for local verification. Directory switching is opt-in for static sites. AI assistance and database staging remain proposals. This is a separate product phase from the P0–P5 priorities in the forms and email tracker above. Keep both roadmaps intact. The goal is to make fileMagician useful for local development and ordinary shared hosting: a site owner can safely prepare and preview changes, review them, then publish through a method their host supports. An AI assistant can help prepare those changes using the user's own provider account.
+**Status** Staging, comparison, file releases and rollback are implemented for local verification. Directory switching is opt-in for static sites. Staging-only AI assistance, opt-in local tasks and static database isolation checks are implemented. Provider tests use local fixtures. Database migration and recovery remain design work. This is a separate product phase from the P0–P5 priorities in the forms and email tracker above. Keep both roadmaps intact. The goal is to make fileMagician useful for local development and ordinary shared hosting: a site owner can safely prepare and preview changes, review them, then publish through a method their host supports. An AI assistant can help prepare those changes using the user's own provider account.
 
 ### Context and handoff
 
@@ -644,9 +644,11 @@ Keep code and assets, persistent uploads and writable data, databases, caches an
 
 ### AI-assisted changes
 
-The first AI feature should be a scoped change assistant, using the user's existing OpenRouter, OpenAI or Gemini account through provider adapters behind a common interface. Users choose a provider and model. Local model endpoints are a possible later option. Do not require a specific paid provider or assume every model supports the same capabilities.
+The [staging assistant](DEPLOY.md#ai-assisted-staging) uses a project connection to OpenRouter, OpenAI or Gemini. Users select a model and explicitly review the prompt, instructions and excerpts before sending. Previews expire after ten minutes and authorize a single send, even if the provider request fails. Reference files are read-only. Editable ranges and new file targets are numbered so the model can only propose changes to selected destinations. This keeps the request small and avoids giving the provider filesystem or tool access. The [integration tests](tests/Feature/AssistantTest.php) and [packaged browser tests](tests/Browser/AssistantBrowserTest.php) use local provider fixtures. Real accounts, model compatibility, host egress and billing still need operator verification.
 
-The intended interaction is: the user describes a change; the assistant identifies or receives selected context; it proposes a patch and explanation; the existing side-by-side diff lets the user review it; the user can apply approved changes to staging and create a checkpoint. The normal preview and publishing process follows. An **apply all to staging** action is reasonable when the user explicitly chooses it. Check file revisions before applying and stop for review if a file changed since it was read.
+Users choose which edits to apply in one batch. The assistant checks the full revision of each file, including references, and saves staging checkpoints and a request record. Proposals expire after 24 hours. Each stage retains its latest 20 requests. History lists use compact summaries and load the selected request on demand. Provider credentials are separate from the records. See the deployment guide for key storage limitations and rotation.
+
+Local model endpoints are a possible later option. Do not require a specific paid provider or assume every model supports the same capabilities.
 
 Keep these actions distinct:
 
@@ -660,9 +662,24 @@ Treat instructions embedded in project files or retrieved content as untrusted; 
 
 ### Local-development experience
 
-Use the same project and staging concepts locally: open an existing project, create disposable change workspaces, review checkpoints without requiring Git, and offer Git integration when available. Support configured test and build tasks with visible output and explicit execution. A local preview can be offered when the project's runtime supports it, but PHP, Node and static projects have different requirements; do not claim that every project can run automatically. Reuse provider settings where appropriate and consider a local model endpoint as an optional future integration.
+The development server supports [configured local checks](DEPLOY.md#local-test-and-build-tasks) with a separate confirmation, a fixed argument list, output and time limits. The packaged application cannot run these tasks. A task can execute project code with the developer's permissions, so review the staging files first.
 
-### Proposed order and acceptance boundaries
+Use the same project and staging concepts locally. Open an existing project, create disposable change workspaces, review checkpoints without requiring Git, and offer Git integration when available. Support configured test and build tasks with visible output and explicit execution. A local preview can be offered when the project's runtime supports it, but PHP, Node and static projects have different requirements; do not claim that every project can run automatically. Reuse provider settings where appropriate and consider a local model endpoint as an optional future integration.
+
+### Database staging and recovery design
+
+**Current boundary** — [Database isolation checks](DEPLOY.md#database-isolation-checks) compare literal settings in local files. A detected match blocks preview verification and local tasks. Unknown settings, different names or host aliases require manual verification. This check cannot stop a separately hosted application from running. The staging, assistant and release workflows never connect to, clone, migrate or restore a database. File rollback does not undo database writes.
+
+**Future design only** — Database operations require a separate workflow and explicit authorization. No release, preview or model response can trigger them.
+
+1. **Provision isolation.** Bind the project and staging ID to a distinct database identity and a dedicated least-privilege account. Verify the effective server, database and grants from the staging runtime. Block setup if identity is ambiguous or the account can reach live data. Keep credentials in private environment-specific storage. Disable scheduled jobs, outbound mail, webhooks and payment processing. Separate storage, queues and caches.
+2. **Prepare test data.** Default to schema and synthetic fixtures. Any production-derived data needs separate authorization, a retention limit and an isolated non-serving import environment. Mask personal and tenant data consistently across related tables. Remove sessions, tokens, secrets and queued jobs. Validate the sanitized export before enabling staging and delete temporary copies.
+3. **Plan migrations.** Associate the release and checkpoint with an ordered manifest of immutable migration IDs, checksums, schema prerequisites and compatible application versions. Rehearse on a disposable clone. Measure lock time, free space and expected downtime. Prefer additive changes followed by backfills and later cleanup so the previous code can still run. Never promote a staging database over live data.
+4. **Prepare recovery.** Agree on acceptable data loss and recovery time. Require a consistent encrypted backup with a verified checksum, restricted access, retention policy and a successful test restore. Record its ID, engine version, schema version and point-in-time recovery position where available. Keep encryption keys and backups outside served folders and staging.
+5. **Execute only after separate approval.** Recheck target identity, manifest and current schema. Lock the target, pause writes where required and journal each step with actor, time and outcome. Use transactions where supported. Some schema changes commit implicitly. On interruption stop, inspect actual state and only resume a verified idempotent step. Validate schema, data invariants and application health before reopening traffic.
+6. **Recover and rehearse.** Quiesce writers and preserve diagnostic evidence. Roll back files only when the schema stays compatible. Otherwise prefer a tested forward repair or restore into a fresh isolated target, replay available logs to the approved recovery point and validate before an explicit cutover. Account for later writes and external effects that a restore cannot recover. Test wrong targets, insufficient grants, leaked test data, damaged backups, concurrent runs, interrupted migrations and failed cutovers on disposable fixtures.
+
+### Implementation order and acceptance boundaries
 
 [Staging and releases](DEPLOY.md#staging-and-releases) documents the implementation and host prerequisites. The [integration tests](tests/Feature/StagingTest.php) and [packaged browser workflows](tests/Browser/StagingBrowserTest.php) cover the local acceptance boundary. Real host permissions, DNS, preview protection and cache behavior need verification on the destination host.
 
@@ -674,8 +691,8 @@ Use the same project and staging concepts locally: open an existing project, cre
 | --- | --- | --- | --- |
 | 1 | Staging workspaces and comparison | Safely copy and identify a workspace, record its base, edit it, inspect history and compare with live; no publishing required. Test interruptions, boundaries, quotas and concurrent changes. | Implemented locally |
 | 2 | Configured preview and file publishing | Guide host setup, verify the configured preview as far as possible, review changes and conflicts, back up affected files and document partial failure and recovery. Test shared-hosting fallback. | Implemented locally · host checks required |
-| 3 | AI proposals and staging edits | Configure a provider, control context and credentials, review patches, apply approved edits only to the selected staging workspace, and retain a checkpoint and audit trail. | Planned |
+| 3 | AI proposals and staging edits | Configure a provider, control context and credentials, review patches, apply approved edits only to the selected staging workspace, and retain a checkpoint and audit trail. | Implemented locally · live provider checks pending |
 | 4 | Optional release switching | Enable only after capability checks; test activation, rollback, persistent data, concurrency, caches and recovery on supported hosts. | Implemented for opt-in static sites · host checks required |
-| 5 | Database-aware staging and migrations | Design isolation, backups, sanitization, migrations and recovery separately; verify that staging cannot silently affect production. | Planned |
+| 5 | Database-aware staging and migrations | Design isolation, backups, sanitization, migrations and recovery separately; verify that staging cannot silently affect production. | Static checks implemented · migration and recovery design only |
 
 Before implementing any milestone, review its security boundaries and define concrete tests for root and subfolder deployments, the packaged ZIP, supported hosts, permissions, interrupted operations and recovery. Do not implement this roadmap merely because it is documented; the user's next implementation request determines scope.

@@ -24,6 +24,7 @@ function pageReturnUrl(array $query): ?string
         if (!is_string($query['stage']) || !preg_match('/^[a-f0-9]{32}$/D', $query['stage'])) return null;
         $drawer['stage'] = $query['stage'];
     }
+    if ($route === 'assistant' && isset($drawer['stage'])) return routeUrl('assistant', $drawer);
     if ($route === 'releases') return routeUrl('releases', $drawer);
     if ($route === 'projects') {
         $params = [];
@@ -156,7 +157,7 @@ function validateAuthBack(mixed $back): ?string
         $query .= '&route=' . $route . '&' . $key . '=' . $value;
     } elseif ($path === $newImage) {
         $query .= '&route=imageNew';
-    } elseif (in_array($path, [$root . 'image', $root . 'server', $root . 'database', $root . 'projects', $root . 'builder', $root . 'mail', $root . 'releases'], true)) {
+    } elseif (in_array($path, [$root . 'image', $root . 'server', $root . 'database', $root . 'projects', $root . 'builder', $root . 'mail', $root . 'releases', $root . 'assistant'], true)) {
         $query .= '&route=' . substr($path, strlen($root));
     } elseif ($path !== '' && $path !== './' && $path !== $root) return null;
     $separators = substr_count($query, '&') + substr_count($query, ';');

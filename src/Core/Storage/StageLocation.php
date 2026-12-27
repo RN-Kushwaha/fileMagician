@@ -10,12 +10,16 @@ use RuntimeException;
 final class StageLocation
 {
     private static ?array $selected = null;
-    public const ROUTES = ['manager','files','uploads','download','image','imageNew','server','activity','source','session','logout','settings'];
+    public const ROUTES = ['manager','assistant','files','uploads','download','image','imageNew','server','activity','source','session','logout','settings'];
 
     public static function id(): ?string { return self::$selected['id'] ?? null; }
     public static function version(): string { return self::$selected['version']; }
     public static function name(): ?string { return self::$selected['name'] ?? null; }
     public static function root(): ?string { return self::$selected['root'] ?? null; }
+
+    public static function projectState(): string { return self::$selected['scope']; }
+    public static function policy(): string { return self::$selected['policy'] ?? ''; }
+    public static function live(): string { return self::$selected['live']; }
 
     public static function scope(string $root): string
     {
@@ -76,7 +80,7 @@ final class StageLocation
         if ($meta['status'] !== 'ready' || $meta['id'] !== $id || self::identity($root) !== $meta['identity']) {
             throw new RuntimeException('Staging workspace changed. Reopen Releases.', 409);
         }
-        self::$selected = ['root'=>$root] + $meta;
+        self::$selected = ['root'=>$root, 'scope'=>$scope, 'live'=>realpath($live)] + $meta;
     }
 
     public static function verify(string $path): void

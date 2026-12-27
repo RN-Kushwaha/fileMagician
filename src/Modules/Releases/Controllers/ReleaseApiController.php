@@ -6,6 +6,7 @@ namespace FileMagician\Modules\Releases\Controllers;
 use FileMagician\Core\Storage\StageLocation;
 use FileMagician\Core\Storage\ActiveRelease;
 use FileMagician\Modules\Files\Services\PublishBatch;
+use FileMagician\Modules\Releases\Services\DatabaseIsolation;
 use FileMagician\Modules\Releases\Services\DirectoryPublisher;
 use FileMagician\Modules\Releases\Services\FilePublisher;
 use FileMagician\Modules\Releases\Services\ReleaseStore;
@@ -67,6 +68,7 @@ final class ReleaseApiController
             foreach ($stages as &$stage) {
                 $stage['path'] = StageLocation::destination($store->dir, $stage['id']);
                 $stage['editor'] = routeUrl('manager', ['stage'=>$stage['id']]);
+                $stage['assistant'] = routeUrl('assistant', ['stage'=>$stage['id']]);
                 unset($stage['version'], $stage['identity'], $stage['policy'], $stage['preview']['challenge']);
             }
             foreach ($releases as &$release) {
@@ -116,6 +118,7 @@ final class ReleaseApiController
         if ($action === 'create') return $staging->create($id, self::field('revision'), self::field('name'));
         $stage = $store->read('stage', $id);
         if ($action === 'remove') return $staging->remove($stage);
+        if ($action === 'isolation') return DatabaseIsolation::check($store->live,$store->stagePath($stage));
         if ($action === 'preview') return $staging->preview($stage, self::field('url'), self::field('code'));
         if ($action === 'diff') return $staging->diff($stage, self::field('path'));
         if ($action === 'compare') {

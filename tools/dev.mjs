@@ -22,6 +22,7 @@ delete env.FILEMAGICIAN_DEV_WORKSPACE;
 const localConfig = new URL('../storage/dev.json', import.meta.url);
 if (existsSync(localConfig)) {
     const config = JSON.parse(readFileSync(localConfig, 'utf8'));
+    if (config?.tasks && !env.FILEMAGICIAN_DEV_TASKS) env.FILEMAGICIAN_DEV_TASKS = JSON.stringify(config.tasks);
     for (const [key, override, variable] of [
         ['workspace', 'FILEMAGICIAN_ROOT', 'FILEMAGICIAN_DEV_WORKSPACE'],
         ['state', 'FILEMAGICIAN_STATE', 'FILEMAGICIAN_STATE'],
