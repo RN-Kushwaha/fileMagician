@@ -43,7 +43,7 @@ final class Images
         return ['width' => $size[0], 'height' => $size[1], 'mime' => $size['mime']];
     }
 
-    public static function thumbnail(string $path, array $image): void
+    public static function thumbnail(string $path, array $image, bool $webp = false): void
     {
         header('Content-Type: image/png');
         if (extension_loaded('gd') && ($source = @imagecreatefromstring(file_get_contents($path)))) {
@@ -51,7 +51,12 @@ final class Images
             $preview = imagescale($source, max(1, (int) round($scale * $image['width'])),
                 max(1, (int) round($scale * $image['height'])));
             imagesavealpha($preview, true);
-            imagepng($preview);
+            if ($webp && function_exists('imagewebp')) {
+                header('Content-Type: image/webp');
+                imagewebp($preview, null, 85);
+            } else {
+                imagepng($preview);
+            }
         } else {
             header('Content-Type: ' . $image['mime']);
             readfile($path);

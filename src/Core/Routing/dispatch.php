@@ -123,7 +123,7 @@ if (FileMagician\Core\Configuration\Projects::id() === null
     }
     respond(static function () { throw new RuntimeException('Choose an approved project first.', 403); });
 }
-if ($route === 'manager' && isset($_GET['review'])) header('X-FileMagician-Review: 1');
+if ($route === 'manager' && isset($_GET['review'])) header('X-FM-Review: 1');
 if ($_SERVER['REQUEST_METHOD'] === 'POST'
     && $endpoint['writesProject']
     && FileMagician\Core\Configuration\Projects::mode() === 'readonly') {

@@ -9,9 +9,11 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                 <section class="assetLibrary builderLibrary" aria-label="Site pages and blocks">
                     <div class="builderProjectPicker toolbarControls">
                         <select id="builderProjectPicker" aria-label="Builder project"></select>
-                        <?php button('builderNewProject', 'New project', 'plus', 'iconButton', ['aria-haspopup'=>'dialog']); ?>
-                        <?php button('builderManageProjects', 'Manage Projects', 'folders', 'iconButton', ['aria-haspopup'=>'dialog', 'aria-controls'=>'builderProjectManager']); ?>
-                        <?php button('builderDeleteProject', 'Delete builder project', 'trash-2', 'iconButton danger', ['hidden'=>true]); ?>
+                        <?php
+                        button('builderNewProject', 'New project', 'plus', 'iconButton', ['aria-haspopup'=>'dialog']);
+                        button('builderManageProjects', 'Manage Projects', 'folders', 'iconButton', ['aria-haspopup'=>'dialog', 'aria-controls'=>'builderProjectManager']);
+                        button('builderDeleteProject', 'Delete builder project', 'trash-2', 'iconButton danger', ['hidden'=>true]);
+                        ?>
                     </div>
                     <span id="builderSiteLabel" hidden><?= $escape($builderContext) ?></span>
                     <div class="builderPaletteTabs toolbarControls" aria-label="Page tools" role="tablist">

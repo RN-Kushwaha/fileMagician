@@ -10,7 +10,7 @@ final class SessionNoticeTest extends SiteTest
     public function testTypingAndRenewalPreserveTheEditorAcrossExpiry(): void
     {
         $this->unpack();
-        $site = $this->server(['FILEMAGICIAN_SQLITE'=>'0']);
+        $site = $this->server(['FM_SQLITE'=>'0']);
         $path = $this->workspace . '/draft.txt';
         file_put_contents($path, '');
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));

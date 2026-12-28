@@ -18,7 +18,7 @@ final class NewImageTest extends SiteTest
     {
         $app = $this->unpack();
         $options = ['FM_TEST_ROOT'=>$app];
-        if ($live) $options['FILEMAGICIAN_SAVE_MODE'] = 'review';
+        if ($live) $options['FM_SAVE_MODE'] = 'review';
         $site = $this->server($options, router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'));
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {

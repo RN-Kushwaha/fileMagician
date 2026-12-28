@@ -1,4 +1,4 @@
-.PHONY: dev release test test-php test-browser test-drag test-styles test-safari test-terminal browsers
+.PHONY: dev release test test-php test-browser test-drag test-styles test-assets test-safari test-terminal browsers
 
 PHPUNIT := vendor/php/bin/phpunit
 
@@ -16,14 +16,14 @@ $(PHPUNIT): composer.json composer.lock
 browsers: release
 	@node_modules/.bin/playwright install --only-shell chromium firefox webkit
 
-test: $(PHPUNIT) browsers test-drag test-styles
+test: $(PHPUNIT) browsers test-drag test-styles test-assets
 	@$(PHPUNIT)
 	@FM_TEST_RELEASE=1 $(PHPUNIT) tests/Feature/AuthenticationTest.php tests/Feature/FilesTest.php tests/Feature/ArchiveTest.php tests/Feature/ActivityTest.php tests/Feature/SourceControlTest.php
 
 test-php: $(PHPUNIT) release
 	@$(PHPUNIT) --testsuite app
 
-test-browser: $(PHPUNIT) browsers test-drag test-styles
+test-browser: $(PHPUNIT) browsers test-drag test-styles test-assets
 	@$(PHPUNIT) --testsuite browser
 
 test-styles:
@@ -38,3 +38,6 @@ test-safari: $(PHPUNIT) release
 test-terminal: $(PHPUNIT)
 	@node_modules/.bin/playwright install --only-shell chromium
 	@$(PHPUNIT) tests/Development
+
+test-assets:
+	@node tests/Unit/asset-build.test.mjs

@@ -1,4 +1,5 @@
 /** Bind browser preferences and keep code editor settings synchronized through SQLite. */
+import '../../../Shared/Scripts/backupCodes.js';
 import { preference, setPreference, writeLocalPreference } from '../../../Shared/Scripts/preferences.js';
 import { fail, notify, request } from '../../../Shared/Scripts/api.js';
 import { routeUrl } from '../../../Shared/Scripts/routes.js';

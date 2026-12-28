@@ -14,11 +14,13 @@ if (!defined('FM_PUBLIC')) {
 <!doctype html>
 <html lang="en">
 <head>
-    <?php renderPageHead(($setup ? 'Create account' : ($recover ? 'Reset password' : 'Sign in')) . ' · fileMagician'); ?>
+    <?php renderPageHead(($setup ? 'Create account' : ($recover ? 'Reset password' : 'Sign in')) . ' · fileMagician', preload: assetUrl('assets/js/appearance.js')); ?>
 </head>
 <body class="login">
-    <?php renderAppearance(); ?>
-    <?php $title = $setup ? 'Create your account' : ($recover && $credentials ? 'Reset password' : 'Sign in'); ?>
+    <?php
+    renderAppearance();
+    $title = $setup ? 'Create your account' : ($recover && $credentials ? 'Reset password' : 'Sign in');
+    ?>
     <main class="loginLayout">
         <div class="loginArt" aria-hidden="true">
             <div class="loginArtGrid"></div>
@@ -33,7 +35,7 @@ if (!defined('FM_PUBLIC')) {
             <span class="loginArtBadge loginArtLock"><i data-auth-icon="shield"></i></span>
         </div>
         <section class="loginCard" aria-labelledby="loginTitle">
-            <div class="loginBrand"><img src="<?= h(assetUrl('favicon-512x512.png')) ?>" width="32" height="32" alt=""><span>file<strong>Magician</strong></span></div>
+            <div class="loginBrand"><img src="<?= h(assetUrl('favicon-32x32.png')) ?>" srcset="<?= h(assetUrl('apple-touch-icon.png')) ?> 2x" width="32" height="32" alt=""><span>file<strong>Magician</strong></span></div>
             <h1 id="loginTitle"><?= $title ?></h1>
             <?php if ($setupCodeLocation !== null || $recoveryPath): ?>
                 <p><?= defined('FM_LOCAL_DEV') ? 'On your computer, open this private folder.' : 'In your hosting file manager, open this private folder outside the site’s document root.' ?> Find the file whose name begins with <code><?= $recoveryPath ? 'recovery-code-' : 'setup-code-' ?></code> and copy <?= $recoveryPath ? 'the first line' : 'the code' ?>.</p>
@@ -41,7 +43,7 @@ if (!defined('FM_PUBLIC')) {
                 <p class="loginHint">The code expires after 30 minutes.</p>
                 <?php if ($recoveryPath): ?><p>You can also use an unused backup code from account setup.</p><?php endif ?>
             <?php elseif ($recover && $credentials): ?>
-                <p>This login uses configured credentials. Update <code>FILEMAGICIAN_PASSWORD_HASH</code> in the PHP environment or private configuration file, wherever the account is configured.</p>
+                <p>This login uses configured credentials. Update <code>FM_PASSWORD_HASH</code> in the PHP environment or private configuration file, wherever the account is configured.</p>
             <?php elseif ($credentials): ?>
                 <p>Open your workspace to manage and edit files.</p>
             <?php endif ?>
@@ -74,14 +76,16 @@ if (!defined('FM_PUBLIC')) {
                     <div class="loginField"><i data-auth-icon="mail"></i>
                         <input type="email" name="email" id="inputEmail" autocomplete="username" required <?= $setupCodeLocation === null ? 'autofocus' : '' ?>>
                     </div>
-                <?php endif ?>
-                <?php if ($setup && \FileMagician\Core\Storage\State::canChooseWorkspace()): ?>
-                    <?php $workspaceMode = ($_POST['workspaceMode'] ?? '') === 'folder' ? 'folder' : 'site';
-                    $workspaceFolder = is_string($_POST['workspaceFolder'] ?? null) ? substr($_POST['workspaceFolder'], 0, 2048) : ''; ?>
-                    <?php workspaceFields($workspaceMode, $workspaceFolder, setupPicker: true,
-                        developmentHome: $developmentHome ?? null, setupCodeLocation: $setupCodeLocation); ?>
-                <?php endif ?>
-                <?php $new = $setup || $recoveryPath; ?>
+                <?php
+                endif;
+                if ($setup && \FileMagician\Core\Storage\State::canChooseWorkspace()) {
+                    $workspaceMode = ($_POST['workspaceMode'] ?? '') === 'folder' ? 'folder' : 'site';
+                    $workspaceFolder = is_string($_POST['workspaceFolder'] ?? null) ? substr($_POST['workspaceFolder'], 0, 2048) : '';
+                    workspaceFields($workspaceMode, $workspaceFolder, setupPicker: true,
+                        developmentHome: $developmentHome ?? null, setupCodeLocation: $setupCodeLocation);
+                }
+                $new = $setup || $recoveryPath;
+                ?>
                 <label for="inputPassword"><?= $recoveryPath ? 'New password' : 'Password' ?></label>
                 <div class="loginField loginPassword"><i data-auth-icon="lock"></i>
                     <input type="password" name="password" id="inputPassword" required <?= $new

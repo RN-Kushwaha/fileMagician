@@ -13,20 +13,9 @@ chdir(dirname(__DIR__));
 if (!extension_loaded('zip')) throw new RuntimeException('Builds require PHP ZIP.');
 if (!is_dir('dist') && !mkdir('dist', 0755)) throw new RuntimeException('Cannot create dist.');
 $output = 'dist/fileMagician.zip';
-$files = [
-    'LICENSE.txt', 'public/.htaccess', 'public/favicon.ico', 'public/favicon-32x32.png',
-    'public/favicon-512x512.png', 'public/apple-touch-icon.png', 'public/images/logo.png',
-];
-$assets = json_decode(file_get_contents('public/assets/.build.json'), true, flags:JSON_THROW_ON_ERROR);
-if (!isset($assets['css/style.css'], $assets['js/manager.js'])) throw new RuntimeException('Run the frontend build first.');
-foreach ($assets as $name=>$hash) {
-    $file = 'public/assets/' . $name;
-    if (!preg_match('~^(?:css/[a-zA-Z0-9_-]+\.css|js/[a-zA-Z0-9_-]+\.js)$~D', $name)
-        || realpath($file) !== getcwd() . '/' . $file || !is_file($file) || hash_file('sha256', $file) !== $hash) {
-        throw new RuntimeException("Invalid or stale frontend asset $name. Rebuild the frontend.");
-    }
-    $files[] = $file;
-}
+$assets = BundleAssets::paths();
+$files = ['LICENSE.txt', 'public/.htaccess', 'public/favicon.ico'];
+foreach ($assets as $path => $destination) $files[] = 'public/' . $path;
 
 $bundle = new Bundle();
 $files[] = 'tools/library.htaccess';
@@ -50,7 +39,7 @@ foreach ($manifest['dependencies'] as $name => $version) {
 
 $mailLicense = $bundle->mailLicense();
 $notices .= "\n" . str_repeat('=', 72) . "\nPHPMailer (https://github.com/PHPMailer/PHPMailer)\n\n" . $mailLicense;
-$program = $bundle->compile();
+$program = $bundle->compile($assets);
 // Fingerprint the packaged inputs even for tagged releases, for precise bug reports.
 $digest = hash_init('sha256');
 hash_update($digest, $program);
@@ -63,10 +52,10 @@ hash_update($digest, $notices);
 $buildId = substr(hash_final($digest), 0, 12);
 $gitTag = releaseGitTag(getcwd());
 $gitVersion = $gitTag === null ? null : normalizeReleaseVersion($gitTag);
-$override = getenv('FILEMAGICIAN_VERSION');
+$override = getenv('FM_VERSION');
 if ($override !== false && $override !== '') {
     $version = normalizeReleaseVersion($override);
-    if ($version === null) throw new RuntimeException('FILEMAGICIAN_VERSION must be a valid version such as 1.2.3 or 1.2.3-rc.1+build.2.');
+    if ($version === null) throw new RuntimeException('FM_VERSION must be a valid version such as 1.2.3 or 1.2.3-rc.1+build.2.');
     $buildKind = $version === $gitVersion ? 'tag' : 'override';
 } elseif ($gitVersion !== null) {
     $version = $gitVersion;
@@ -94,8 +83,7 @@ try {
         || !$zip->addFromString('THIRD-PARTY-LICENSES.txt', $notices)) {
         throw new RuntimeException('Cannot create release.');
     }
-    $assetDirectory = 'assets/' . $buildId . '/';
-    if (!$zip->addFromString($assetDirectory . '.htaccess', $assetHeaders)) {
+    if (!$zip->addFromString(BundleAssets::DIRECTORY . '.htaccess', $assetHeaders)) {
         throw new RuntimeException('Could not include static asset cache rules.');
     }
     foreach ($files as $file) {
@@ -107,10 +95,8 @@ try {
             $name = 'library/.htaccess';
         } elseif (str_starts_with($file, 'library/builtin/')) {
             $name = 'library/' . substr($file, strlen('library/builtin/'));
-        } elseif (str_starts_with($name, 'assets/')) {
-            $name = $assetDirectory . substr($name, 7);
-        } elseif (str_ends_with($name, '.png')) {
-            $name = $assetDirectory . 'img/' . basename($name);
+        } elseif (isset($assets[$name])) {
+            $name = $assets[$name];
         }
         if (!$zip->addFile($file, $name)) throw new RuntimeException("Could not include $file");
     }

@@ -9,7 +9,7 @@ final class TerminalProvider
 {
     public static function configured(): ?array
     {
-        $url = Config::get('FILEMAGICIAN_TERMINAL_URL');
+        $url = Config::get('FM_TERMINAL_URL');
         if (!$url || strlen($url) > 2048 || !filter_var($url, FILTER_VALIDATE_URL)) return null;
         // Accept a literal host, optional port and simple path. Exclude userinfo,
         // query strings, fragments, wildcards and CSP/URL delimiter ambiguities.

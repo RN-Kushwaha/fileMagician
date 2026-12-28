@@ -6,53 +6,21 @@ import { createElement, Sun, Moon, Palette, Check, Save, Download, Undo2, Redo2,
     Eye, EyeOff, FolderClosed, FileText, CodeXml, ShieldCheck, Mail, LockKeyhole, GitFork,
     ArrowRight, X } from 'lucide';
 import { animatePopovers } from './overlay-motion.js';
-import { startWorkspacePicker } from '../../Modules/Settings/Scripts/workspace-picker.js';
-import { copyText } from './clipboard.js';
-import { downloadCopy } from './download.js';
 
 animatePopovers();
 const initialPicker = document.querySelector('[data-workspace-picker=setup], [data-workspace-picker=project]');
-if (initialPicker) startWorkspacePicker(initialPicker);
-
-const backupConfirmation = document.querySelector('[data-backup-confirm]');
-const backupContinue = document.querySelector('[data-backup-continue]');
-const backupSaved = backupConfirmation?.querySelector('input');
-let backupExported = false;
-function updateBackupContinue() {
-    if (backupContinue) backupContinue.disabled = !backupExported || !backupSaved.checked;
-}
-if (backupConfirmation && backupContinue) {
-    backupConfirmation.hidden = backupContinue.hidden = false;
-    updateBackupContinue();
-    backupSaved.onchange = updateBackupContinue;
-    backupContinue.onclick = () => {
-        if (!backupContinue.disabled) location.assign(backupContinue.dataset.backupContinue);
-    };
+if (initialPicker) {
+    import('../../Modules/Settings/Scripts/workspace-picker.js')
+        .then(({startWorkspacePicker}) => startWorkspacePicker(initialPicker))
+        .catch(() => { initialPicker.querySelector('[data-folder-status]').textContent = 'Cannot load folders. Reload to try again.'; });
 }
 
-document.querySelector('.backupCodesPage [data-backup-tools]')?.removeAttribute('hidden');
-document.addEventListener('click', async event => {
-    const button = event.target.closest('[data-backup-copy], [data-backup-download]');
-    if (!button) return;
-    const section = button.closest('[data-backup-content]');
-    const field = section.querySelector('#setupBackupCodes');
-    const status = section.querySelector('[data-backup-status]');
-    if (button.hasAttribute('data-backup-copy')) {
-        if (!await copyText(field.value)) {
-            field.select();
-            status.textContent = 'Clipboard unavailable. Download the text file to continue.';
-            return;
-        }
-        status.textContent = 'Backup codes copied.';
-    } else {
-        downloadCopy('fileMagician-backup-codes.txt', new Blob([field.value + '\n'], {type:'text/plain;charset=utf-8'}));
-        status.textContent = 'Download started.';
-    }
-    if (section.contains(backupContinue)) {
-        backupExported = true;
-        updateBackupContinue();
-    }
-});
+if (document.querySelector('[data-backup-content]')) {
+    import('./backupCodes.js').catch(() => {
+        const status = document.querySelector('[data-backup-status]');
+        if (status) status.textContent = 'Cannot load backup tools. Reload to try again.';
+    });
+}
 
 const root = document.documentElement;
 const byId = id => document.getElementById(id);

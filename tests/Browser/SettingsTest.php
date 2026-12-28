@@ -25,12 +25,12 @@ final class SettingsTest extends SiteTest
         mkdir($this->home . '/state', 0700);
         if ($local) {
             $site = $this->server([
-                'FILEMAGICIAN_ROOT'=>'', 'FILEMAGICIAN_DEV_HOME'=>$pickerRoot,
-                'FILEMAGICIAN_DEV_WORKSPACE'=>$this->workspace,
+                'FM_ROOT'=>'', 'FM_DEV_HOME'=>$pickerRoot,
+                'FM_DEV_WORKSPACE'=>$this->workspace,
             ], router:realpath(self::PROJECT . '/tools/dev-router.php'));
         } else {
             file_put_contents($this->home . '/state/workspace.txt', $this->workspace);
-            $site = $this->server(['FILEMAGICIAN_ROOT'=>''], prefix:'manager/');
+            $site = $this->server(['FM_ROOT'=>''], prefix:'manager/');
         }
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {

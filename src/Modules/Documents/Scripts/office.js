@@ -8,11 +8,11 @@ import { saveCopy, downloadCopy } from '../../../Shared/Scripts/shared.js';
 import { showSkeleton } from '../../../Shared/Scripts/loading.js';
 import { refreshTree } from '../../Files/Scripts/tree.ts';
 import { grid } from './grid.js';
-import { assetUrl } from '../../../Shared/Scripts/routes.js';
+import officeWorkerUrl from 'virtual:entry-url/office-worker';
 
 function processOffice(data) {
     return new Promise((resolve, reject) => {
-        const worker = new Worker(assetUrl('js/office-worker.js'), {type:'module'});
+        const worker = new Worker(officeWorkerUrl, {type:'module'});
         const finish = result => {
             clearTimeout(timeout);
             worker.terminate();

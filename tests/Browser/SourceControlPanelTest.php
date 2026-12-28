@@ -52,7 +52,7 @@ final class SourceControlPanelTest extends SiteTest
     public function testCompareAcrossHistoryPages(): void
     {
         $this->unpack();
-        $site = $this->server(['PATH'=>'/nonexistent', 'FILEMAGICIAN_SQLITE'=>'0']);
+        $site = $this->server(['PATH'=>'/nonexistent', 'FM_SQLITE'=>'0']);
         $site->login($this->password);
         $ids = [];
         $context = str_repeat(str_repeat('c',63) . "\n",12000);
@@ -115,7 +115,7 @@ final class SourceControlPanelTest extends SiteTest
     public function testReviewExternalEditsInPackagedPanel(): void
     {
         $this->unpack();
-        $site = $this->server(['PATH'=>'/nonexistent', 'FILEMAGICIAN_SQLITE'=>'0']);
+        $site = $this->server(['PATH'=>'/nonexistent', 'FM_SQLITE'=>'0']);
         $file = $this->workspace . '/scratch/notes.txt';
         file_put_contents($file, "first\nshared\nold\n");
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));

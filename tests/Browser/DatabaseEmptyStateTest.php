@@ -13,7 +13,7 @@ final class DatabaseEmptyStateTest extends SiteTest
     #[DataProvider('modes')]
     public function testEmptyCatalogWithoutSqlite(bool $clean): void
     {
-        $site = $this->server(['FILEMAGICIAN_SQLITE'=>'0'], router:$clean ? realpath(self::PROJECT . '/tools/dev-router.php') : null);
+        $site = $this->server(['FM_SQLITE'=>'0'], router:$clean ? realpath(self::PROJECT . '/tools/dev-router.php') : null);
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {
             $browser = $driver->chromium()->launch();

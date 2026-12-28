@@ -20,9 +20,23 @@ final class StagingTest extends SiteTest
         return $this->api($site, 'list', suffix:$suffix)['stages'][0];
     }
 
+    public function testSharedSiteStageOmitsManagerAssetsButCopiesSiteAssets(): void
+    {
+        $app = $this->unpack();
+        $site = $this->server(['FM_ROOT'=>rtrim($app,'/')]);
+        $site->login($this->password);
+        $script = 'assets/js/site.0123456789abcdef.js';
+        file_put_contents($app . $script, 'console.log(1);');
+        $stage = $this->stage($site);
+        $root = $stage['path'] . '/';
+        self::assertFileEquals($app . $script, $root . $script);
+        self::assertFileDoesNotExist($root . 'assets/.htaccess');
+        self::assertSame([], glob($root . 'assets/{js,css,img}/fm-*', GLOB_BRACE));
+    }
+
     public function testIsolatedEditorHistoryAndTrashWithoutSQLite(): void
     {
-        $site = $this->server(['FILEMAGICIAN_SQLITE'=>'0']);
+        $site = $this->server(['FM_SQLITE'=>'0']);
         $site->login($this->password);
         file_put_contents($this->workspace . '/index.html', 'live');
         $stage = $this->stage($site);
@@ -118,7 +132,7 @@ final class StagingTest extends SiteTest
         self::assertSame('external',file_get_contents("$live/a"));
         symlink($live,$stage['path'].'/shortcut');
         $this->api($site,'compare',$key,409);
-        $small = $this->server(['FILEMAGICIAN_QUOTA_BYTES'=>'5']);
+        $small = $this->server(['FM_QUOTA_BYTES'=>'5']);
         $small->login($this->password);
         $this->api($small,'plan',[],507);
     }
@@ -132,7 +146,7 @@ final class StagingTest extends SiteTest
         chmod("$old/index.html",0640);
         mkdir("$old/empty",0700);
         symlink($old,"$parent/current");
-        $site = $this->server(['FILEMAGICIAN_ROOT'=>"$parent/current",'FILEMAGICIAN_RELEASE_LINK'=>"$parent/current"]);
+        $site = $this->server(['FM_ROOT'=>"$parent/current",'FM_RELEASE_LINK'=>"$parent/current"]);
         $site->login($this->password);
         $initialToken = $site->csrf;
         $stage = $this->stage($site);
@@ -176,7 +190,7 @@ final class StagingTest extends SiteTest
             mkdir($this->workspace . '/' . $name);
             $paths[$name] = ['root'=>$this->workspace . '/' . $name,'mode'=>$name === 'locked' ? 'readonly' : 'live'];
         }
-        $site = $this->server(['FILEMAGICIAN_PROJECTS'=>json_encode($paths, JSON_THROW_ON_ERROR)]);
+        $site = $this->server(['FM_PROJECTS'=>json_encode($paths, JSON_THROW_ON_ERROR)]);
         $site->signIn($this->password);
         $select = static function (string $name) use ($site) {
             preg_match('/name="csrf-token" content="([a-f0-9]+)"/',$site->request('?project=' . $name),$match);
@@ -228,7 +242,7 @@ final class StagingTest extends SiteTest
 
     public function testRetentionAndPrivateSettings(): void
     {
-        $site = $this->server(['FILEMAGICIAN_RELEASE_KEEP'=>'1','FILEMAGICIAN_RELEASE_EXCLUDES'=>'scratch/custom']);
+        $site = $this->server(['FM_RELEASE_KEEP'=>'1','FM_RELEASE_EXCLUDES'=>'scratch/custom']);
         $site->login($this->password);
         file_put_contents($this->workspace . '/scratch/custom','persistent');
         file_put_contents($this->workspace . '/index.php','original');
@@ -323,7 +337,7 @@ final class StagingTest extends SiteTest
         symlink($old,"$parent/current");
         file_put_contents("$old/index.html",'old');
         file_put_contents("$old/server.php",'dynamic');
-        $site = $this->server(['FILEMAGICIAN_ROOT'=>"$parent/current",'FILEMAGICIAN_RELEASE_LINK'=>"$parent/current"]);
+        $site = $this->server(['FM_ROOT'=>"$parent/current",'FM_RELEASE_LINK'=>"$parent/current"]);
         $site->login($this->password);
         $stage = $this->stage($site);
         $key = ['id'=>$stage['id'],'confirm'=>$stage['id']];
@@ -415,7 +429,7 @@ final class StagingTest extends SiteTest
 
     public function testPolicyChangesAndHardLinksFailClosed(): void
     {
-        $site = $this->server(['FILEMAGICIAN_RELEASE_EXCLUDES'=>'scratch/local']);
+        $site = $this->server(['FM_RELEASE_EXCLUDES'=>'scratch/local']);
         $site->login($this->password);
         $stage = $this->stage($site);
         file_put_contents($stage['path'].'/scratch/local','staging only');

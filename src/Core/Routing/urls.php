@@ -24,20 +24,12 @@ function appBase(): string
     return rtrim(implode('/', array_map('rawurlencode', explode('/', $directory))), '/') . '/';
 }
 
-/** Packaged assets have immutable URLs. Development assets stay at their usual paths. */
-function assetDirectory(): string
-{
-    return defined('FM_BUILD_ID') ? 'assets/' . FM_BUILD_ID . '/' : 'assets/';
-}
-
-function assetUrl(string $path): string
-{
-    if (defined('FM_BUILD_ID')) {
-        if (str_starts_with($path, 'assets/')) $path = substr($path, 7);
-        elseif (str_ends_with($path, '.png')) $path = 'img/' . basename($path);
-        $path = assetDirectory() . $path;
+// Production links literal asset references directly to their final paths.
+if (!\defined('FM_PACKAGED')) {
+    function assetUrl(string $path): string
+    {
+        return appBase() . $path;
     }
-    return appBase() . $path;
 }
 
 /** Module declarations contain class names, so only the selected controller is autoloaded. */
@@ -75,7 +67,6 @@ function routeConfig(): array
         'stageRoutes' => StageLocation::id() ? StageLocation::ROUTES : [],
         'fileReads' => ['get_node'=>'node', 'get_content'=>'content'],
         'workspaceItems' => 'files',
-        'assets' => assetDirectory(),
         'reviewItems' => 'review',
         'pageSections' => ['server'=>'view'],
     ];

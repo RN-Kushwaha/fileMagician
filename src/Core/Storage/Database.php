@@ -31,7 +31,7 @@ final class Database
         static $db, $checked = false;
         if (!$checked) {
             $checked = true;
-            if (extension_loaded('pdo_sqlite') && Config::get('FILEMAGICIAN_SQLITE') !== '0') {
+            if (extension_loaded('pdo_sqlite') && Config::get('FM_SQLITE') !== '0') {
                 try {
                     $db = new self();
                 } catch (Throwable $error) {

@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+use PhpParser\Node\Expr\FuncCall;
+use PhpParser\Node\Name;
+use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\If_;
 use PhpParser\NodeFinder;
 use PhpParser\ParserFactory;
@@ -26,6 +29,27 @@ final class BundlePhp
             $offset = $if->getEndFilePos()+1;
         }
         return $output . substr($source,$offset);
+    }
+
+    /** Resolve only real function calls. Keep the install directory request-relative. */
+    public static function resolveAssets(string $source, array $paths): string
+    {
+        if (stripos($source, 'assetUrl') === false) return $source;
+
+        $tree = (new ParserFactory())->createForHostVersion()->parse($source);
+        $output = '';
+        $offset = 0;
+        foreach ((new NodeFinder())->findInstanceOf($tree, FuncCall::class) as $call) {
+            if (!$call->name instanceof Name || strcasecmp($call->name->toString(), 'assetUrl') !== 0) continue;
+            $literal = $call->args[0]->value ?? null;
+            if (count($call->args) !== 1 || !$literal instanceof String_ || !isset($paths[$literal->value])) {
+                throw new RuntimeException('Unknown or dynamic asset reference on line ' . $call->getStartLine());
+            }
+            $output .= substr($source, $offset, $call->getStartFilePos() - $offset)
+                . '(appBase().' . var_export($paths[$literal->value], true) . ')';
+            $offset = $call->getEndFilePos() + 1;
+        }
+        return $output . substr($source, $offset);
     }
 
     public static function compact(string $program): string

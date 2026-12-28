@@ -18,11 +18,11 @@ final class SettingsController
             }
             WorkspaceController::dispatch();
         }
-        if (!defined('FM_PUBLIC') || ($_SERVER['HTTP_X_FILEMAGICIAN_VIEW'] ?? '') !== 'workspace') {
+        if (!defined('FM_PUBLIC') || ($_SERVER['HTTP_X_FM_VIEW'] ?? '') !== 'workspace') {
             http_response_code(404);
             exit;
         }
-        header('X-FileMagician-View: workspace');
+        header('X-FM-View: workspace');
         $sections = settingsSections();
         $section = $_GET['section'] ?? 'editor';
         if (!is_string($section) || !isset($sections[$section])) $section = 'editor';

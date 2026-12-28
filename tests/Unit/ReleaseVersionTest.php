@@ -139,12 +139,13 @@ final class ReleaseVersionTest extends TestCase
         $this->git('add', '.');
         $this->git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'Release');
         $this->git('tag', 'v1.2.3');
-        $build = function (bool $gitAvailable = true, ?string $override = null): string {
+        $assetNames = [];
+        $build = function (bool $gitAvailable = true, ?string $override = null) use (&$assetNames): string {
             $env = getenv();
-            unset($env['FILEMAGICIAN_VERSION'], $env['GIT_DIR'], $env['GIT_WORK_TREE']);
+            unset($env['FM_VERSION'], $env['GIT_DIR'], $env['GIT_WORK_TREE']);
             foreach (array_keys($env) as $name) if (str_starts_with($name, 'GIT_CONFIG_')) unset($env[$name]);
             if (!$gitAvailable) $env['PATH'] = '/nonexistent';
-            if ($override !== null) $env['FILEMAGICIAN_VERSION'] = $override;
+            if ($override !== null) $env['FM_VERSION'] = $override;
             $process = proc_open([PHP_BINARY, 'tools/release.php'], [0=>['file','/dev/null','r'], 1=>['pipe','w'], 2=>['pipe','w']], $pipes, $this->directory, $env);
             $output = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
             fclose($pipes[1]); fclose($pipes[2]);
@@ -152,11 +153,18 @@ final class ReleaseVersionTest extends TestCase
             $zip = new ZipArchive();
             self::assertTrue($zip->open($this->directory . '/dist/fileMagician.zip') === true);
             $program = $zip->getFromName('index.php');
+            $assetNames = [];
+            for ($i = 0; $i < $zip->numFiles; ++$i) {
+                $name = $zip->getNameIndex($i);
+                if (str_starts_with($name,'assets/')) $assetNames[] = $name;
+            }
+            sort($assetNames);
             $zip->close();
             return $program;
         };
         self::assertSame('v1.2.3', releaseGitTag($this->directory), 'Status before build: ' . releaseGit(['status', '--porcelain', '--untracked-files=normal'], $this->directory));
         $program = $build();
+        $originalAssets = $assetNames;
         preg_match("/const FM_VERSION='([^']+)'/", $program, $match);
         self::assertSame('1.2.3', $match[1] ?? '', 'Status after build: ' . releaseGit(['status', '--porcelain', '--untracked-files=normal'], $this->directory));
         self::assertStringContainsString("const FM_BUILD_KIND='tag';", substr($program, 0, 200));
@@ -166,12 +174,29 @@ final class ReleaseVersionTest extends TestCase
         $withoutGit = $build(false);
         self::assertStringContainsString("const FM_RELEASE_TAG='';", substr($withoutGit, 0, 250));
         self::assertMatchesRegularExpression("/const FM_VERSION='dev-[a-f0-9]{12}';const FM_BUILD_KIND='development';/", substr($withoutGit, 0, 200));
-        file_put_contents($this->directory . '/src/Modules/Files/Views/index.php', "\n", FILE_APPEND);
+        file_put_contents($this->directory . '/src/Modules/Files/Views/index.php', "<div>Updated PHP template</div>", FILE_APPEND);
         self::assertStringContainsString("const FM_BUILD_KIND='override';", substr($build(true, '1.2.3'), 0, 200));
         $dirty = $build();
+        self::assertSame($originalAssets,$assetNames,'PHP-only changes must keep all asset URLs stable');
+        preg_match("/const FM_BUILD_ID='([a-f0-9]+)'/",$program,$id);
+        self::assertStringNotContainsString($id[0],$dirty);
         preg_match("/const FM_VERSION='(dev-[a-f0-9]{12})'/", $dirty, $dirtyVersion);
         self::assertNotEmpty($dirtyVersion[1] ?? null);
         self::assertStringContainsString("const FM_VERSION='" . $dirtyVersion[1] . "';", substr($build(), 0, 140));
+
+        $assets = $this->directory . '/public/assets/';
+        file_put_contents($assets . 'js/manager.js',"\nvoid 0;",FILE_APPEND);
+        $inventory = json_decode(file_get_contents($assets . '.build.json'),true,flags:JSON_THROW_ON_ERROR);
+        $inventory['js/manager.js'] = hash_file('sha256',$assets . 'js/manager.js');
+        file_put_contents($assets . '.build.json',json_encode($inventory,JSON_THROW_ON_ERROR));
+        $updated = $build();
+        $previous = array_values(array_diff($originalAssets,$assetNames));
+        self::assertCount(1,$previous);
+        $manager = 'assets/js/fm-manager.' . substr($inventory['js/manager.js'],0,16) . '.js';
+        self::assertSame([$manager],array_values(array_diff($assetNames,$originalAssets)));
+        self::assertStringContainsString($previous[0],$dirty);
+        self::assertStringNotContainsString($previous[0],$updated);
+        self::assertStringContainsString($manager,$updated);
     }
 
     protected function tearDown(): void

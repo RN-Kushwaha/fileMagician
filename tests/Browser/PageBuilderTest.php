@@ -11,7 +11,7 @@ final class PageBuilderTest extends SiteTest
     {
         $app = $this->unpack();
         copy(self::PROJECT . '/public/images/logo.png', $this->workspace . '/logo.png');
-        $site = $this->server(['FILEMAGICIAN_PROJECTS'=>json_encode(['Example'=>$this->workspace], JSON_THROW_ON_ERROR)]);
+        $site = $this->server(['FM_PROJECTS'=>json_encode(['Example'=>$this->workspace], JSON_THROW_ON_ERROR)]);
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {
             $browser = $driver->chromium()->launch();
@@ -2105,7 +2105,7 @@ final class PageBuilderTest extends SiteTest
     public function testPhpFormsCanBeDesignedDeployedAndManaged(): void
     {
         $this->unpack('app');
-        $site = $this->server(['FILEMAGICIAN_ROOT'=>$this->root], prefix:'app/');
+        $site = $this->server(['FM_ROOT'=>$this->root], prefix:'app/');
         $guest = new Tests\Client(substr($site->url, 0, -4));
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {
@@ -2207,7 +2207,7 @@ final class PageBuilderTest extends SiteTest
             $page->waitForSelector('#inboxStatus:has-text("No unread")');
             self::assertCount(1,glob($this->home . '/.filemagician-forms-*/*.json'));
             $guest->request($action,['tel'=>'hidden'] + $post);
-            $viewer = $this->server(['FILEMAGICIAN_PROJECTS'=>json_encode([
+            $viewer = $this->server(['FM_PROJECTS'=>json_encode([
                 'Published'=>['root'=>$this->root . '/published','mode'=>'readonly'],
             ], JSON_THROW_ON_ERROR)], prefix:'app/');
             $viewer->signIn($this->password);
@@ -2338,7 +2338,7 @@ final class PageBuilderTest extends SiteTest
     public function testEmailTemplateActionsAndNewsletterConsentInAnExportedSite(): void
     {
         $this->unpack('app');
-        $site = $this->server(['FILEMAGICIAN_ROOT'=>$this->root], prefix:'app/');
+        $site = $this->server(['FM_ROOT'=>$this->root], prefix:'app/');
         $guest = new Tests\Client(substr($site->url, 0, -4));
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {

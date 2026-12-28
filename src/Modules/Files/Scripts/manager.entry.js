@@ -17,7 +17,6 @@ import { reviewFromUrl } from '../../SourceControl/Scripts/review-url.js';
 import { startBookmarks } from '../../Activity/Scripts/bookmarks.js';
 import { startProjectNotes } from '../../Notes/Scripts/project-notes.js';
 import { startConsole } from '../../Terminal/Scripts/console.js';
-import { openOffice } from '../../Documents/Scripts/office.js';
 import { showSkeleton } from '../../../Shared/Scripts/loading.js';
 import { mediaPreview } from './media-preview.js';
 import { copyLinks, copyPathActions } from './clipboard.js';
@@ -197,6 +196,8 @@ async function select(node) {
         const container = byId('docViewer');
         container.replaceChildren(download, document.createElement('hr'));
         if (['xlsx','xls','docx','doc'].includes(type)) {
+            const {openOffice} = await import('../../Documents/Scripts/office.js');
+            if (!current()) return;
             return openOffice(container, node.id, node.parent, info.sizeByte, download.href);
         }
         if (type === 'pdf') {

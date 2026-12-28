@@ -2,6 +2,22 @@
 
 You need an HTTPS site, PHP 8.4.1 or newer in the 8.x series, and a hosting file manager that can open the folder above the website directory. The ZIP includes the built assets. The standard setup needs no terminal, database, separate installer, or environment file. To give the editor its own hostname while managing your main site, follow [the subdomain setup](#install-on-a-separate-subdomain).
 
+## Configuration names
+
+Use the `FM_` prefix for fileMagician environment variables and private INI keys. If you have an earlier configuration, rename the keys in both places before starting the updated manager. Keep the values unchanged. The PHP environment takes precedence over the INI. Unknown INI keys prevent startup, and unrecognized environment variables have no effect. The `FM_VERSION` environment variable applies only when building the ZIP.
+
+The [configuration reader](src/Core/Configuration/Config.php) accepts these keys in the private `filemagician.ini` and the PHP environment.
+
+| Purpose | Keys |
+|---|---|
+| Workspace and storage | `FM_ROOT`, `FM_STATE`, `FM_PROJECTS`, `FM_SAVE_MODE`, `FM_QUOTA_BYTES` |
+| Account and time zone | `FM_EMAIL`, `FM_PASSWORD_HASH`, `FM_TIMEZONE` |
+| Data and media | `FM_DATABASES`, `FM_SQLITE`, `FM_LIBRARY`, `FM_FORM_ROOT` |
+| Releases | `FM_RELEASE_LINK`, `FM_RELEASE_KEEP`, `FM_RELEASE_EXCLUDES` |
+| External terminal | `FM_TERMINAL_URL` |
+
+Set `FM_MAIL_MODE=capture` in the PHP environment of the process handling mail if you want to capture messages during testing. Keep build, development and mail environment variables out of the private INI.
+
 ## First launch
 
 1. In your hosting panel, select the PHP version and enable HTTPS. Create an empty subfolder such as `public_html/filemagician/` within the site you want to manage.
@@ -23,33 +39,33 @@ This example serves fileMagician at `https://editor.example.com` and lets it edi
 5. **Set the workspace and state paths.** Open the editor's setup page and create `filemagician.ini` at the exact private path it shows. Use the hosting file manager and substitute the absolute paths from your hosting account. You can also supply these values through your host's PHP environment settings.
 
    ```text
-   FILEMAGICIAN_ROOT=/home/account/public_html
-   FILEMAGICIAN_STATE=/home/account/filemagician-private/state
+   FM_ROOT=/home/account/public_html
+   FM_STATE=/home/account/filemagician-private/state
    ```
 
    The second value points to the state directory itself, including `/state` in this example. Reload the setup page after saving the INI. The PHP environment overrides individual INI settings. A shell export only affects processes launched from that shell, and fileMagician does not load `.env`. [PHP-FPM configuration](https://www.php.net/manual/en/install.fpm.configuration.php#clear-env)
 
-6. **Create your account.** Open `https://editor.example.com`. In the hosting file manager, open the file beginning with `setup-code-` in `/home/account/filemagician-private/state/` and enter its one-time code along with your email and password, then choose **Create account**. Save the eight one-time backup codes shown after setup. Setting `FILEMAGICIAN_ROOT` fixes the workspace in your host's configuration, so the browser's workspace picker is unavailable.
+6. **Create your account.** Open `https://editor.example.com`. In the hosting file manager, open the file beginning with `setup-code-` in `/home/account/filemagician-private/state/` and enter its one-time code along with your email and password, then choose **Create account**. Save the eight one-time backup codes shown after setup. Setting `FM_ROOT` fixes the workspace in your host's configuration, so the browser's workspace picker is unavailable.
 7. **Verify the workspace before editing.** Sign in and open **Server → Server information**. Confirm that **Workspace** shows the main site's document root. In Explorer, create a temporary text file, save a short line, and reopen it. Confirm in the hosting file manager that the file lives under the main site's directory, then remove it.
 
 ### If the host blocks cross-directory access
 
-- If **Workspace** points to the editor's directory, check `FILEMAGICIAN_ROOT` in the private INI and any override in the PHP environment. If the setup code appears in the default state folder, check `FILEMAGICIAN_STATE` before creating the account.
+- If **Workspace** points to the editor's directory, check `FM_ROOT` in the private INI and any override in the PHP environment. If the setup code appears in the default state folder, check `FM_STATE` before creating the account.
 - If you see **Sign-in is disabled**, files are missing, or saves fail, check the editor site's PHP error log. Ask support to confirm the editor's PHP process has read access to its own installation and read and write access to the main site's document root and private state directory. Ask about `open_basedir` or account isolation if permissions look correct. Request access only to the specific directories this setup needs. [PHP filesystem restrictions](https://www.php.net/manual/en/ini.core.php#ini.open-basedir)
 - If your host cannot grant access across those directories, the [standard subfolder setup](#first-launch) can manage the main site on that host. A separate editor origin requires a hosting plan that supports this layout.
 
-If you already use fileMagician in a subfolder, back up its private state before moving. Set `FILEMAGICIAN_STATE` to the existing private state directory to retain your account and history. If you move the state directory too, use its new absolute path. Sign in again on the new hostname. Once the new install is verified, disable access to the old one.
+If you already use fileMagician in a subfolder, back up its private state before moving. Set `FM_STATE` to the existing private state directory to retain your account and history. If you move the state directory too, use its new absolute path. Sign in again on the new hostname. Once the new install is verified, disable access to the old one.
 
 ## Optional system terminal
 
 The shared-hosting release keeps **System** disabled by default. To enable it there, use an existing web terminal with its own authentication and access controls.
 
 1. Choose a trusted provider that explicitly permits embedding by your fileMagician site. Use a separate hostname and a restricted account. Configure the provider's working directory and tools independently. To edit the same files, it must have access to the same workspace. Keep the private state folder and application credentials out of that account's reach.
-2. Set `FILEMAGICIAN_TERMINAL_URL` in the PHP host environment, for example `https://terminal.example.com/session/`. Use a lowercase hostname, optional port and simple path. Omit credentials, session IDs, query strings and fragments. Apply the setting and reload fileMagician. Remove the variable to disable the panel for subsequent page loads.
+2. Set `FM_TERMINAL_URL` in the PHP host environment, for example `https://terminal.example.com/session/`. Use a lowercase hostname, optional port and simple path. Omit credentials, session IDs, query strings and fragments. Apply the setting and reload fileMagician. Remove the variable to disable the panel for subsequent page loads.
 3. Select **Terminal → System**. The provider loads only when selected. Sign in and check the current directory with `pwd`. Changes made by the provider bypass fileMagician's history, locks and quota checks. Save pending edits first and refresh the explorer after external changes.
 4. Sign out of the provider separately. Closing the panel or signing out of fileMagician does not guarantee that remote processes or the provider session end.
 
-The source checkout has a built-in local shell under `make dev`. See [the local setup](README.md#system-terminal). To use an external provider in development, start with `FILEMAGICIAN_DEV_TERMINAL=0` and set `FILEMAGICIAN_TERMINAL_URL`. Local HTTP providers require distinct `localhost` and `127.0.0.1` hostnames.
+The source checkout has a built-in local shell under `make dev`. See [the local setup](README.md#system-terminal). To use an external provider in development, start with `FM_DEV_TERMINAL=0` and set `FM_TERMINAL_URL`. Local HTTP providers require distinct `localhost` and `127.0.0.1` hostnames.
 
 If the provider blocks embedding, needs a different sign-in origin or requires cookies the browser blocks inside a frame, use **Open separately**. Keep the provider's protections in place.
 
@@ -72,17 +88,17 @@ account home/
 
 Fresh installs manage the document root of the site that serves the app. An addon domain uses its own document root. The app folder is excluded from workspace operations. If you install directly at a document root, the release's entry point and bundled files are excluded. Uploads and saves update live files, and your site's normal web-server rules apply to them. Keep independent backups.
 
-The browser text editor and Explorer uploads stage changes for **Review & Publish** on hosting. Local saves and uploads take effect immediately on the loopback PHP development server. Set `FILEMAGICIAN_SAVE_MODE=review` to try the hosted workflow locally.
+The browser text editor and Explorer uploads stage changes for **Review & Publish** on hosting. Local saves and uploads take effect immediately on the loopback PHP development server. Set `FM_SAVE_MODE=review` to try the hosted workflow locally.
 
 Use **Publish queue** in the Explorer to review and publish up to 20 staged files together. The queue and the last ten published batches live in the workspace's private recovery storage. Rollback restores overwritten files and removes new files from that batch. If a file was edited after publication, rollback stops before changing any files. The workflow uses PHP filesystem operations and needs no Git, shell access, or SQLite. Existing file operations outside text saves and Explorer uploads use their separate flows.
 
 Existing installs retain their current folder until you use **Settings → Workspace**. Select **Site document root** or use **Browse folders** to select an existing, PHP-writable subfolder, then choose **Save and switch**. The app saves the choice in private state and opens the selected workspace. Files and recovery history stay where they are. Reload other open fileMagician tabs before making changes.
 
-`workspace.txt` was the older hosting-panel configuration method. The app reads existing copies until a workspace is saved through Settings. An explicit `FILEMAGICIAN_ROOT` in the PHP environment takes precedence and makes the Settings control read-only. Use that environment option to manage a directory outside the site. Keep state outside the managed folder and all web roots, on the same filesystem as the managed directory. Do not expose private state through a web-server alias or another hosted domain.
+`workspace.txt` was the older hosting-panel configuration method. The app reads existing copies until a workspace is saved through Settings. An explicit `FM_ROOT` in the PHP environment takes precedence and makes the Settings control read-only. Use that environment option to manage a directory outside the site. Keep state outside the managed folder and all web roots, on the same filesystem as the managed directory. Do not expose private state through a web-server alias or another hosted domain.
 
 ## Work with saved projects
 
-The default workspace, file editor, image editor, and database tools are available without a saved project. Open **Projects** from the titlebar when you want separate workspace tabs. Enter a name, choose **Browse folders**, then select **Use this folder** and **Add project**. You can also type a path relative to the approval directory shown on the page. On shared hosting, that directory is the site's document root, or the directory configured with `FILEMAGICIAN_ROOT`.
+The default workspace, file editor, image editor, and database tools are available without a saved project. Open **Projects** from the titlebar when you want separate workspace tabs. Enter a name, choose **Browse folders**, then select **Use this folder** and **Add project**. You can also type a path relative to the approval directory shown on the page. On shared hosting, that directory is the site's document root, or the directory configured with `FM_ROOT`.
 
 Choose **Open workspace** to open a project in a new tab. Project URLs use a readable slug such as `?project=test-repo`. If a slug is taken, a number is added. Existing project links still work. Removing a project closes its links and leaves the files in place. Files reachable in the default workspace remain available there.
 
@@ -120,10 +136,10 @@ Choose **Local** for immediate text saves and uploads, **Live** to stage those c
 
 Use one trusted operator per installation on shared hosting. Project modes govern fileMagician actions, and Review & Publish lets the operator review changes before they go live. Published PHP runs with the host's PHP account permissions. The hosting provider controls runtime isolation between sites.
 
-To approve projects in separate site directories outside the approval directory, set `FILEMAGICIAN_PROJECTS` in the editor's PHP environment. Each name maps to an absolute path or an object with `root` and `mode`. Existing path-only entries keep the environment's default. The host must give the editor's PHP process access to each directory. All approved directories must be on the same filesystem as the private state directory. When this variable is set, workspace tools require one of the projects approved by the host.
+To approve projects in separate site directories outside the approval directory, set `FM_PROJECTS` in the editor's PHP environment. Each name maps to an absolute path or an object with `root` and `mode`. Existing path-only entries keep the environment's default. The host must give the editor's PHP process access to each directory. All approved directories must be on the same filesystem as the private state directory. When this variable is set, workspace tools require one of the projects approved by the host.
 
 ```text
-FILEMAGICIAN_PROJECTS={"Main site":{"root":"/home/account/public_html","mode":"live"},"Store":{"root":"/home/account/store.example.com","mode":"readonly"}}
+FM_PROJECTS={"Main site":{"root":"/home/account/public_html","mode":"live"},"Store":{"root":"/home/account/store.example.com","mode":"readonly"}}
 ```
 
 The installed CLI recovery command uses explicit PHP environment settings because it has no web document root.
@@ -142,11 +158,11 @@ PHP needs permission to create private folders beside the state directory, outsi
 The default limit is five workspaces per project. The scan accepts up to 10,000 entries, 32 path components, 2,048 bytes per path, 2 MiB of combined path names and 128 MiB per file. It rejects links, other filesystems and special files. Hidden paths, recognized configuration, keys, databases, archives, dependencies, caches and common persistent folders such as uploads and storage are excluded. Add site-specific exclusions as comma-separated paths relative to the live root in the private INI file or PHP environment. Keep these rules stable. Create a new workspace after changing exclusions. A newly excluded path also blocks rollback until the original rules are restored.
 
 ```ini
-FILEMAGICIAN_RELEASE_EXCLUDES=public/media,var/runtime,private/customer-data
-FILEMAGICIAN_RELEASE_KEEP=5
+FM_RELEASE_EXCLUDES=public/media,var/runtime,private/customer-data
+FM_RELEASE_KEEP=5
 ```
 
-Review the exclusions for each site. Name-based detection cannot identify every credential or writable directory. Staging-specific settings such as a separate `.env` can be created in the staging copy and stay excluded. Install required dependencies separately. Check available hosting quota as well as filesystem space. The estimate includes a working copy and a private base. The configured `FILEMAGICIAN_QUOTA_BYTES` also bounds per-project staging and backup storage. History, filesystem overhead and concurrent writes can need extra space. Large operations run within a PHP request. Remove incomplete copies and retry with narrower scope after a timeout.
+Review the exclusions for each site. Name-based detection cannot identify every credential or writable directory. Staging-specific settings such as a separate `.env` can be created in the staging copy and stay excluded. Install required dependencies separately. Check available hosting quota as well as filesystem space. The estimate includes a working copy and a private base. The configured `FM_QUOTA_BYTES` also bounds per-project staging and backup storage. History, filesystem overhead and concurrent writes can need extra space. Large operations run within a PHP request. Remove incomplete copies and retry with narrower scope after a timeout.
 
 ### AI-assisted staging
 
@@ -207,15 +223,15 @@ Finish any queued live edits first. Review changes again immediately before conf
 
 When SQLite is enabled, workspace removal also clears its history index, bookmarks and recent files. Activity logs follow their own retention period.
 
-The newest five completed releases retain rollback data by default. Configure 1–30 with `FILEMAGICIAN_RELEASE_KEEP`. The manager keeps up to 100 recent journal summaries after pruning. Removing a workspace permanently deletes its copy, base, file history, checkpoints and Trash. Release backups remain subject to their own retention policy. Remove any host mapping before removing its staging folder.
+The newest five completed releases retain rollback data by default. Configure 1–30 with `FM_RELEASE_KEEP`. The manager keeps up to 100 recent journal summaries after pruning. Removing a workspace permanently deletes its copy, base, file history, checkpoints and Trash. Release backups remain subject to their own retention policy. Remove any host mapping before removing its staging folder.
 
 ### Optional static directory switching
 
 Use this only for a standalone static site with a separately hosted manager. Provision a dedicated parent outside the manager web root. Create a `versions` directory with an initial static site such as `versions/initial`, and a sibling symbolic link named `current` pointing at it. Use absolute canonical paths. Configure the public server to follow `current` on each request, deny script execution and serve no sibling directories. Verify the host follows link replacements and plan for cache invalidation and in-flight requests. Keep all writable or persistent data outside the version tree. Then opt in using both settings.
 
 ```ini
-FILEMAGICIAN_ROOT=/home/account/static-site/current
-FILEMAGICIAN_RELEASE_LINK=/home/account/static-site/current
+FM_ROOT=/home/account/static-site/current
+FM_RELEASE_LINK=/home/account/static-site/current
 ```
 
 The default workspace checks the link layout and probes symbolic link replacement before offering **Switch static directory**. Named projects use file publishing. The current and proposed static sites must both contain only supported static file types, with no excluded live paths. Removing a script in staging still requires file publishing. The manager creates a new version from live plus the reviewed changes, preserves existing file and directory permission bits and empty live folders, checks both trees and replaces the link. Verify ownership and ACLs separately. Existing tabs must reload after switching. Rollback checks both directories before restoring the previous link. Neither zero downtime nor cache refresh is guaranteed. Version directories are host-managed and are never automatically deleted after activation. Archive or remove inactive directories only after verifying they are outside your rollback window. Keep a separate backup of the original site.
@@ -228,13 +244,13 @@ Open **Page Builder → Media**. The manager scans each visible collection on fi
 | --- | --- |
 | Installation | The ZIP provides `library/` beside `index.php`. Add files or subfolders there using FTP or your hosting panel. All projects can use them. |
 | Project | Create `library/` inside the selected project or your single workspace. Use Explorer, FTP or your hosting panel. Publish staged uploads before refreshing. |
-| Shared | Create `library/` inside the private state directory, or point `FILEMAGICIAN_LIBRARY` at a dedicated absolute directory outside all web roots. Every approved project can use this collection. |
+| Shared | Create `library/` inside the private state directory, or point `FM_LIBRARY` at a dedicated absolute directory outside all web roots. Every approved project can use this collection. |
 | Image Editor | Reusable icons and saved presets from this browser are also available. |
 
 For example, put the following setting in the private `filemagician.ini` or use the same PHP environment variable. Create the directory first and grant PHP read access.
 
 ```ini
-FILEMAGICIAN_LIBRARY="/home/account/design-media"
+FM_LIBRARY="/home/account/design-media"
 ```
 
 For example, upload `library/Products/lamp.webp` or create `library/Video/Tours/shop.mp4` and select **Refresh library**. Folder paths become categories automatically. No rebuild is needed. If the workspace root is the installation directory, the same folder appears once under **Installation**.
@@ -247,14 +263,14 @@ Discovery checks up to 3,000 directory entries per collection, six subfolder lev
 
 Upload the site ZIP, including its new `forms.php` and `PHPMailer-LICENSE.txt`. Keep the exported site under the workspace you manage. In fileMagician, open **Mail** and enter the deployed folder relative to the workspace. Leave it blank to manage the workspace root. In a subfolder, enable **Use connections and defaults from the project root** if the site should share its project's connections. A site connection with the same reference takes precedence. A host can provide separate defaults for local and hosted use. Both the application and receiver must have access to the private directory assigned to that deployment.
 
-For an editor on a different subdomain, set `FILEMAGICIAN_FORM_ROOT` in the editor's private INI or PHP environment to the deployed site's actual document root. Keep `FILEMAGICIAN_ROOT` pointed at the workspace the editor may manage. The public receiver uses its own web server's document root. The two configurations must resolve the same absolute deployed folder and private sibling directory. The web processes must be able to share that directory without serving it through either document root. An install with neither shared private storage nor a common host can still collect submissions on the deployment host.
+For an editor on a different subdomain, set `FM_FORM_ROOT` in the editor's private INI or PHP environment to the deployed site's actual document root. Keep `FM_ROOT` pointed at the workspace the editor may manage. The public receiver uses its own web server's document root. The two configurations must resolve the same absolute deployed folder and private sibling directory. The web processes must be able to share that directory without serving it through either document root. An install with neither shared private storage nor a common host can still collect submissions on the deployment host.
 
 1. Create a named connection and copy its reference into the PHP form's **Mail connection reference** field if it should override the site default. The ZIP carries the reference. Bind it on the deployment host by creating a connection with that reference in Mail settings.
 2. Choose Disabled, Capture, PHP `mail()`, authenticated SMTP, Brevo API or Postmark API. Mail offers editable SMTP presets for Brevo, Postmark, Amazon SES, SendGrid and Resend. Use the endpoint and credentials for your provider and region. Confirm the From address with the provider. SMTP uses a public DNS hostname, verified TLS, and PHP OpenSSL with outbound socket access. PHP `mail()` requires a working local mail service. [PHPMailer](https://github.com/PHPMailer/PHPMailer/)
 3. Choose **Check connection**, then enter an explicit test recipient. Live transport tests require confirmation before sending a real message. **Accepted** means the local service, SMTP server or API accepted the handoff. The interface shows delivery or bounce evidence only when a transport can provide it.
 4. Open **Mail Catcher** to inspect a captured message. It shows desktop or mobile HTML, plain text, headers, MIME, links and optional test attachments. Use Download EML to keep a local copy. Links open only when selected. Enter a verification or reset URL in a test message to exercise the endpoint on a local site.
 
-On PHP's built-in server, the receiver captures intake previews by default and uses a non-deliverable placeholder recipient. Set `FILEMAGICIAN_MAIL_MODE=capture` in the public site's PHP environment for a hosted staging copy. In a Capture environment, connecting a live provider still captures tests. Set an intake test recipient to inspect submissions with a named Capture connection on a hosted site. A deployed reference that has no binding appears as disabled in the queue. The receiver stores contact submissions before it queues mail. To test a local ZIP, serve the extracted folder as its own PHP document root. Point the editor's `FILEMAGICIAN_ROOT` and `FILEMAGICIAN_FORM_ROOT` at that folder so Mail can read the receiver's private storage. Enable automatic actions separately on the deployed host.
+On PHP's built-in server, the receiver captures intake previews by default and uses a non-deliverable placeholder recipient. Set `FM_MAIL_MODE=capture` in the public site's PHP environment for a hosted staging copy. In a Capture environment, connecting a live provider still captures tests. Set an intake test recipient to inspect submissions with a named Capture connection on a hosted site. A deployed reference that has no binding appears as disabled in the queue. The receiver stores contact submissions before it queues mail. To test a local ZIP, serve the extracted folder as its own PHP document root. Point the editor's `FM_ROOT` and `FM_FORM_ROOT` at that folder so Mail can read the receiver's private storage. Enable automatic actions separately on the deployed host.
 
 ### Design email and configure form actions
 
@@ -353,14 +369,15 @@ Before moving a site or changing hosts, download its inbox backup. Deploy to the
 
 - PHP needs sessions, JSON and Fileinfo. Enable ZIP, Phar and zlib for archive support and GD for resized thumbnails. Use a private PHP account and local storage with working file locks, hard links and atomic rename.
 - If you see **HTTPS required**, ask the host to pass the trusted HTTPS flag to PHP. If you see **Sign-in is disabled**, check the PHP error log. PHP must be able to create and write a private directory above the web root. Ask the provider to permit this if its filesystem restrictions block access. Do not put the setup code under the web root.
-- The private state base is in the parent of the site's document root. For a site nested under `public_html`, `htdocs` or `httpdocs`, state lives above that outer website directory. Use `FILEMAGICIAN_ROOT` and `FILEMAGICIAN_STATE` for custom absolute paths on the same filesystem.
-- Existing environment credentials still work. Supplying either `FILEMAGICIAN_EMAIL` or `FILEMAGICIAN_PASSWORD_HASH` disables browser setup. Both must be valid to sign in that way. Remove both settings if you want to use the private account file.
+- The private state base is in the parent of the site's document root. For a site nested under `public_html`, `htdocs` or `httpdocs`, state lives above that outer website directory. Use `FM_ROOT` and `FM_STATE` for custom absolute paths on the same filesystem.
+- Supplying either `FM_EMAIL` or `FM_PASSWORD_HASH` disables browser setup. Both must be valid to sign in that way. Remove both settings if you want to use the private account file.
 - Use `index.php` as the directory index and open the folder URL. The included `.htaccess` enables clean paths such as `login` and `api/files/node` on Apache when `mod_rewrite` and per-directory overrides are enabled. Otherwise the application automatically uses query routes such as `?route=login`; no rewrite setup is required. Existing query links work in either mode. Hosts may hide dotfiles in their file manager, so check that `.htaccess` was extracted. The application rejects explicit script URLs. Disable directory listings and public error display. Use the complete ZIP. The generated `index.php` serves the application and the browser loads styles, scripts, images and editor workers from `assets/`.
-- Packaged styles, scripts, editor workers and branding use URLs under `assets/<build-id>/`. The `.htaccess` inside that versioned directory enables long-lived caching on Apache when `mod_headers` and per-directory `FileInfo` overrides are available. On other hosts, apply long-lived caching only to those versioned static files. Signed-in pages, file downloads, and API responses use `no-store`.
+- Packaged files go directly into `assets/css/`, `assets/js/` and `assets/img/`. Reserve filenames like `fm-style.<16 hex digits>.css` for the manager. The workspace protects these files and the directories’ `.htaccess` files while allowing edits to neighboring site assets. If the site has an existing `assets/.htaccess`, merge the packaged `<FilesMatch>` block into it before deployment to preserve site rules. Apache can cache them for one year with `mod_headers` and `AllowOverride FileInfo`. With `mod_filter` it can also compress CSS and JavaScript using `mod_brotli` or `mod_deflate`. On other hosts, limit immutable caching to these hashed files. Keep signed-in pages, downloads and API responses on their existing private cache policies.
+- Upload the new assets before switching `index.php`. Keep older files available while existing tabs may still request lazy modules or a rollback is possible. Later, remove only obsolete manager files and directories from earlier releases. Preserve the shared `assets/` directory and editable `library/`.
 - The application removes `X-Powered-By` from its responses. Ask the provider to disable `expose_php` and remove version banners on proxy responses and server error pages as well.
 - Five failed sign-ins in five minutes temporarily block the account. Standard sessions expire after one hour of inactivity or eight hours total. Selecting **Remember me** enables a 24-hour persistent session, subject to the host’s PHP session retention. Use this option on a trusted device. Use the host's access controls and request limits for additional protection.
 - For an internet-facing deployment, prefer a dedicated HTTPS hostname for fileMagician. Pages on the same origin share browser access, even when they live in separate subfolders.
-- Check the host's PHP upload, POST, memory and execution limits. The default application budget is 1 GiB including recovery history and 10,000 entries. Monitor disk space. The host can change the byte budget through `FILEMAGICIAN_QUOTA_BYTES`.
+- Check the host's PHP upload, POST, memory and execution limits. The default application budget is 1 GiB including recovery history and 10,000 entries. Monitor disk space. The host can change the byte budget through `FM_QUOTA_BYTES`.
 
 ## Optional Database workspace
 
@@ -372,7 +389,7 @@ Use the sidebar picker to switch connections. The table list and search apply to
 
 Saved profiles are encrypted in `database-connections.enc` in your private fileMagician state directory. Keep it and `database-connections.key` together in private backups. The state directory must be outside the managed workspace and web root. In the **Connections** sidebar, use **+** to add a profile or expand one to pin, edit, test or delete it. Pins are stored in the current browser. In the edit form, leave the password blank to retain it. Changes to the host, port or username require a password. Deleting a connection removes the saved profile from fileMagician.
 
-Existing `FILEMAGICIAN_DATABASES` profiles still appear in the sidebar and are managed through server configuration. Server-managed profiles can set `sslCa` to an absolute path for private CAs.
+Existing `FM_DATABASES` profiles still appear in the sidebar and are managed through server configuration. Server-managed profiles can set `sslCa` to an absolute path for private CAs.
 
 Browsing uses read-only transactions and serves 25 rows per page. **Find on this page** searches the displayed results, while **Filters** applies up to five column filters across the table. Switch to **Columns** to inspect types, nullability and keys. Long text previews are capped at 256 characters and binary values are shown by byte size. Tables without a primary key, or tables modified between requests, may have rows shift between pages.
 
@@ -406,7 +423,7 @@ The database holds relative paths, request times, operations, result codes, IP a
 
 The default event retention period is 30 days. Choose 1–365 days under **Server → Storage & account**. Shortening retention prunes older events immediately. Routine cleanup runs on sign-in and periodically during logging, keeping roughly 50,000 events at most. The log limit does not remove versions or trash. Database and backup sizes are separate from the workspace quota.
 
-Set `FILEMAGICIAN_SQLITE=0` to disable the module. If the extension is missing or the database cannot be opened, the app automatically uses file-only mode. Open **Server → History** to search retained versions and trash, compare text, restore items or purge stored copies directly from private storage. Recent files and bookmarks are stored in the current browser and are removed when its site data is cleared. They do not sync to SQLite or other browsers. Fix any storage errors before enabling SQLite again. Existing database files remain private. On the next history lookup the index catches up with saves and deletions made in file-only mode. Activity events are not reconstructed for that interval.
+Set `FM_SQLITE=0` to disable the module. If the extension is missing or the database cannot be opened, the app automatically uses file-only mode. Open **Server → History** to search retained versions and trash, compare text, restore items or purge stored copies directly from private storage. Recent files and bookmarks are stored in the current browser and are removed when its site data is cleared. They do not sync to SQLite or other browsers. Fix any storage errors before enabling SQLite again. Existing database files remain private. On the next history lookup the index catches up with saves and deletions made in file-only mode. Activity events are not reconstructed for that interval.
 
 To check the database or create a private SQLite snapshot, use the same path settings as [CLI recovery](#optional-command-line-recovery).
 
@@ -429,7 +446,7 @@ For a previous release with a `public/` document root, keep the old installation
 
 ## Optional command-line recovery
 
-Installation and sign-in do not require shell access. The compiled entry point also provides recovery in CLI mode. Run these commands from the extracted application directory. Set `FILEMAGICIAN_ROOT` to the same managed directory used in the browser and `FILEMAGICIAN_STATE` to the installation's private `state/` directory.
+Installation and sign-in do not require shell access. The compiled entry point also provides recovery in CLI mode. Run these commands from the extracted application directory. Set `FM_ROOT` to the same managed directory used in the browser and `FM_STATE` to the installation's private `state/` directory.
 
 ```sh
 php index.php

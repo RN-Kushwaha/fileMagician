@@ -79,7 +79,7 @@ final class SourceControlTest extends SiteTest
     #[DataProvider('backends')]
     public function testHistoryDiffAndIndividualRestore(string $backend): void
     {
-        $env = ['FILEMAGICIAN_SQLITE'=>'0'];
+        $env = ['FM_SQLITE'=>'0'];
         if ($backend === 'Snapshots') $env['PATH'] = '/nonexistent';
         $site = $this->server($env);
         $site->login($this->password);
@@ -167,7 +167,7 @@ final class SourceControlTest extends SiteTest
     #[DataProvider('backends')]
     public function testReviewAndCheckpoint(string $backend): void
     {
-        $env = ['FILEMAGICIAN_SQLITE'=>'0'];
+        $env = ['FM_SQLITE'=>'0'];
         if ($backend === 'Snapshots') $env['PATH'] = '/nonexistent';
         $site = $this->server($env);
         $site->request('?route=source', status:302);
@@ -206,7 +206,7 @@ final class SourceControlTest extends SiteTest
         $save($fourth['head'],$fourth['changes']);
         $save($fourth['head'],$fourth['changes'],409);
         self::assertSame([], $status()['changes']);
-        $limited = $this->server(['FILEMAGICIAN_QUOTA_BYTES'=>'128'] + $env);
+        $limited = $this->server(['FM_QUOTA_BYTES'=>'128'] + $env);
         $limited->login($this->password);
         file_put_contents($this->workspace . '/oversize.txt',str_repeat('q',3000));
         $pending = $status();

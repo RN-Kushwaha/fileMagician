@@ -21,11 +21,13 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
         <p id="mailStatus" role="status"></p>
         <div id="mailBody" hidden>
             <nav class="compactToolbar" aria-label="Mail tools"><a href="#emailDesigner">Email Template Designer</a><a href="#mailCatcher">Mail Catcher</a></nav>
-            <?php require __DIR__ . '/designer.php'; ?>
-            <?php require __DIR__ . '/audience.php'; ?>
-            <?php require __DIR__ . '/campaignPanel.php'; ?>
-            <?php require __DIR__ . '/conversationPanel.php'; ?>
-            <?php require __DIR__ . '/mailboxPanel.php'; ?>
+            <?php
+            require __DIR__ . '/designer.php';
+            require __DIR__ . '/audience.php';
+            require __DIR__ . '/campaignPanel.php';
+            require __DIR__ . '/conversationPanel.php';
+            require __DIR__ . '/mailboxPanel.php';
+            ?>
             <details open>
                 <summary>Connections</summary>
                 <label>Edit connection <select id="mailConnections"><option value="">New connection</option></select></label>
@@ -138,9 +140,11 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
             </details>
         </div>
     </main>
-    <?php renderStatusBar(\FileMagician\Core\Configuration\Projects::name() ?? 'Workspace', 'mail'); ?>
-    <?php settingsDrawer(); ?>
-    <?php renderToast(); ?>
+    <?php
+    renderStatusBar(\FileMagician\Core\Configuration\Projects::name() ?? 'Workspace', 'mail');
+    settingsDrawer();
+    renderToast();
+    ?>
     <script type="module" src="<?= h(assetUrl('assets/js/mail.js')) ?>"></script>
 </body>
 </html>

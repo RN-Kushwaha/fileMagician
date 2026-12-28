@@ -6,11 +6,12 @@ use FileMagician\Core\Routing\ModuleFiles;
 
 require_once __DIR__ . '/template-markup.php';
 require_once __DIR__ . '/bundle-php.php';
+require_once __DIR__ . '/bundle-assets.php';
 require_once __DIR__ . '/bundle-locals.php';
 
 /**
  * Link the PHP entry point and its static includes without a runtime loader.
- * Class files keep their namespace and imports. Request scripts share the
+ * Each class file keeps its own import scope. Request scripts share the
  * entry point's scope, including variables used by their templates.
  */
 final class Bundle
@@ -22,12 +23,14 @@ final class Bundle
     private readonly string $mailer;
     private array $inputs = [];
     private bool $manager;
+    private array $assets;
 
     public function __construct(private readonly bool $compactMarkup = true)
     {
         $loader = require __DIR__ . '/../vendor/php/autoload.php';
         if (!class_exists(PhpParser\ParserFactory::class)) throw new RuntimeException('Run composer install with development dependencies before building.');
         require_once __DIR__ . '/bundle-classes.php';
+        require_once __DIR__ . '/bundle-symbols.php';
         $mailer = realpath(InstalledVersions::getInstallPath('phpmailer/phpmailer') ?? '');
         if (!$mailer || !str_starts_with($mailer, getcwd() . '/vendor/php/')) {
             throw new RuntimeException('Missing or invalid PHPMailer installation.');
@@ -81,7 +84,10 @@ final class Bundle
             return $result;
         }
         $source = '<?php ' . $this->source($file);
-        if ($this->manager) $source = BundlePhp::withoutDevelopmentBlocks($source);
+        if ($this->manager) {
+            $source = BundlePhp::withoutDevelopmentBlocks($source);
+            $source = BundlePhp::resolveAssets($source, $this->assets);
+        }
         $tokens = PhpToken::tokenize($source);
         if ($this->compactMarkup) compactTemplateMarkup($tokens);
         $output = '';
@@ -119,9 +125,10 @@ final class Bundle
         return $output . ($inPhp ? ' ' : '<?php ');
     }
 
-    public function compile(): string
+    public function compile(?array $assets = null): string
     {
         $this->manager = true;
+        $this->assets = $assets ?? BundleAssets::paths();
         $this->inputs = $this->imports = $this->constants = [];
         $entry = $this->inline('public/index.php');
         return $this->link('namespace {' . implode('', $this->imports) . $entry . '}',
@@ -156,10 +163,12 @@ final class Bundle
             $sources[$file] = $body;
             return '<?php ' . $body;
         };
+        $blocks = [];
         foreach ($this->classes->files($program . $entry, $load) as $file) {
-            $program .= $this->shorten($this->namespaced($sources[$file]));
+            $blocks[] = $this->shorten($this->namespaced($sources[$file]));
         }
-        return BundlePhp::compact($program . $this->shorten($entry));
+        $blocks[] = $this->shorten($entry);
+        return BundlePhp::compact($program . BundleSymbols::shorten($blocks));
     }
 
     // Bound parser memory to one fully expanded module at a time.

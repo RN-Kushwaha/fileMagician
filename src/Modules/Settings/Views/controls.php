@@ -3,28 +3,24 @@ declare(strict_types=1);
 
 /** Render controls for the requested settings section. */
 if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
-?>
-<?php if ($section === 'backup'): ?>
-    <?php
+
+if ($section === 'backup'):
     $account = loginCredentials();
     $environmentManaged = usesEnvAccount();
     $recent = ($_SESSION['started'] ?? 0) >= time() - 300;
     $error = null;
     $remaining = count($account['backupCodes'] ?? []);
     backupCodeControls(error: $error, environmentManaged: $environmentManaged, remaining: $remaining, recent: $recent, account: $account);
-    ?>
-<?php elseif ($section === 'workspace' && !$hasWorkspace): ?>
+elseif ($section === 'workspace' && !$hasWorkspace): ?>
     <p>Open a project to view its workspace folder.</p>
-<?php elseif ($section === 'workspace'): ?>
-    <?php
+<?php elseif ($section === 'workspace'):
     $currentWorkspace = \FileMagician\Core\Storage\State::workspace();
     $canChooseWorkspace = \FileMagician\Core\Storage\State::canChooseWorkspace();
     ?>
     <p>Current folder <code><?= h($currentWorkspace) ?></code></p>
     <?php if (\FileMagician\Core\Configuration\Projects::id() !== null): ?>
         <p><a href="<?= h(routeUrl('projects', ['from'=>\FileMagician\Core\Configuration\Projects::slug()])) ?>" target="_blank" rel="noopener">Manage projects</a></p>
-    <?php elseif ($canChooseWorkspace): ?>
-        <?php
+    <?php elseif ($canChooseWorkspace):
         $sitePath = \FileMagician\Core\Storage\State::siteRoot();
         $developmentHome = \FileMagician\Core\Storage\State::developmentHome();
         $pickerRoot = $developmentHome ?? $sitePath;

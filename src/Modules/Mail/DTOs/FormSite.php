@@ -23,6 +23,6 @@ final readonly class FormSite
 
     public static function storage(string $path): string
     {
-        return FormStorage::directory($path, Config::get('FILEMAGICIAN_FORM_ROOT') ?: null);
+        return FormStorage::directory($path, Config::get('FM_FORM_ROOT') ?: null);
     }
 }

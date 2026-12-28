@@ -7,15 +7,17 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
             <div class="inspectorLayout">
                 <div class="studioMobileTools"><button id="hideInspector" type="button" aria-label="Hide inspector">×</button></div>
                 <nav class="inspectorTabs" aria-label="Inspector panels">
-                    <?php foreach ([
+                    <?php
+                    foreach ([
                         ['Outline', 'Outline', 'list-tree'], ['Block', 'Block properties', 'layers-2'],
                         ['Page', 'Page settings', 'sliders-horizontal'], ['Layout', 'Site layouts', 'layout-template'],
                         ['Theme', 'Site theme', 'palette'], ['Motion', 'Animation', 'sparkles'],
                         ['Publish', 'SEO and publishing', 'globe'],
-                    ] as [$panel, $label, $icon]): ?>
-                        <?php button('builder' . $panel . 'Tab', $label, $icon, '',
-                            ['aria-controls'=>'builder' . $panel . 'Panel', 'aria-pressed'=>$panel === 'Block' ? 'true' : 'false']); ?>
-                    <?php endforeach ?>
+                    ] as [$panel, $label, $icon]) {
+                        button('builder' . $panel . 'Tab', $label, $icon, '',
+                            ['aria-controls'=>'builder' . $panel . 'Panel', 'aria-pressed'=>$panel === 'Block' ? 'true' : 'false']);
+                    }
+                    ?>
                 </nav>
                 <div class="inspectorContent">
                     <section id="builderOutlinePanel" aria-label="Outline" hidden>
@@ -67,14 +69,16 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                         <label class="inspectorCheck"><input id="builderThemeBorder" type="checkbox"><span>Show switcher border</span></label>
                         <details class="builderSettingsGroup">
                             <summary>Component defaults</summary>
-                            <?php foreach ([
+                            <?php
+                            foreach ([
                                 ['ComponentRadius', 'Page component radius', 'Card radius'],
                                 ['HeaderRadius', 'Header radius'], ['TopBarRadius', 'Top bar radius'], ['FooterRadius', 'Footer radius'],
                                 ['ComponentPaddingBlock', 'Default vertical padding', 'Theme default'],
                                 ['ComponentPaddingInline', 'Default horizontal padding', 'Theme default'],
-                            ] as $field): ?>
-                                <?php numberField('builder' . $field[0], $field[1] . ' (px)', 0, 96, $field[2] ?? null); ?>
-                            <?php endforeach ?>
+                            ] as $field) {
+                                numberField('builder' . $field[0], $field[1] . ' (px)', 0, 96, $field[2] ?? null);
+                            }
+                            ?>
                         </details>
                         <label class="inspectorField"><span>Edit palette</span><select id="builderEditPalette">
                             <option value="light">Light palette</option><option value="dark">Dark palette</option>
@@ -99,8 +103,10 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                                 <option value="load">On page load</option>
                             </select></label>
                             <div class="builderMotionTiming">
-                                <?php numberField('builderMotionDuration', 'Duration (ms)', 100, 2000, step: 1); ?>
-                                <?php numberField('builderMotionDelay', 'Delay (ms)', 0, 1500, step: 1); ?>
+                                <?php
+                                numberField('builderMotionDuration', 'Duration (ms)', 100, 2000, step: 1);
+                                numberField('builderMotionDelay', 'Delay (ms)', 0, 1500, step: 1);
+                                ?>
                             </div>
                             <label class="inspectorCheck" id="builderMotionRepeatLabel"><input id="builderMotionRepeat" type="checkbox"><span>Replay on re-entry</span></label>
                         </div>

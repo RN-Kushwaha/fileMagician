@@ -24,7 +24,7 @@ final class MailTransportTest extends Tests\SiteTest
         $this->home = realpath($this->home);
         $_SERVER['DOCUMENT_ROOT'] = $this->workspace;
         $this->state = FormStorage::directory(realpath($this->workspace));
-        putenv('FILEMAGICIAN_MAIL_MODE');
+        putenv('FM_MAIL_MODE');
         file_put_contents($this->home . '/fixture.cnf',"[req]\ndistinguished_name=subject\nx509_extensions=test\n[subject]\n[test]\nsubjectAltName=DNS:mail.example.invalid,DNS:api.brevo.com,DNS:api.postmarkapp.com\nbasicConstraints=CA:TRUE\n");
         $cert = proc_open(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-config','fixture.cnf',
             '-subj','/CN=mail.example.invalid','-keyout','key.pem','-out','cert.pem'],[2=>['pipe','w']],$pipes,$this->home);

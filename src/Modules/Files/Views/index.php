@@ -6,7 +6,10 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
 <!doctype html>
 <html lang="en">
 <head>
-    <?php renderPageHead($projectName === null ? 'fileMagician' : $projectName . ' · fileMagician', csrfToken(), sidebar: true); ?>
+    <?php
+    $entryUrl = assetUrl('assets/js/manager.js');
+    renderPageHead($projectName === null ? 'fileMagician' : $projectName . ' · fileMagician', csrfToken(), sidebar: true, preload: $entryUrl);
+    ?>
 </head>
 <body data-route-config="<?= h(json_encode(routeConfig(), JSON_THROW_ON_ERROR), ENT_QUOTES) ?>" data-route-base="<?= h(appBase()) ?>" data-clean-routes="<?= cleanRoutes() ? '1' : '0' ?>" class="manager" data-editor-preferences="<?= h(json_encode(\FileMagician\Core\Storage\Database::open()?->preferences())) ?>" data-shortcut-scope="<?= browserShortcutScope() ?>" data-login-url="<?= h(authUrl()) ?>"
       data-workspace-root="<?= h($workspaceRoot ?: '', ENT_QUOTES) ?>" data-path-separator="<?= DIRECTORY_SEPARATOR ?>"
@@ -32,8 +35,9 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                     <a href="<?= h(routeUrl('releases')) ?>">Staging &amp; releases</a>
                 <?php endif ?>
                 <a href="<?= h($projectsUrl) ?>" target="_blank" rel="noopener">Manage projects</a>
-                <?php foreach ($approvedProjects as $approvedProject): ?>
-                    <?php if ($approvedProject['slug'] === $projectSlug) continue; ?>
+                <?php foreach ($approvedProjects as $approvedProject):
+                    if ($approvedProject['slug'] === $projectSlug) continue;
+                    ?>
                     <a href="<?= h(routeUrl('manager', ['project'=>$approvedProject['slug']])) ?>" target="_blank" rel="noopener"
                         aria-label="<?= h('Open workspace for ' . $approvedProject['name']) ?>" title="Open in a new tab"><?= h($approvedProject['name']) ?></a>
                 <?php endforeach ?>
@@ -116,10 +120,12 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
     <div id="uploadDrop" hidden><i data-lucide="folder-up"></i><span></span></div>
     <progress id="progress" hidden max="100"></progress>
 </div>
-<?php settingsDrawer(); ?>
-<?php require __DIR__ . '/../../Terminal/Views/console.php'; ?>
-<?php renderStatusBar(); ?>
-<?php renderToast(); ?>
+<?php
+settingsDrawer();
+require __DIR__ . '/../../Terminal/Views/console.php';
+renderStatusBar();
+renderToast();
+?>
 <div id="actions" class="menu" popover="manual"></div>
 <div id="folderContext" class="menu" popover="manual" aria-label="Item actions"></div>
 <section hidden class="inlinePanel compactFormPanel" id="nameDialog" role="dialog" aria-labelledby="nameTitle">
@@ -184,6 +190,6 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
     <div id="sourceRecords" hidden></div>
     <section id="sourceDiff" aria-live="polite"></section>
 </section>
-<script type="module" src="<?= h(assetUrl('assets/js/manager.js')) ?>"></script>
+<script type="module" src="<?= h($entryUrl) ?>"></script>
 </body>
 </html>

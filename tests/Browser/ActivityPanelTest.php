@@ -11,7 +11,7 @@ final class ActivityPanelTest extends SiteTest
     public function testEmptyErrorsAndFilteredResults(): void
     {
         if (!extension_loaded('pdo_sqlite')) self::markTestSkipped('Optional SQLite extension absent.');
-        $site = $this->server(['FILEMAGICIAN_SQLITE'=>'1']);
+        $site = $this->server(['FM_SQLITE'=>'1']);
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {
             $browser = $driver->chromium()->launch();
@@ -54,7 +54,7 @@ final class ActivityPanelTest extends SiteTest
     {
         if ($indexed && !extension_loaded('pdo_sqlite')) self::markTestSkipped('Optional SQLite extension absent.');
         $this->unpack();
-        $site = $this->server(['FILEMAGICIAN_SQLITE'=>$indexed ? '1' : '0']);
+        $site = $this->server(['FM_SQLITE'=>$indexed ? '1' : '0']);
         $site->login($this->password);
         $id = 'scratch/story.txt';
         $site->files('save_content', ['newfile'=>1,'content'=>base64_encode('Old text'),'id'=>$id]);

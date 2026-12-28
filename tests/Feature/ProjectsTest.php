@@ -15,7 +15,7 @@ final class ProjectsTest extends SiteTest
             file_put_contents($directory . '/notes.txt','original');
             $paths[$name] = ['root'=>$directory,'mode'=>$mode];
         }
-        $site = $this->server(['FILEMAGICIAN_PROJECTS'=>json_encode($paths, JSON_THROW_ON_ERROR)]);
+        $site = $this->server(['FM_PROJECTS'=>json_encode($paths, JSON_THROW_ON_ERROR)]);
         $site->signIn($this->password);
         $list = $site->request('?route=projects');
         preg_match_all('/href="\/(\?project=([a-z0-9-]+))" target="_blank"/',$list,$links);
@@ -176,7 +176,7 @@ final class ProjectsTest extends SiteTest
         $siteRoot = $this->home . '/site';
         mkdir($siteRoot);
         file_put_contents($siteRoot . '/home.txt', 'from the approved sibling');
-        $site = $this->server(['FILEMAGICIAN_PROJECTS'=>json_encode(['Main site'=>$siteRoot], JSON_THROW_ON_ERROR)]);
+        $site = $this->server(['FM_PROJECTS'=>json_encode(['Main site'=>$siteRoot], JSON_THROW_ON_ERROR)]);
         $site->signIn($this->password);
         $site->request('?route=database', status:302);
         self::assertStringContainsString('route=projects', $site->headers['location']);

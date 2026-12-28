@@ -18,9 +18,9 @@ final class TerminalTest extends SiteTest
         fclose($probe);
         $log = $this->home . '/development.log';
         $env = $this->env + [
-            'FILEMAGICIAN_DEV_PORT'=>explode(':', $address)[1],
-            'FILEMAGICIAN_DEV_TERMINAL'=>'1',
-            'FILEMAGICIAN_TERMINAL_URL'=>'http://localhost:7681/',
+            'FM_DEV_PORT'=>explode(':', $address)[1],
+            'FM_DEV_TERMINAL'=>'1',
+            'FM_TERMINAL_URL'=>'http://localhost:7681/',
         ] + getenv();
         $server = proc_open(['node','tools/dev.mjs'],
             [0=>['file','/dev/null','r'], 1=>['file',$log,'a'], 2=>['file',$log,'a']], $pipes, realpath(self::PROJECT), $env);
@@ -66,6 +66,10 @@ JS, $port);
                 $page->click('#consoleButton')->click('#systemMode');
                 $screen = '.focused .workspaceScreen:visible';
                 $this->verifyShell($page, $screen);
+                // Check presence only. The credential must never be printed to the terminal.
+                $page->keyboard()->type("php -r \"echo 'private-config-'.(int)(getenv('FM_PASSWORD_HASH')===false);\"");
+                $page->keyboard()->press('Enter');
+                $page->waitForSelector($screen . ' .xterm-rows:has-text("private-config-1")');
                 $page->click('#terminalFontUp');
                 $page->waitForFunction("getComputedStyle(document.querySelector('.focused .workspaceScreen:not([hidden]) .xterm-rows')).fontSize === '15px'");
                 $page->click('#splitRight');

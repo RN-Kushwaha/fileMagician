@@ -16,7 +16,7 @@ final class Projects
 
     public static function managed(): bool
     {
-        return Config::get('FILEMAGICIAN_PROJECTS') !== false;
+        return Config::get('FM_PROJECTS') !== false;
     }
 
     public static function enabled(): bool
@@ -56,7 +56,7 @@ final class Projects
 
     public static function effectiveMode(array $project): string
     {
-        return $project['mode'] ?? (Config::get('FILEMAGICIAN_SAVE_MODE') === 'review'
+        return $project['mode'] ?? (Config::get('FM_SAVE_MODE') === 'review'
             || PHP_SAPI !== 'cli-server' || !in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)
             ? 'live' : 'local');
     }
@@ -120,7 +120,7 @@ final class Projects
     public static function all(): array
     {
         if (self::managed()) {
-            $configured = json_decode((string) Config::get('FILEMAGICIAN_PROJECTS'), true, 4);
+            $configured = json_decode((string) Config::get('FM_PROJECTS'), true, 4);
             if (!is_array($configured) || count($configured) > self::LIMIT) self::invalid();
             $projects = [];
             foreach ($configured as $name => $entry) {

@@ -17,7 +17,7 @@ final class LocalTasks
         if (!defined('FM_LOCAL_DEV') || defined('FM_PACKAGED') || PHP_SAPI !== 'cli-server'
             || !function_exists('proc_open') || !function_exists('proc_terminate') || !function_exists('proc_get_status')
             || ($_SERVER['REMOTE_ADDR'] ?? '') !== '127.0.0.1') return [];
-        $config = json_decode(getenv('FILEMAGICIAN_DEV_TASKS') ?: '{}',true,6);
+        $config = json_decode(getenv('FM_DEV_TASKS') ?: '{}',true,6);
         $tasks = [];
         $commands = $config[StageLocation::live()] ?? [];
         if (!is_array($commands)) return [];

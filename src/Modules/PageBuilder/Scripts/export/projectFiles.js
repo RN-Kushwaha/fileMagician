@@ -1,6 +1,6 @@
 import { connectForms } from '../forms/formExport.js';
 import { pageFilename, pageMetadata, publishingFiles, readAppearance, siteAdditions, themeSwitchMarkup, placeThemeSwitch } from '../publishing/publishing.js';
-import { assetUrl } from '../../../../Shared/Scripts/routes.js';
+import officeWorkerUrl from 'virtual:entry-url/office-worker';
 import { blockContent, pageHtml, renderBlock, siteScript, siteStyles } from '../layouts/layout.js';
 import { libraryItems, libraryMedia } from '../../../MediaLibrary/Scripts/mediaLibrary.js';
 import { cleanSource } from '../source/sourceHtml.js';
@@ -148,7 +148,7 @@ export function sourcePreview(site,page,workspaceMedia,previewTheme = '') {
 
 function archive(files) {
     return new Promise((resolve,reject) => {
-        const worker = new Worker(assetUrl('js/office-worker.js'),{type:'module'});
+        const worker = new Worker(officeWorkerUrl,{type:'module'});
         const timer = setTimeout(() => finish({error:'Building the site ZIP timed out.'}),30000);
         function finish(result) {
             clearTimeout(timer);

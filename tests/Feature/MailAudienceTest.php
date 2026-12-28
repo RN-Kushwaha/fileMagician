@@ -10,7 +10,7 @@ final class MailAudienceTest extends SiteTest
 
     public function testSubscriberWritesRequireTheSessionToken(): void
     {
-        $site = $this->server(['FILEMAGICIAN_FORM_ROOT'=>$this->workspace]);
+        $site = $this->server(['FM_FORM_ROOT'=>$this->workspace]);
         $site->login($this->password);
         $token = $site->csrf;
         foreach (['', 'wrong'] as $invalid) {
@@ -36,8 +36,8 @@ final class MailAudienceTest extends SiteTest
     public function testReadOnlyProjectCannotImportEvenWithAValidToken(): void
     {
         $site = $this->server([
-            'FILEMAGICIAN_FORM_ROOT'=>$this->workspace,
-            'FILEMAGICIAN_PROJECTS'=>json_encode(['Locked'=>['root'=>$this->workspace . '/scratch', 'mode'=>'readonly']], JSON_THROW_ON_ERROR),
+            'FM_FORM_ROOT'=>$this->workspace,
+            'FM_PROJECTS'=>json_encode(['Locked'=>['root'=>$this->workspace . '/scratch', 'mode'=>'readonly']], JSON_THROW_ON_ERROR),
         ]);
         $site->signIn($this->password);
         $home = $site->request('?project=locked');
@@ -51,7 +51,7 @@ final class MailAudienceTest extends SiteTest
 
     public function testInvalidFiltersAreRejectedBeforeAnyImport(): void
     {
-        $site = $this->server(['FILEMAGICIAN_FORM_ROOT'=>$this->workspace]);
+        $site = $this->server(['FM_FORM_ROOT'=>$this->workspace]);
         $site->login($this->password);
         foreach (['list=' . str_repeat('a', 41), 'q[]=x', 'status=invalid', 'page[]=1', 'export=1'] as $filter) {
             $site->request(self::URL . '&' . $filter, self::IMPORT, 400);
@@ -63,7 +63,7 @@ final class MailAudienceTest extends SiteTest
 
     public function testFilteredPagesCoverExactlyTheMatchingSubscribers(): void
     {
-        $site = $this->server(['FILEMAGICIAN_FORM_ROOT'=>$this->workspace]);
+        $site = $this->server(['FM_FORM_ROOT'=>$this->workspace]);
         $site->login($this->password);
         $site->request(self::URL, ['list'=>'other'] + self::IMPORT);
         $emails = array_map(static fn($i) => "reader$i@example.test", range(1, 26));

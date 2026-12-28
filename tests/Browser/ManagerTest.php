@@ -34,7 +34,7 @@ final class ManagerTest extends SiteTest
         $this->folder = $this->root . '/scratch';
         mkdir($this->folder);
         $provider = $this->terminalFixture();
-        $site = $this->server(['FILEMAGICIAN_TERMINAL_URL'=>$provider], hosting:true, prefix:'manager/');
+        $site = $this->server(['FM_TERMINAL_URL'=>$provider], hosting:true, prefix:'manager/');
         $env = [];
         if ($engine === 'firefox' && PHP_OS_FAMILY === 'Darwin') {
             $home = $this->home . '/firefox';
@@ -100,7 +100,7 @@ final class ManagerTest extends SiteTest
             $page->waitForSelector('#addFiles');
             self::assertTrue($page->evaluate(<<<'JS'
                 () => typeof window.ace === 'undefined' &&
-                    !performance.getEntriesByType('resource').some(resource => new URL(resource.name).pathname.endsWith('/ace.js'))
+                    !performance.getEntriesByType('resource').some(resource => /\/fm-ace\.[a-f0-9]{16}\.js$/.test(new URL(resource.name).pathname))
                 JS));
             $page->setViewportSize(1280, 800);
             $page->click('#toggleExplorer');
@@ -633,10 +633,10 @@ JS);
         $page = $this->page;
         self::assertSame([], $page->evaluate(<<<'JS'
             () => performance.getEntriesByType('resource').map(resource => new URL(resource.name).pathname)
-                .filter(path => /\/ace-(web|code|php)\.js$/.test(path))
+                .filter(path => /\/fm-ace-(web|code|php)\.[a-f0-9]{16}\.js$/.test(path))
             JS));
         self::assertSame(1, $page->evaluate(<<<'JS'
-            () => performance.getEntriesByType('resource').filter(resource => new URL(resource.name).pathname.endsWith('/ace.js')).length
+            () => performance.getEntriesByType('resource').filter(resource => /\/fm-ace\.[a-f0-9]{16}\.js$/.test(new URL(resource.name).pathname)).length
             JS));
         $page->click('[data-path="scratch/examples"]');
         foreach (['json','sql','php'] as $mode) {

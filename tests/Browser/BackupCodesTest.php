@@ -11,7 +11,7 @@ final class BackupCodesTest extends SiteTest
     {
         $this->unpack();
         $state = $this->home . '/state';
-        $site = $this->server(['FILEMAGICIAN_STATE'=>$state, 'FILEMAGICIAN_ROOT'=>$this->workspace], hosting:true);
+        $site = $this->server(['FM_STATE'=>$state, 'FM_ROOT'=>$this->workspace], hosting:true);
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {
             $browser = $driver->chromium()->launch();

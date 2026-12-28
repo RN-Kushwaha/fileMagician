@@ -3,6 +3,8 @@
  * The build and the editor share this table. Unlisted formats use plain
  * text, which is already included in Ace core.
  */
+export const workers = ['css', 'html', 'javascript', 'json', 'php', 'xml', 'yaml'];
+
 export const languages = {
     web: {
         javascript: ['js', 'mjs'], typescript: ['ts'], json: ['json'],

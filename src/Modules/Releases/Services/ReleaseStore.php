@@ -21,7 +21,7 @@ final class ReleaseStore
     {
         $this->dir = StageLocation::scope($live);
         $this->identity = StageLocation::identity($live);
-        $this->keep = max(1, min(30, (int)(Config::get('FILEMAGICIAN_RELEASE_KEEP') ?: 5)));
+        $this->keep = max(1, min(30, (int)(Config::get('FM_RELEASE_KEEP') ?: 5)));
         self::folder($this->dir);
     }
 

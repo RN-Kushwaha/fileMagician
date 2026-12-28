@@ -16,7 +16,7 @@ final class DatabaseTest extends SiteTest
     public function testCatalogRequiresSignInAndCsrfAndExposesOnlyPublicFields(): void
     {
         if (!class_exists(PDO::class) || !in_array('mysql', PDO::getAvailableDrivers(), true)) self::markTestSkipped('pdo_mysql unavailable.');
-        $site = $this->server(['FILEMAGICIAN_DATABASES'=>json_encode([[
+        $site = $this->server(['FM_DATABASES'=>json_encode([[
             'name'=>'Site database', 'schema'=>'site_schema', 'user'=>'private_user', 'password'=>'private_password',
         ]], JSON_THROW_ON_ERROR)]);
         $endpoint = '?route=databaseApi';
@@ -50,7 +50,7 @@ final class DatabaseTest extends SiteTest
     {
         $port = getenv('FM_DATABASE_CASE_TEST_PORT');
         if (!$port) self::markTestSkipped('Requires a disposable server with case-insensitive identifiers.');
-        $site = $this->server(['FILEMAGICIAN_DATABASES'=>json_encode([[
+        $site = $this->server(['FM_DATABASES'=>json_encode([[
             'name'=>'Fixture', 'schema'=>'hostPulse', 'host'=>'127.0.0.1', 'port'=>(int) $port,
             'user'=>'fixture_reader', 'password'=>'fixture-pass',
         ]], JSON_THROW_ON_ERROR)]);
@@ -73,7 +73,7 @@ final class DatabaseTest extends SiteTest
         $ports = getenv('FM_DATABASE_GRAPH_TEST_PORTS');
         if (!$ports) self::markTestSkipped('Requires disposable schema fixtures.');
         foreach (explode(',', $ports) as $port) {
-            $site = $this->server(['FILEMAGICIAN_DATABASES'=>json_encode([[
+            $site = $this->server(['FM_DATABASES'=>json_encode([[
                 'name'=>'ER fixture', 'schema'=>'er_fixture', 'host'=>'127.0.0.1', 'port'=>(int) $port,
                 'user'=>'fixture_reader', 'password'=>'fixture-pass',
             ]], JSON_THROW_ON_ERROR)]);
@@ -108,7 +108,7 @@ final class DatabaseTest extends SiteTest
         foreach (explode(',', $ports) as $port) {
             $profile = ['name'=>'Schema fixture', 'schema'=>'schema_fixture', 'host'=>'127.0.0.1',
                 'port'=>(int) $port, 'password'=>'fixture-pass'];
-            $site = $this->server(['FILEMAGICIAN_DATABASES'=>json_encode([
+            $site = $this->server(['FM_DATABASES'=>json_encode([
                 $profile + ['user'=>'fixture_editor'], $profile + ['user'=>'fixture_reader'],
             ], JSON_THROW_ON_ERROR)]);
             $site->login($this->password);
@@ -155,7 +155,7 @@ final class DatabaseTest extends SiteTest
         if (!$ports) self::markTestSkipped('Requires disposable row fixtures.');
         foreach (explode(',', $ports) as $port) {
             $profile = ['name'=>'Row fixture', 'schema'=>'row_fixture', 'host'=>'127.0.0.1', 'port'=>(int) $port, 'password'=>'fixture-pass'];
-            $site = $this->server(['FILEMAGICIAN_DATABASES'=>json_encode([
+            $site = $this->server(['FM_DATABASES'=>json_encode([
                 $profile + ['user'=>'fixture_writer'], $profile + ['user'=>'fixture_reader']
             ], JSON_THROW_ON_ERROR)]);
             $site->login($this->password);
@@ -294,7 +294,7 @@ final class DatabaseTest extends SiteTest
         $ports = getenv('FM_DATABASE_OBJECT_TEST_PORTS');
         if (!$ports) self::markTestSkipped('Requires disposable database-object fixtures.');
         foreach (explode(',', $ports) as $port) {
-            $site = $this->server(['FILEMAGICIAN_DATABASES'=>json_encode([[
+            $site = $this->server(['FM_DATABASES'=>json_encode([[
                 'name'=>'Object fixture', 'schema'=>'row_fixture', 'host'=>'127.0.0.1',
                 'port'=>(int) $port, 'user'=>'fixture_writer', 'password'=>'fixture-pass',
             ]], JSON_THROW_ON_ERROR)]);

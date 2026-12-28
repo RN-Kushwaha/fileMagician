@@ -83,7 +83,7 @@ final class Storage
         }
         $this->bytes += $bytes;
         $this->entries += $entries;
-        $limit = (int) (Config::get('FILEMAGICIAN_QUOTA_BYTES') ?: 1073741824);
+        $limit = (int) (Config::get('FM_QUOTA_BYTES') ?: 1073741824);
         if ($this->entries > 10000 || $this->bytes > $limit) {
             throw new RuntimeException('Storage limit reached. Review workspace and private history.', 507);
         }
@@ -135,7 +135,7 @@ final class Storage
         $live = $this->bytes;
         if (is_dir($this->history)) $this->measure($this->history, 0, false);
         return ['files'=>$live, 'history'=>$this->bytes - $live, 'entries'=>$this->entries,
-            'quota'=>(int)(Config::get('FILEMAGICIAN_QUOTA_BYTES') ?: 1073741824)];
+            'quota'=>(int)(Config::get('FM_QUOTA_BYTES') ?: 1073741824)];
     }
 
     private function folder(string $id): string

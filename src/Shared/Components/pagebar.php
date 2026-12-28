@@ -24,23 +24,30 @@ function renderPagebar(string $standalonePage = '', string $pageTitle = '', stri
     ?>
 <header class="topbar toolbarControls<?= $isStudio ? ' studioBar' : ($standalonePage === 'database' ? ' databaseTitlebar' : '') ?>">
     <?php if (!in_array($standalonePage, ['projects','mail','releases','assistant'], true)): ?>
-    <button type="button" id="toggleExplorer" aria-label="<?= $sidebarLabel ?>" title="<?= $sidebarLabel ?>"
-            aria-controls="<?= $sidebarId ?>" aria-expanded="<?= $standalonePage ? 'true' : 'false' ?>">
-        <?= titlebarIcon('panel-left') ?>
-    </button>
-    <?php endif ?>
-    <?php renderWorkspaceTabs($standalonePage, $isStudio, $projectReturnParams, $projectsUrl); ?>
-    <?php if (!$standalonePage) { renderFileToolbar(); } ?>
-    <?php if ($standalonePage === 'database'): ?>
-        <?php renderDatabaseViews(); ?>
-    <?php elseif ($standalonePage && $standalonePage !== 'builder'): ?>
+        <button type="button" id="toggleExplorer" aria-label="<?= $sidebarLabel ?>" title="<?= $sidebarLabel ?>"
+                aria-controls="<?= $sidebarId ?>" aria-expanded="<?= $standalonePage ? 'true' : 'false' ?>">
+            <?= titlebarIcon('panel-left') ?>
+        </button>
+    <?php
+    endif;
+
+    renderWorkspaceTabs($standalonePage, $isStudio, $projectReturnParams, $projectsUrl);
+    if (!$standalonePage):
+        renderFileToolbar();
+    elseif ($standalonePage === 'database'):
+        renderDatabaseViews();
+    elseif ($standalonePage !== 'builder'):
+    ?>
         <h1 class="pageHeading" id="<?= $isImageEditor ? 'imageName' : 'workspacePageHeading' ?>"><?= h($pageTitle) ?></h1>
-    <?php endif ?>
-    <?php if ($isImageEditor): ?>
-        <?php renderImageToolbar(); ?>
-    <?php elseif ($standalonePage === 'builder'): ?>
-        <?php builderToolbar($builderProject, $builderScope); ?>
-    <?php elseif ($standalonePage): ?>
+    <?php
+    endif;
+
+    if ($isImageEditor):
+        renderImageToolbar();
+    elseif ($standalonePage === 'builder'):
+        builderToolbar($builderProject, $builderScope);
+    elseif ($standalonePage):
+    ?>
         <a id="refreshHandler" href="<?= h($refreshUrl) ?>" title="Refresh" aria-label="Refresh"><?= titlebarIcon('refresh-cw') ?></a>
     <?php else: ?>
         <button type="button" id="refreshHandler" title="Refresh" aria-label="Refresh"><?= titlebarIcon('refresh-cw') ?></button>
@@ -54,7 +61,7 @@ function renderPagebar(string $standalonePage = '', string $pageTitle = '', stri
         <?php if ($standalonePage !== 'assistant'): ?><a href="<?= h(routeUrl('assistant')) ?>">AI assistant</a><?php endif ?>
         <a href="<?= h(routeUrl('releases', ['workspace'=>\FileMagician\Core\Storage\StageLocation::id()])) ?>">Compare &amp; release</a>
     </div>
-<?php endif ?>
-<?php renderNotesDrawer(FileMagician\Core\Configuration\Projects::name()); ?>
-    <?php
+<?php endif;
+
+    renderNotesDrawer(FileMagician\Core\Configuration\Projects::name());
 }

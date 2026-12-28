@@ -31,10 +31,10 @@ abstract class SiteTest extends TestCase
         $this->root = self::PROJECT . '/public';
         $this->password = bin2hex(random_bytes(18));
         $this->env = [
-            'FILEMAGICIAN_EMAIL' => self::EMAIL,
-            'FILEMAGICIAN_PASSWORD_HASH' => password_hash($this->password, PASSWORD_DEFAULT),
-            'FILEMAGICIAN_ROOT' => $this->workspace,
-            'FILEMAGICIAN_STATE' => $this->home . '/state',
+            'FM_EMAIL' => self::EMAIL,
+            'FM_PASSWORD_HASH' => password_hash($this->password, PASSWORD_DEFAULT),
+            'FM_ROOT' => $this->workspace,
+            'FM_STATE' => $this->home . '/state',
         ];
     }
 
@@ -48,11 +48,22 @@ abstract class SiteTest extends TestCase
         return $this->root . '/' . $folder;
     }
 
-    protected function assetDirectory(string $app): string
+    protected function assetPath(string $app, string $path): string
     {
-        $entry = file_get_contents(rtrim($app, '/') . '/index.php');
-        return preg_match("/const FM_BUILD_ID='([a-f0-9]{12})';/", $entry, $match)
-            ? 'assets/' . $match[1] . '/' : 'assets/';
+        $base = 'assets/';
+        if (rtrim($app,'/') === self::PROJECT . '/public') {
+            if ($path === 'img/logo.png') return 'images/logo.png';
+            if (str_starts_with($path,'img/')) return basename($path);
+            if (is_file(rtrim($app,'/') . '/' . $base . $path)) return $base . $path;
+        }
+        $path = dirname($path) . '/fm-' . basename($path);
+        $pattern = preg_replace('/\.(js|png|css)$/','.*.$1',$path);
+        $root = rtrim($app,'/') . '/';
+        $matches = glob($root . $base . $pattern);
+        self::assertCount(1,$matches,$path);
+        $file = substr($matches[0],strlen($root));
+        self::assertSame($base . $path,preg_replace('/\.[a-f0-9]{16}\./','.',$file));
+        return $file;
     }
 
     protected function server(array $settings = [], bool $hosting = false, string $prefix = '', ?string $router = null): Client
@@ -60,7 +71,7 @@ abstract class SiteTest extends TestCase
         if (getenv('FM_TEST_RELEASE') === '1' && $this->root === self::PROJECT . '/public') {
             $this->unpack();
         }
-        $env = array_filter(getenv(), fn($key) => !str_starts_with($key, 'FILEMAGICIAN_'), ARRAY_FILTER_USE_KEY);
+        $env = array_filter(getenv(), fn($key) => !str_starts_with($key, 'FM_'), ARRAY_FILTER_USE_KEY);
         // proc_open drops empty environment values. Keep these distinct from an unset variable.
         $empty = array_keys($settings, '', true);
         $prefixArgs = $empty ? ['env', ...array_map(fn($key) => $key . '=', $empty)] : [];

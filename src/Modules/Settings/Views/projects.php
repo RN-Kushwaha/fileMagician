@@ -69,8 +69,10 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                 <?php endif ?>
                 <?php if (\FileMagician\Core\Configuration\Projects::managed() && $projectError === ''): ?><p class="projectsNote">Projects are managed by the server configuration.</p><?php endif ?>
             </section>
-            <?php if ($projectBoundary !== null): ?>
-                <?php $rootLabel = 'Approval folder'; $switchImmediately = false; ?>
+            <?php if ($projectBoundary !== null):
+                $rootLabel = 'Approval folder';
+                $switchImmediately = false;
+                ?>
                 <form id="projectApproval" class="projectAdd" method="post" action="<?= $escape($projectsUrl) ?>"
                     data-workspace-picker="project" data-folder-url="<?= $escape($projectsUrl) ?>" data-root-label="<?= $rootLabel ?>">
                     <input type="hidden" name="csrf" value="<?= $escape(csrfToken()) ?>">
@@ -106,9 +108,11 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
             <?php endif ?>
         </div>
     </main>
-    <?php renderStatusBar(count($projects) === 1 ? '1 project' : count($projects) . ' projects', $page); ?>
-    <?php settingsDrawer(); ?>
-    <?php renderToast(); ?>
+    <?php
+    renderStatusBar(count($projects) === 1 ? '1 project' : count($projects) . ' projects', $page);
+    settingsDrawer();
+    renderToast();
+    ?>
     <script type="module" src="<?= $escape(assetUrl('assets/js/system.js')) ?>"></script>
 </body>
 </html>

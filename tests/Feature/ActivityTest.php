@@ -10,7 +10,7 @@ final class ActivityTest extends SiteTest
     {
         mkdir($this->home . '/state', 0700);
         file_put_contents($this->home . '/state/workspace.txt', $this->workspace);
-        $client = $this->server(['FILEMAGICIAN_ROOT'=>'']);
+        $client = $this->server(['FM_ROOT'=>'']);
         $client->login($this->password);
         $client->files('create_node', ['id'=>'scratch', 'type'=>'file', 'text'=>'configured.txt']);
         self::assertFileExists($this->workspace . '/scratch/configured.txt');
@@ -35,7 +35,7 @@ final class ActivityTest extends SiteTest
     public function testPortableSetupAndRecovery(): void
     {
         $this->unpack('manager/');
-        $client = $this->server(['FILEMAGICIAN_SQLITE'=>'0'], hosting:true, prefix:'manager/');
+        $client = $this->server(['FM_SQLITE'=>'0'], hosting:true, prefix:'manager/');
         $form = $client->request('?route=login');
         preg_match('/name="token" value="([a-f0-9]+)"/', $form, $matches);
         $state = glob($this->home . '/filemagician-*/state')[0];
@@ -78,7 +78,7 @@ final class ActivityTest extends SiteTest
 
     public function testFileHistoryWithoutSqlite(): void
     {
-        $site = $this->server(['FILEMAGICIAN_SQLITE'=>'0']);
+        $site = $this->server(['FM_SQLITE'=>'0']);
         $site->request('?route=activity&section=history', status:302);
         $site->login($this->password);
         $path = 'scratch/draft.txt';
@@ -125,7 +125,7 @@ final class ActivityTest extends SiteTest
 
     public function testRecentImageEditsWithoutSqlite(): void
     {
-        $site = $this->server(['FILEMAGICIAN_SQLITE'=>'0']);
+        $site = $this->server(['FM_SQLITE'=>'0']);
         $site->login($this->password);
         $png = file_get_contents(self::PROJECT . '/public/images/logo.png');
         $save = function (int $number) use ($site, $png): void {
@@ -262,7 +262,7 @@ final class ActivityTest extends SiteTest
             if (!$row['current']) $one->request('?route=activity', ['action'=>'revoke','id'=>$row['id']]);
         }
         $two->request(status:302);
-        $off = $this->server(['FILEMAGICIAN_SQLITE'=>'0']);
+        $off = $this->server(['FM_SQLITE'=>'0']);
         $off->cookie = $one->cookie;
         $off->request(status:302);
         $off->login($this->password);

@@ -1,5 +1,5 @@
 import { byId } from '../../../../Shared/Scripts/api.js';
-import { assetUrl } from '../../../../Shared/Scripts/routes.js';
+import previewUrl from 'virtual:entry-url/builder-preview';
 import { downloadCopy } from '../../../../Shared/Scripts/shared.js';
 import { maxBlocks, pageHtml } from '../layouts/layout.js';
 import { imagesForBlock } from '../projects/projectImages.js';
@@ -53,7 +53,7 @@ export function mountExportActions({ model, previewTheme, syncStatus, workspaceM
         }]));
         const script = document.createElement('script');
         script.type = 'module';
-        script.src = new URL(assetUrl('js/builder-preview.js'),location.href).href;
+        script.src = previewUrl;
         const snapshot = document.createElement('script');
         snapshot.type = 'application/json';
         snapshot.id = 'builderPreviewSite';

@@ -64,9 +64,9 @@ export function startSettingsDrawer() {
         settingsContent.setAttribute('aria-busy', 'true');
         try {
             const response = await fetch(routeUrl('settings', {section}), {
-                mode:'same-origin', signal, headers:{'X-FileMagician-View':'workspace'}
+                mode:'same-origin', signal, headers:{'X-FM-View':'workspace'}
             });
-            if (response.redirected || response.headers.get('X-FileMagician-View') !== 'workspace') {
+            if (response.redirected || response.headers.get('X-FM-View') !== 'workspace') {
                 throw new Error(response.redirected ? 'Session expired. Sign in again.' : 'Could not load settings.');
             }
             const template = document.createElement('template');
@@ -146,10 +146,10 @@ export function startSettingsDrawer() {
         try {
             const response = await fetch(form.getAttribute('action'), {
                 method:'POST', mode:'same-origin', body:new URLSearchParams(new FormData(form)),
-                headers:{'X-FileMagician-View':'backup-codes'}
+                headers:{'X-FM-View':'backup-codes'}
             });
             if (response.redirected) throw new Error('Session expired. Sign in again.');
-            if (response.headers.get('X-FileMagician-View') !== 'backup-codes') throw new Error('Could not update backup codes.');
+            if (response.headers.get('X-FM-View') !== 'backup-codes') throw new Error('Could not update backup codes.');
             const template = document.createElement('template');
             template.innerHTML = await response.text();
             const content = template.content.querySelector('[data-backup-content]');

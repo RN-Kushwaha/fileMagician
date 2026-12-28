@@ -1,6 +1,14 @@
-# This file is packaged only inside the release's versioned asset directory.
-<IfModule mod_headers.c>
-    <FilesMatch "\.(css|js|png|jpe?g|gif|avif|ico|svg|mp4|ogv|webm|webp)$">
+# The website can share assets/. Only fingerprinted manager files get these rules.
+<FilesMatch "^fm-[A-Za-z0-9_-]+\.[a-f0-9]{16}\.(css|js|png)$">
+    <IfModule mod_headers.c>
         Header set Cache-Control "public, max-age=31536000, immutable"
-    </FilesMatch>
-</IfModule>
+    </IfModule>
+    <IfModule mod_filter.c>
+        <IfModule mod_brotli.c>
+            AddOutputFilterByType BROTLI_COMPRESS text/css application/javascript text/javascript
+        </IfModule>
+        <IfModule mod_deflate.c>
+            AddOutputFilterByType DEFLATE text/css application/javascript text/javascript
+        </IfModule>
+    </IfModule>
+</FilesMatch>

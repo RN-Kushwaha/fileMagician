@@ -12,7 +12,7 @@ final class Connections
 {
     public static function local(): bool
     {
-        return PHP_SAPI === 'cli-server' || defined('FM_LOCAL_DEV') || defined('FM_MAIL_FORCE_CAPTURE') || getenv('FILEMAGICIAN_MAIL_MODE') === 'capture';
+        return PHP_SAPI === 'cli-server' || defined('FM_LOCAL_DEV') || defined('FM_MAIL_FORCE_CAPTURE') || getenv('FM_MAIL_MODE') === 'capture';
     }
 
     public static function reference(mixed $value): bool

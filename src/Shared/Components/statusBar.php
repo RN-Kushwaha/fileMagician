@@ -15,11 +15,13 @@ function renderStatusBar(string $statusLabel = '', string $page = '', bool $stat
         <?php endif ?>
         <span id="line"></span>
     </div>
-    <?php if ($statusShowZoom): ?>
-        <?php renderImageZoom(); ?>
-    <?php elseif ($page === 'builder'): ?>
-        <?php renderPreviewControls(); ?>
-    <?php endif ?>
+    <?php
+    if ($statusShowZoom) {
+        renderImageZoom();
+    } elseif ($page === 'builder') {
+        renderPreviewControls();
+    }
+    ?>
     <div class="footerEnd">
         <nav class="footerLinks" aria-label="About fileMagician">
             <?php if ($buildInfo['releaseUrl'] !== null): ?>

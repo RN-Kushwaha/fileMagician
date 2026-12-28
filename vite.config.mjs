@@ -8,10 +8,12 @@ import { resolve } from 'node:path';
 import { globSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
-import { defineConfig } from 'vite';
-import { languages, snippets } from './src/Modules/Editor/Scripts/languages.js';
+import { checkAssetBudgets } from './tools/asset-budgets.mjs';
+import { defineConfig, parseAst } from 'vite';
+import { languages, snippets, workers } from './src/Modules/Editor/Scripts/languages.js';
 
 // Entry filenames are public URLs. Discovery is limited to trusted source directories.
+const linkedEntries = new Set();
 const entries = new Map([['style','src/Shared/Styles/style.scss']]);
 for (const path of globSync(['src/Shared/Scripts/*.entry.js','src/Modules/*/Scripts/*.entry.js']).sort()) {
     const name = path.split(/[\\/]/).pop().replace(/(?:\.dev)?\.entry\.js$/, '');
@@ -38,11 +40,28 @@ function moduleStyles() {
 }
 
 const aceRoot = 'node_modules/ace-builds/src-min-noconflict';
-const workers = ['css', 'html', 'javascript', 'json', 'php', 'xml', 'yaml'];
+
+// Prebuilt mode files repeat entire dependency definitions. Only remove exact
+// duplicates within a single pack, preserving every other expression in order.
+function deduplicateModes(source, seen) {
+    const ranges = [];
+    for (const {expression} of parseAst(source).body) {
+        if (!expression) continue;
+        for (const call of expression.expressions ?? [expression]) {
+            if (call.type !== 'CallExpression' || source.slice(call.callee.start,call.callee.end) !== 'ace.define') continue;
+            const definition = source.slice(call.start,call.end);
+            if (seen.has(definition)) ranges.push(call);
+            seen.add(definition);
+        }
+    }
+    for (const {start,end} of ranges.reverse()) source = source.slice(0,start) + '0' + source.slice(end);
+    return source;
+}
 
 async function aceBundle(modules) {
     const scripts = await Promise.all(modules.map(name => readFile(`${aceRoot}/${name}.js`, 'utf8')));
-    return scripts.join('\n;\n');
+    const seen = new Set();
+    return scripts.map((script,i) => modules[i].startsWith('mode-') ? deduplicateModes(script,seen) : script).join('\n;\n');
 }
 
 export default defineConfig({
@@ -53,22 +72,25 @@ export default defineConfig({
         emptyOutDir: true,
         minify: true,
         cssMinify: true,
+        // Match the browser floor set by the native popovers used throughout the UI.
+        cssTarget: ['chrome114', 'edge114', 'firefox125', 'safari17'],
         rolldownOptions: {
             input: Object.fromEntries(entries),
             output: {
-                entryFileNames: 'js/[name].js',
-                chunkFileNames: 'js/[name].js',
-                codeSplitting: { groups: [
+                entryFileNames: ({name}) => linkedEntries.has(name) ? 'js/fm-[name].[hash:16].js' : 'js/[name].js',
+                chunkFileNames: chunk => chunk.name.startsWith('icons~')
+                    ? 'js/fm-icons.[hash:16].js' : 'js/fm-[name].[hash:16].js',
+                hashCharacters: 'hex',
+                codeSplitting: { includeDependenciesRecursively: false, groups: [
+                    { name: 'icons', test: /[/\\]node_modules[/\\]lucide[/\\]/, entriesAware: true, entriesAwareMergeThreshold: 7000 },
                     { name: 'builder-runtime', test: /[/\\]PageBuilder[/\\]Scripts[/\\][^/\\]+[/\\](motion|media|navigation|imageStyle|siteFeatures|formDelivery|previewNavigation)\.js$/ },
-                    { name: 'design-library', test: /[/\\]Images[/\\]Scripts[/\\]library[/\\](catalog|extendedIcons|iconCollections|shapeCollections|libraryStore)\.js$/, includeDependenciesRecursively: false },
-                    { name: 'ace-loader', test: /aceLoader\.js$/ },
-                    { name: 'icons', test: /[/\\]node_modules[/\\]lucide[/\\]/ },
+                    { name: 'design-library', test: /[/\\]Images[/\\]Scripts[/\\]library[/\\](catalog|extendedIcons|iconCollections|shapeCollections|libraryStore)\.js$/ },
+                    { name: 'ace-loader', test: /virtual:ace-assets|[/\\]Editor[/\\]Scripts[/\\](aceLoader|languages)\.js$/ },
+                    // Group small utilities used together on workspace screens.
                     { name: 'preferences', test: /[/\\]Shared[/\\]Scripts[/\\]preferences\.js$/ },
-                    { name: 'toast', test: /[/\\]Shared[/\\]Scripts[/\\]toast\.js$/ },
-                    { name: 'api', test: /[/\\]Shared[/\\]Scripts[/\\]api\.js$/ },
-                    { name: 'download', test: /[/\\]Shared[/\\]Scripts[/\\]download\.js$/ },
-                    { name: 'shared', test: /[/\\]Shared[/\\]Scripts[/\\]shared\.js$/ },
-                    { name: 'project-notes', test: /[/\\]Notes[/\\]Scripts[/\\](project-notes|notes-format)\.js$/, includeDependenciesRecursively: false },
+                    { name: 'actions', test: /[/\\]Shared[/\\]Scripts[/\\](toast|clipboard|download)\.js$/ },
+                    { name: 'workspace', test: /[/\\]Shared[/\\]Scripts[/\\](api|shared|panels|sidebarResize)\.js$/ },
+                    { name: 'project-notes', test: /[/\\]Notes[/\\]Scripts[/\\](project-notes|notes-format)\.js$/ },
                     { name: 'editorSidebars', test: /[/\\]Shared[/\\]Scripts[/\\]editorSidebars\.js$/ },
                     { name: 'workspace-picker', test: /[/\\]Settings[/\\]Scripts[/\\]workspace-picker\.js$/ },
                 ] },
@@ -88,6 +110,7 @@ export default defineConfig({
         async writeBundle({dir}, bundle) {
             // Package exactly the files produced by this build, excluding stale files and local additions.
             const assets = {};
+            const sizes = {};
             const development = new Set(Object.values(bundle)
                 .filter(item => item.type === 'chunk' && item.isEntry && item.facadeModuleId?.endsWith('.dev.entry.js'))
                 .map(item => item.fileName));
@@ -97,9 +120,20 @@ export default defineConfig({
                 if (item.type === 'chunk' && [...item.imports, ...item.dynamicImports].some(path => development.has(path))) {
                     throw new Error('Production chunk imports a development entry: ' + name);
                 }
+                // The PHP packager fingerprints entries. Only already hashed
+                // chunks may be referenced by static or dynamic JS imports.
+                if (item.type === 'chunk') {
+                    for (const path of [...item.imports,...item.dynamicImports]) {
+                        if (!bundle[path] || !/\.[a-f0-9]{16}\.js$/.test(path)) {
+                            throw new Error('Unversioned dependency of ' + name + ': ' + path);
+                        }
+                    }
+                }
                 const bytes = await readFile(resolve(dir,name));
+                sizes[name] = bytes.length;
                 assets[name] = createHash('sha256').update(bytes).digest('hex');
             }
+            checkAssetBudgets(bundle, sizes);
             await writeFile(resolve(dir,'.build.json'),JSON.stringify(assets));
         },
     }, {
@@ -116,25 +150,60 @@ export default defineConfig({
             return 'export const receiver = ' + JSON.stringify(receiver) + ', license = ' + JSON.stringify(license) + ';';
         },
     }, {
+        // Reference another entry without executing it. Rolldown links its final
+        // URL relative to the importing module and fingerprints dependents.
+        name: 'entry-urls',
+        resolveId(id, importer) {
+            // Inline the URL in each consumer instead of fetching a tiny shared URL module.
+            if (id.startsWith('virtual:entry-url/')) return '\0' + id + '?' + importer;
+        },
+        load(id) {
+            const prefix = '\0virtual:entry-url/';
+            if (!id.startsWith(prefix)) return;
+            const name = id.slice(prefix.length).split('?')[0];
+            const file = entries.get(name);
+            if (!file?.endsWith('.entry.js') || file.endsWith('.dev.entry.js')) {
+                throw new Error('Unknown production script: ' + name);
+            }
+            linkedEntries.add(name);
+            const ref = this.emitFile({ type: 'chunk', id: resolve(file), name });
+            return 'export default import.meta.ROLLUP_FILE_URL_' + ref + ';';
+        },
+    }, {
         name: 'editor-assets',
-        async generateBundle() {
-            const emit = (fileName, source) => this.emitFile({ type: 'asset', fileName, source });
-            emit('js/ace.js', await aceBundle([
+        resolveId(id) {
+            if (id === 'virtual:ace-assets') return '\0' + id;
+        },
+        async load(id) {
+            if (id !== '\0virtual:ace-assets') return;
+            const script = (name, source) => {
+                const hash = createHash('sha256').update(source).digest('hex').slice(0,16);
+                const file = 'fm-' + name + '.' + hash + '.js';
+                this.emitFile({ type: 'asset', fileName: 'js/' + file, source });
+                return file;
+            };
+            const core = script('ace', await aceBundle([
                 'ace', 'ext-language_tools', 'ext-searchbox', 'theme-eclipse', 'theme-monokai'
             ]));
-            for (const [group, modes] of Object.entries(languages)) {
-                const names = Object.keys(modes);
+            const prompt = script('ext-prompt', await readFile(aceRoot + '/ext-prompt.js'));
+            const modes = {};
+            for (const [group, entries] of Object.entries(languages)) {
+                const names = Object.keys(entries);
                 const modules = names.map(name => 'mode-' + name);
                 for (const name of names) if (snippets.includes(name)) modules.push('snippets/' + name);
-                emit(`js/ace-${group}.js`, await aceBundle(modules));
+                modes[group] = script('ace-' + group, await aceBundle(modules));
             }
-            // Ace loads its command prompt and workers by filename relative to ace.js.
-            for (const file of ['ext-prompt.js', ...workers.map(name => `worker-${name}.js`)]) {
-                emit('js/' + file, await readFile(aceRoot + '/' + file));
+            const validation = {};
+            for (const mode of workers) {
+                const name = 'worker-' + mode;
+                validation[mode] = script(name, await readFile(aceRoot + '/' + name + '.js'));
             }
+            return 'export default ' + JSON.stringify({core, prompt, modes, workers: validation}) + ';';
+        },
+        async generateBundle() {
             const sidebarWidth = 'src/Shared/Scripts/sidebarWidth.js';
             this.addWatchFile(sidebarWidth);
-            emit('js/sidebar-width.js', await readFile(sidebarWidth));
+            this.emitFile({ type: 'asset', fileName: 'js/sidebar-width.js', source: await readFile(sidebarWidth) });
         },
     }],
 });

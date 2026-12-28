@@ -25,7 +25,7 @@ if (!$development) ini_set('display_errors', '0');
 umask(0077);
 try {
     Config::load();
-    if (!@date_default_timezone_set(Config::get('FILEMAGICIAN_TIMEZONE') ?: 'Asia/Kolkata')) {
+    if (!@date_default_timezone_set(Config::get('FM_TIMEZONE') ?: 'Asia/Kolkata')) {
         throw new RuntimeException('Invalid fileMagician timezone setting.');
     }
 } catch (RuntimeException $error) {
@@ -70,7 +70,7 @@ if (!session_start([
 
 function usesEnvAccount(): bool
 {
-    return Config::get('FILEMAGICIAN_EMAIL') !== false || Config::get('FILEMAGICIAN_PASSWORD_HASH') !== false;
+    return Config::get('FM_EMAIL') !== false || Config::get('FM_PASSWORD_HASH') !== false;
 }
 
 /** Bind session validity to this installation, email and password hash so credential changes revoke access. */
@@ -78,8 +78,8 @@ function loginCredentials(): ?array
 {
     $backupCodes = [];
     if (usesEnvAccount()) {
-        $email = Config::get('FILEMAGICIAN_EMAIL');
-        $hash = Config::get('FILEMAGICIAN_PASSWORD_HASH');
+        $email = Config::get('FM_EMAIL');
+        $hash = Config::get('FM_PASSWORD_HASH');
     } else {
         $path = State::directory() . '/account.json';
         if (is_link($path)) throw new RuntimeException('Invalid account path.');

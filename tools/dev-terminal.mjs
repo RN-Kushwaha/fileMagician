@@ -18,7 +18,7 @@ export async function startTerminal(devPort, secret) {
 
     const origin = 'http://127.0.0.1:' + devPort;
     const shell = process.platform === 'win32' ? (process.env.ComSpec || 'cmd.exe') : (process.env.SHELL || userInfo().shell || '/bin/sh');
-    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('FILEMAGICIAN_')));
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('FM_')));
     const server = createServer((req, res) => res.writeHead(404).end());
     const sockets = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
     const dimensions = ({cols, rows}) => Number.isInteger(cols) && cols >= 2 && cols <= 1000
@@ -58,8 +58,8 @@ export async function startTerminal(devPort, secret) {
                 headers: {
                     'Cookie': request.headers.cookie || '',
                     'X-CSRF-Token': token,
-                    'X-FileMagician-Bridge': secret,
-                    'X-FileMagician-Renew': renew ? '1' : '0',
+                    'X-FM-Bridge': secret,
+                    'X-FM-Renew': renew ? '1' : '0',
                 },
             });
             if (!response.ok) throw new Error('Authorization failed');

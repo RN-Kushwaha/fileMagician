@@ -89,7 +89,7 @@ final class FormDeliveryTest extends TestCase
             array_replace($base,['id'=>'reply','type'=>'reply']),
             array_replace($base,['id'=>'other','type'=>'notify','otherwise'=>true]),
         ]];
-        putenv('FILEMAGICIAN_MAIL_MODE=capture');
+        putenv('FM_MAIL_MODE=capture');
         try {
             $intent = \FileMagician\Modules\Forms\Services\FormActions::prepare($this->state,$form,$entry);
             self::assertSame(['Sales lead'],$entry['tags']);
@@ -108,13 +108,13 @@ final class FormDeliveryTest extends TestCase
             self::assertNull($queue->materializeIntake($second));
             self::assertCount(2,$queue->summary()['jobs']);
         } finally {
-            putenv('FILEMAGICIAN_MAIL_MODE');
+            putenv('FM_MAIL_MODE');
         }
     }
 
     public function testVisitorReplySkipsSiteIdentitiesAndSurvivesDisabledNotification(): void
     {
-        putenv('FILEMAGICIAN_MAIL_MODE=capture');
+        putenv('FM_MAIL_MODE=capture');
         try {
             Connections::update($this->state,['action'=>'saveConnection','reference'=>'site','name'=>'Studio',
                 'from'=>'site@example.invalid','replyTo'=>'team@example.invalid','mode'=>'capture']);
@@ -141,7 +141,7 @@ final class FormDeliveryTest extends TestCase
                 }
             }
         } finally {
-            putenv('FILEMAGICIAN_MAIL_MODE');
+            putenv('FM_MAIL_MODE');
         }
     }
 
@@ -168,7 +168,7 @@ final class FormDeliveryTest extends TestCase
         foreach (['http://example.org/hook','https://127.0.0.1/hook','https://user:secret@example.org/hook','https://example.org:8080/'] as $url) {
             self::assertFalse(\FileMagician\Modules\Mail\Providers\PublicHttps::valid($url));
         }
-        putenv('FILEMAGICIAN_MAIL_MODE=capture');
+        putenv('FM_MAIL_MODE=capture');
         try {
             $settings = Connections::update($this->state,['webhook'=>'https://example.invalid/private-hook','formActions'=>'live']);
             self::assertTrue($settings['hasWebhook']);
@@ -193,13 +193,13 @@ final class FormDeliveryTest extends TestCase
             self::assertStringContainsString('appointment request',$reply['subject']);
             self::assertStringNotContainsString('Need help',$reply['mime']);
         } finally {
-            putenv('FILEMAGICIAN_MAIL_MODE');
+            putenv('FM_MAIL_MODE');
         }
     }
 
     public function testNewsletterConsentConfirmationAndSuppression(): void
     {
-        putenv('FILEMAGICIAN_MAIL_MODE=capture');
+        putenv('FM_MAIL_MODE=capture');
         try {
             Connections::update($this->state,['publicUrl'=>'http://localhost:8000','formActions'=>'capture']);
             $list = new \FileMagician\Modules\Mail\Services\Subscribers($this->state);
@@ -245,13 +245,13 @@ final class FormDeliveryTest extends TestCase
             $list->register($other,$entry,$submission,'alex@example.invalid');
             self::assertCount(2,$list->list());
         } finally {
-            putenv('FILEMAGICIAN_MAIL_MODE');
+            putenv('FM_MAIL_MODE');
         }
     }
 
     public function testExpiredVerificationIsNotDispatchedAndResendsInvalidateOldLinks(): void
     {
-        putenv('FILEMAGICIAN_MAIL_MODE=capture');
+        putenv('FM_MAIL_MODE=capture');
         try {
             Connections::update($this->state,['publicUrl'=>'http://localhost:8000','formActions'=>'capture']);
             $subscribers = new \FileMagician\Modules\Mail\Services\Subscribers($this->state);
@@ -278,7 +278,7 @@ final class FormDeliveryTest extends TestCase
             self::assertFileDoesNotExist($path);
             self::assertCount(1,$subscribers->list('pending'));
         } finally {
-            putenv('FILEMAGICIAN_MAIL_MODE');
+            putenv('FM_MAIL_MODE');
         }
     }
 
@@ -304,7 +304,7 @@ final class FormDeliveryTest extends TestCase
 
     public function testOtherwiseBranchAndCustomNotificationKeepOwnerReference(): void
     {
-        putenv('FILEMAGICIAN_MAIL_MODE=capture');
+        putenv('FM_MAIL_MODE=capture');
         try {
             $entry = $this->submission();
             $entry['answers'][] = ['name'=>'department','label'=>'Department','value'=>'support'];
@@ -325,13 +325,13 @@ final class FormDeliveryTest extends TestCase
             self::assertStringContainsString($id,$message['text']);
             self::assertStringContainsString($id,$message['html']);
         } finally {
-            putenv('FILEMAGICIAN_MAIL_MODE');
+            putenv('FM_MAIL_MODE');
         }
     }
 
     public function testCampaignsRequirePreviewConfirmationAndRespectPauseAndUnsubscribe(): void
     {
-        putenv('FILEMAGICIAN_MAIL_MODE=capture');
+        putenv('FM_MAIL_MODE=capture');
         try {
             Connections::update($this->state,['action'=>'saveConnection','reference'=>'local','name'=>'Local',
                 'from'=>'sender@example.invalid','mode'=>'capture']);
@@ -393,7 +393,7 @@ final class FormDeliveryTest extends TestCase
             self::assertCount(0,$campaigns->preview('news','',$template['id'],'local')['members']);
             self::assertSame('finished',$campaigns->list()[0]['state']);
         } finally {
-            putenv('FILEMAGICIAN_MAIL_MODE');
+            putenv('FM_MAIL_MODE');
         }
     }
 

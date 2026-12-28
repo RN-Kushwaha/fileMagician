@@ -16,16 +16,16 @@ final class ReleaseTree
     private const SKIP = ['node_modules','vendor','cache','caches','storage','logs','tmp','uploads','backups',
         'sessions','config','secrets','credentials','database','databases','db.php','database.php','wp-config-sample.php','wp-config.php','wp-content-cache','data','persistent','runtime'];
 
-    public function __construct(string $live)
+    public function __construct(private readonly string $live)
     {
         $this->device = stat($live)['dev'];
         $this->protected = WorkspacePaths::applicationPaths($live);
-        foreach (explode(',', (string)Config::get('FILEMAGICIAN_RELEASE_EXCLUDES')) as $path) {
+        foreach (explode(',', (string)Config::get('FM_RELEASE_EXCLUDES')) as $path) {
             $path = trim($path, " \t/");
             if ($path === '') continue;
             foreach (explode('/', $path) as $part) {
                 if ($part === '' || $part === '.' || $part === '..' || str_contains($part, '\\')) {
-                    throw new RuntimeException('Use relative paths in FILEMAGICIAN_RELEASE_EXCLUDES.', 409);
+                    throw new RuntimeException('Use relative paths in FM_RELEASE_EXCLUDES.', 409);
                 }
             }
             $this->protected[] = "$live/$path";
@@ -37,6 +37,7 @@ final class ReleaseTree
 
     public function excluded(string $id): bool
     {
+        if (WorkspacePaths::isApplicationAsset($this->live . '/' . $id)) return true;
         $key = strtolower($id);
         foreach ($this->protected as $path) {
             if (WorkspacePaths::inside($key, $path)) return true;
@@ -128,7 +129,7 @@ final class ReleaseTree
 
     public static function limit(): int
     {
-        return (int)(Config::get('FILEMAGICIAN_QUOTA_BYTES') ?: 1073741824);
+        return (int)(Config::get('FM_QUOTA_BYTES') ?: 1073741824);
     }
 
     /** Check every parent, including missing destinations, before touching a live path. */

@@ -12,7 +12,7 @@ final class ActiveRelease
 {
     public static function link(): ?string
     {
-        $link = Config::get('FILEMAGICIAN_RELEASE_LINK');
+        $link = Config::get('FM_RELEASE_LINK');
         if (!$link || Projects::id() || Projects::managed()) return null;
         if ($link !== State::workspaceOverride() || basename($link) !== 'current' || dirname($link) === '/'
             || realpath(dirname($link)) !== dirname($link) || !is_link($link)) {

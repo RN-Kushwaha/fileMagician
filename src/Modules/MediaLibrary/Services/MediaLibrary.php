@@ -22,7 +22,7 @@ final class MediaLibrary
             return is_dir($builtin) && realpath($builtin) === $builtin ? $builtin : null;
         }
         if ($source === 'shared') {
-            $configured = Config::get('FILEMAGICIAN_LIBRARY');
+            $configured = Config::get('FM_LIBRARY');
             $shared = $configured ?: State::directory() . '/library';
             if (!str_starts_with($shared, '/') || !is_dir($shared) || is_link($shared)
                 || !($root = realpath($shared)) || $root === '/') {

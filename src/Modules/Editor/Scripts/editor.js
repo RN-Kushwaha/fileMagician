@@ -11,7 +11,6 @@ import { copyLinks, copyPathActions } from '../../Files/Scripts/clipboard.js';
 import { byId, fail, fileEvents, metadata, notify, request, setStatusDetails, show } from '../../../Shared/Scripts/api.js';
 import { languages } from './languages.js';
 import { loadAce as loadAceRuntime } from './aceLoader.js';
-import { preview } from '../../Documents/Scripts/preview.js';
 import { preference } from '../../../Shared/Scripts/preferences.js';
 import { editorPreferences } from './editor-preferences.js';
 import { decodeContent, encodeContent, encodings } from './encoding.js';
@@ -40,7 +39,7 @@ let renderTimer;
 const panel = byId('livePreview');
 const toggle = byId('togglePreview');
 
-function renderPreview() {
+async function renderPreview() {
     clearTimeout(renderTimer);
     panel.inert = false;
     const tab = active?.kind === 'diff' ? null : active;
@@ -57,6 +56,8 @@ function renderPreview() {
     tab?.editor.resize();
     if (panel.hidden) return;
     try {
+        const {preview} = await import('../../Documents/Scripts/preview.js');
+        if (active !== tab || panel.hidden) return;
         preview(panel, tab.extension, tab.editor.getValue(), value => {
             if (active !== tab) return;
             const session = tab.editor.session;
@@ -67,6 +68,7 @@ function renderPreview() {
             finally { tab.fromGrid = false; }
         });
     } catch {
+        if (active !== tab || panel.hidden) return;
         panel.textContent = 'Cannot preview this file. You can still edit its source.';
     }
 }

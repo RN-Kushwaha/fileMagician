@@ -9,7 +9,7 @@ final class MailAudienceBrowserTest extends SiteTest
 {
     public function testSubscriberSearchAndSignedWrites(): void
     {
-        $site = $this->server(['FILEMAGICIAN_FORM_ROOT'=>$this->workspace]);
+        $site = $this->server(['FM_FORM_ROOT'=>$this->workspace]);
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {
             $browser = $driver->chromium()->launch();

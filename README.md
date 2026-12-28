@@ -28,17 +28,17 @@ On a build machine with Make, Node.js 22.12+ with npm, PHP with zlib, and Compos
 make release
 ```
 
-This installs the locked PHP and frontend dependencies, checks TypeScript, compiles the browser assets and produces **`dist/fileMagician.zip`** and **`dist/fileMagician.zip.sha256`**. Only upload the ZIP. The [PHP bundler](tools/bundle.php) combines the classes, handlers, templates and recovery command into one `index.php`. The manager and exported form receiver share a [PHP minifier](tools/bundle-php.php). It shortens eligible local variables, removes redundant whitespace and compresses large static HTML fragments when that saves space. PHP executes the application directly. The packaged template decoder works with or without zlib. The [release builder](tools/release.php) checks the generated PHP syntax and packages the following files.
+This installs the locked PHP and frontend dependencies, checks TypeScript, compiles the browser assets and produces **`dist/fileMagician.zip`** and **`dist/fileMagician.zip.sha256`**. Only upload the ZIP. The [PHP bundler](tools/bundle.php) combines the classes, handlers, templates and recovery command into one `index.php`. The manager and exported form receiver share a [PHP minifier](tools/bundle-php.php). The build shortens internal namespaces, eligible private members and local variables. It uses shorter imports for frequently referenced classes and PHP functions when the alias saves space. It also removes redundant whitespace and compresses large static HTML fragments. PHP executes the application directly. The packaged template decoder works with or without zlib. The [release builder](tools/release.php) checks the generated PHP syntax and packages the following files.
 
 ```text
 fileMagician.zip
 ├── index.php      application and CLI recovery
 ├── favicon.ico
 ├── assets/
-│   └── <build-id>/
-│       ├── css/   minified stylesheet
-│       ├── img/   app logo and PNG icons
-│       └── js/    app bundles, Ace, language bundles and workers
+│   ├── .htaccess  cache and compression rules for manager files
+│   ├── css/       single minified stylesheet
+│   ├── img/       app logo and PNG icons
+│   └── js/        app bundles, Ace, language bundles and workers
 ├── library/       editable Page Builder media
 │   ├── .htaccess
 │   ├── Products/
@@ -48,7 +48,7 @@ fileMagician.zip
 └── THIRD-PARTY-LICENSES.txt
 ```
 
-The release builder combines the license texts of the bundled browser dependencies and PHPMailer into `THIRD-PARTY-LICENSES.txt` inside the ZIP. Development builds skip this step. The browser tab icon and footer logo are served from the versioned `img/` folder. The root `favicon.ico` remains available for browsers that request it automatically.
+The release builder combines the license texts of the bundled browser dependencies and PHPMailer into `THIRD-PARTY-LICENSES.txt` inside the ZIP. Development builds skip this step. Packaged assets use an `fm-` prefix and a 16-character content hash, for example `assets/css/fm-style.<hash>.css`. The build links those filenames directly into PHP templates and browser scripts. Unchanged assets keep their URLs across releases, including PHP-only updates. The root `favicon.ico` remains available for browsers that request it automatically.
 
 Edit the documented modules under `src/` and rebuild. The web server serves the static files directly. The ZIP excludes the source tree, package managers, tests, credentials, user files and history. The release needs no Composer installation on the server.
 
@@ -204,7 +204,7 @@ With PHP's optional `pdo_sqlite` extension, fileMagician creates a private `stat
 - **Recent changes** lists up to 10 recently saved images in the current workspace. Choose **Open in Image Editor** to resume editing.
 - **Storage & account** shows usage, sets log retention and lets locally managed accounts change their credentials. Environment-managed credentials are read-only here.
 
-Without SQLite, recovery reads private metadata files directly. **Recent files** and **Bookmarks** save paths and timestamps in this browser's local storage. Clearing site data removes these lists. They do not sync across browsers, and their contents are separate from the SQLite lists. Editor preferences stay in the browser. Setup, sign-in, rate limiting, file operations, the editor and [CLI recovery](DEPLOY.md#optional-command-line-recovery) still work. To test this mode, run `FILEMAGICIAN_SQLITE=0 make dev`. Switching modes requires a new sign-in. See [private activity storage](DEPLOY.md#optional-activity-storage) for backup and retention details.
+Without SQLite, recovery reads private metadata files directly. **Recent files** and **Bookmarks** save paths and timestamps in this browser's local storage. Clearing site data removes these lists. They do not sync across browsers, and their contents are separate from the SQLite lists. Editor preferences stay in the browser. Setup, sign-in, rate limiting, file operations, the editor and [CLI recovery](DEPLOY.md#optional-command-line-recovery) still work. To test this mode, run `FM_SQLITE=0 make dev`. Switching modes requires a new sign-in. See [private activity storage](DEPLOY.md#optional-activity-storage) for backup and retention details.
 
 ### Image editor
 
@@ -276,7 +276,7 @@ Use the keyboard icon for a quick reference. Terminal shortcuts apply while the 
 
 Run `npm ci` after updating the dependencies, then start `make dev`. Open [the local workspace](http://127.0.0.1:8000/), sign in and choose **Terminal → System**. It opens a new interactive shell starting in the managed workspace. Run Git, Composer, npm or other tools installed for your account. A new tab or split starts a separate shell. Close its pane to disconnect, or press Enter after exit to reconnect.
 
-The local shell runs with the permissions of the account running `make dev`. File changes made from the shell bypass fileMagician’s history and locks. Set `FILEMAGICIAN_DEV_TERMINAL=0` to disable it in development. If your platform needs to compile the native PTY dependency, install the toolchain required by [node-pty](https://github.com/microsoft/node-pty#dependencies) and run `npm rebuild node-pty` after builds that use `npm ci --ignore-scripts`.
+The local shell runs with the permissions of the account running `make dev`. File changes made from the shell bypass fileMagician’s history and locks. Set `FM_DEV_TERMINAL=0` to disable it in development. If your platform needs to compile the native PTY dependency, install the toolchain required by [node-pty](https://github.com/microsoft/node-pty#dependencies) and run `npm rebuild node-pty` after builds that use `npm ci --ignore-scripts`.
 
 Hosted installations default to the **Workspace** prompt. See [shared-hosting terminal setup](DEPLOY.md#optional-system-terminal) to enable a separately authenticated browser terminal.
 
@@ -313,6 +313,8 @@ fileMagician is a modular monolith. Each feature owns its source files. The prod
 
 With the dependencies installed, run `make dev` from the project root. It checks TypeScript, builds the frontend, then starts PHP at [http://127.0.0.1:8000/](http://127.0.0.1:8000/). If there’s no account, choose your email and password and save the backup codes shown during setup. The loopback development server needs no setup code. Your account persists in `storage/state/` by default. On later runs, sign in with your email and password. If you forget your password, use a backup code or open the recovery-code file in the private directory shown on the reset page. Open **Settings → Backup codes** to manage backup codes.
 
+To use a different loopback port, run `FM_DEV_PORT=8080 make dev`. Valid ports range from 1024 to 65535. For [local staging checks](DEPLOY.md#local-test-and-build-tasks), `FM_DEV_TASKS` can supply the JSON object keyed by live project path in place of the `tasks` setting in `storage/dev.json`.
+
 Vite watches the frontend modules in [src/](src/) and the PHP files used by the exported form receiver. It rebuilds when you save changes. Refresh your browser to see them. Press **Ctrl+C** to stop both PHP and Vite.
 
 ### 1. Install the dependencies
@@ -332,7 +334,7 @@ Repeat the install commands when lock files change. For a standalone build, run 
 
 #### Browser assets
 
-Vite minifies the stylesheet and application JavaScript. The manager and image editor share one API module. Fabric.js loads with the image editor and xterm.js loads when you open the terminal. The Office worker loads only when a supported document is opened. Ace loads when the first editable file or new text tab opens, and syntax highlighting loads its language bundle on demand. Plain text is built in, and the PHP parser stays separate from the other languages. Seven validation workers load individually when their modes need them.
+Vite minifies the stylesheet and application JavaScript. The manager and image editor share one API module. Fabric.js loads with the image editor and xterm.js loads when you open the terminal. Office and text preview tools load on demand. The Office worker starts only for a supported document. Ace loads when the first editable file or new text tab opens, and syntax highlighting loads its language bundle on demand. Plain text is built in, and the PHP parser stays separate from the other languages. Each language bundle includes identical Ace module definitions only once. Seven validation workers load individually when their modes need them.
 
 The editor defaults to **Match application** and switches between Eclipse and Monokai. Choose Eclipse, Monokai or TextMate explicitly to keep the editor theme independent.
 
@@ -375,11 +377,11 @@ For signed-in POSTs, include the page's `csrf-token` meta value in the `X-CSRF-T
 
 ### 2. Choose the file workspace
 
-`make dev` opens the local document root in [public/](public/). The breadcrumb shows `/` for the currently managed root. Set `FILEMAGICIAN_ROOT` to an existing absolute directory to edit a different project or to use the private [storage/files/](storage/files/) folder. Give PHP read and write access. Keep private state separate from the workspace and on the same filesystem. See [deployment setup](DEPLOY.md#where-files-live) for the hosted default and path overrides.
+`make dev` opens the local document root in [public/](public/). The breadcrumb shows `/` for the currently managed root. Set `FM_ROOT` to an existing absolute directory to edit a different project or to use the private [storage/files/](storage/files/) folder. Give PHP read and write access. Keep private state separate from the workspace and on the same filesystem. See [deployment setup](DEPLOY.md#where-files-live) for the hosted default and path overrides.
 
 In local development, open **Settings → Workspace** to switch to the site document root, your home folder, or a subfolder under your home folder. The choice is saved in private state and applies immediately. To manage the entire home folder, place your private state outside it on the same filesystem.
 
-To set the initial workspace or change the private state directory, create `storage/dev.json` with absolute paths and restart `make dev`. A workspace already saved through Settings takes precedence over the initial workspace in this file. The environment variables `FILEMAGICIAN_ROOT` and `FILEMAGICIAN_STATE` override these settings. Git ignores this local configuration.
+To set the initial workspace or change the private state directory, create `storage/dev.json` with absolute paths and restart `make dev`. A workspace already saved through Settings takes precedence over the initial workspace in this file. The environment variables `FM_ROOT` and `FM_STATE` override these settings. Git ignores this local configuration.
 
 ```json
 {
@@ -390,18 +392,18 @@ To set the initial workspace or change the private state directory, create `stor
 
 ```sh
 mkdir -p storage/files/scratch
-export FILEMAGICIAN_ROOT="$PWD/storage/files"
+export FM_ROOT="$PWD/storage/files"
 ```
 
-For a different workspace, create a test folder there instead. Use a dedicated folder with disposable files during development. The application retains deleted items and revisions under `storage/state/` by default. To list recovery records for the default development root, run `FILEMAGICIAN_ROOT="$PWD/public" php public/index.php`. For deployed installations follow [the recovery instructions](DEPLOY.md#optional-command-line-recovery).
+For a different workspace, create a test folder there instead. Use a dedicated folder with disposable files during development. The application retains deleted items and revisions under `storage/state/` by default. To list recovery records for the default development root, run `FM_ROOT="$PWD/public" php public/index.php`. For deployed installations follow [the recovery instructions](DEPLOY.md#optional-command-line-recovery).
 
 ### 3. Optionally configure an environment-managed login
 
 Skip this step to create your account in the browser. To manage sign-in through the server environment instead, set both variables in the terminal that launches PHP.
 
 ```sh
-export FILEMAGICIAN_EMAIL='dev@filemagician.com'
-export FILEMAGICIAN_PASSWORD_HASH="$(php -r '
+export FM_EMAIL='dev@filemagician.com'
+export FM_PASSWORD_HASH="$(php -r '
     $password = bin2hex(random_bytes(16));
     fwrite(STDERR, "Local password: " . $password . PHP_EOL);
     echo password_hash($password, PASSWORD_DEFAULT);
@@ -414,7 +416,7 @@ Save the **local password** printed in the terminal for sign-in. The command exp
 - **Configured accounts** require both settings. Supply a valid email and the full output of [`password_hash()`](https://www.php.net/manual/en/function.password-hash.php). Preserve the literal dollar signs in the hash. Set the values in the PHP environment or in the private `filemagician.ini` shown during setup. The PHP environment overrides the INI. The app does not read `.env` files.
 - **Troubleshooting** — If either variable is set but the pair is incomplete or invalid, the login page returns HTTP 503 and disables sign-in. Check the environment of the running PHP process and restart it after changes.
 
-No image base URL is needed. The application serves files and thumbnails through [the download route](src/Modules/Files/Controllers/DownloadController.php) after checking the session. The former `FILEMAGICIAN_PUBLIC_URL` setting is ignored. `FILEMAGICIAN_TIMEZONE` defaults to `Asia/Kolkata`.
+No image base URL is needed. The application serves files and thumbnails through [the download route](src/Modules/Files/Controllers/DownloadController.php) after checking the session. `FM_TIMEZONE` defaults to `Asia/Kolkata`.
 
 ### 4. Run and verify
 
@@ -461,7 +463,9 @@ The [inbox dispatcher](src/Modules/Mail/Controllers/InboxController.php) maps su
 
 In development, add starter files to `library/builtin/<category>/`. Page Builder discovers supported files at runtime and caches the catalog for five minutes. The [release builder](tools/starter-media.php) packages supported files under `library/` in the ZIP. New files need no catalog entry. Page Builder derives labels and stable IDs from paths. It recognizes the original filename prefixes in template categories so existing drafts and exported URLs keep working.
 
-Reviewed SVGs with animation or styling carry a trailing Ed25519 signature over the exact preceding bytes. [MediaFile](src/Modules/MediaLibrary/Services/MediaFile.php) verifies them with PHP Sodium at discovery and delivery. The release builder never signs incoming files. Use PHP Sodium for release builds and preserve the SVG bytes when checking out the repository. New, unsigned SVGs must pass the static SVG validator. To change reviewed artwork, independently review all artwork that needs the exception, sign the reviewed bytes offline with a fresh key, and replace the verification key and signatures together. Keep signing keys out of the repository and release.
+Raster thumbnails use WebP when the browser explicitly accepts it and GD can encode it. The PNG fallback and the original files remain available. Thumbnail caches distinguish formats by the Accept header and ETag.
+
+Reviewed SVGs with animation or styling carry a trailing Ed25519 signature over the exact preceding bytes. [MediaFile](src/Modules/MediaLibrary/Services/MediaFile.php) verifies them with PHP Sodium at discovery and delivery. The release builder never signs incoming files. Use PHP Sodium for release builds and preserve the SVG bytes when checking out the repository. New, unsigned SVGs must pass the static SVG validator. To change reviewed artwork, independently review each file that needs the exception, sign the reviewed bytes offline with a fresh key and add the public verification key alongside the signatures. Retain earlier public keys while installed libraries still use them. Keep signing keys out of the repository and release.
 
 Place each application class, interface, trait or enum in its own PSR-4 file under `src/` with a semicolon-style namespace declaration. The [bundler](tools/bundle.php) starts from [the manager](public/index.php) and [the receiver](src/Modules/Forms/Receiver/index.php) separately. It [resolves static references](tools/bundle-classes.php) through Composer and includes only reachable application and PHPMailer classes, with parents, interfaces and traits first. For dynamic dispatch, reference the class explicitly with `Example::class` so discovery can find it. An unused import or a string containing a class name is insufficient. Run `make test` after changing routes or module boundaries.
 
@@ -533,7 +537,7 @@ Pick a TODO item or [open an issue](https://github.com/RN-Kushwaha/fileMagician/
 
 ## Support
 
-The footer displays the release version when a build is made from a clean Git checkout at an exact version tag, such as `v1.2.3`. Untagged or modified checkouts, source archives without Git metadata, and builds without Git display `Dev` and a content-derived build ID. An unpackaged checkout displays `Dev source`. The optional `FILEMAGICIAN_VERSION` build variable can supply a version when Git metadata is unavailable; the footer marks it `Unverified` unless it matches a verified tag. Hover over the version to see the build ID and verification status.
+The footer displays the release version when a build is made from a clean Git checkout at an exact version tag, such as `v1.2.3`. Untagged or modified checkouts, source archives without Git metadata, and builds without Git display `Dev` and a content-derived build ID. An unpackaged checkout displays `Dev source`. The optional `FM_VERSION` environment variable supplies a version at build time. The [release builder](tools/release.php) validates the version and writes the `FM_VERSION` PHP constant into `index.php`. Changing the server environment later leaves that embedded value unchanged. The footer marks a manual version as `Unverified` unless it matches the clean checkout’s exact release tag. Hover over the version to see the build ID and verification status.
 
 You can also open **Server information** and choose **Copy for bug report** to copy the application version, build ID and verification status. The copy action does not include server configuration or file paths.
 

@@ -16,7 +16,7 @@ final class AssistantTest extends SiteTest
     {
         file_put_contents($this->workspace.'/page.txt',"private header\nbefore\nfooter\n");
         file_put_contents($this->workspace.'/read.md','reference');
-        $this->site = $this->server($env + ['FM_AI_DIR'=>$this->home,'FILEMAGICIAN_SQLITE'=>'0'],
+        $this->site = $this->server($env + ['FM_AI_DIR'=>$this->home,'FM_SQLITE'=>'0'],
             router:realpath(__DIR__.'/../Support/assistant-router.php'));
         $this->site->login($this->password);
         $this->liveToken = $this->site->csrf;
@@ -161,7 +161,7 @@ final class AssistantTest extends SiteTest
 
     public function testQuotaFailurePrecedesProviderCall(): void
     {
-        $this->start(['FILEMAGICIAN_QUOTA_BYTES'=>'65536']);
+        $this->start(['FM_QUOTA_BYTES'=>'65536']);
         $this->configure();
         file_put_contents($this->stage['path'].'/other.txt',str_repeat('x',65536));
         $this->send($this->fields(),'ignored',507);
@@ -253,7 +253,7 @@ final class AssistantTest extends SiteTest
 
     public function testScopeSecretsAndUntrustedOutput(): void
     {
-        $this->start(['FILEMAGICIAN_RELEASE_EXCLUDES'=>'private-area']);
+        $this->start(['FM_RELEASE_EXCLUDES'=>'private-area']);
         $this->site->request('?route=assistant',status:403);
         $token = $this->site->csrf;
         $this->site->csrf = $this->liveToken;
@@ -302,12 +302,12 @@ final class AssistantTest extends SiteTest
     public function testOnlyHostConfiguredLocalChecksCanRun(): void
     {
         if (getenv('FM_TEST_RELEASE') === '1') {
-            $this->start(['FILEMAGICIAN_DEV_TASKS'=>'{}']);
+            $this->start(['FM_DEV_TASKS'=>'{}']);
             self::assertSame([],$this->api('status')['tasks']);
             return;
         }
-        $command = [PHP_BINARY,'-r','echo basename(getcwd()), getenv("FILEMAGICIAN_PASSWORD_HASH") ? "leak" : "isolated"; exit(3);'];
-        $this->site = $this->server(['FILEMAGICIAN_DEV_TASKS'=>json_encode([realpath($this->workspace)=>['Test'=>$command]])],
+        $command = [PHP_BINARY,'-r','echo basename(getcwd()), getenv("FM_PASSWORD_HASH") ? "leak" : "isolated"; exit(3);'];
+        $this->site = $this->server(['FM_DEV_TASKS'=>json_encode([realpath($this->workspace)=>['Test'=>$command]])],
             router:realpath(__DIR__.'/../../tools/dev-router.php'));
         $this->site->login($this->password);
         $this->stage = $this->createStage();

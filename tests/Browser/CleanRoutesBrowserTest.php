@@ -16,7 +16,7 @@ final class CleanRoutesBrowserTest extends SiteTest
         $app = $this->unpack('manager space/');
         copy(self::PROJECT . '/public/images/logo.png', $this->workspace . '/scratch/logo.png');
         $site = $this->server(['FM_TEST_ROOT'=>$app, 'FM_TEST_PREFIX'=>'/manager%20space',
-            'FM_TEST_NO_REWRITE_FLAG'=>'1', 'FILEMAGICIAN_SQLITE'=>'0'], prefix:'manager%20space/',
+            'FM_TEST_NO_REWRITE_FLAG'=>'1', 'FM_SQLITE'=>'0'], prefix:'manager%20space/',
             router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'));
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:15000));
         try {

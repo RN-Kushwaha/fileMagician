@@ -71,7 +71,7 @@ final class Workspace implements RecoveryWorkspace
         // Use discovery's canonical paths before a move or delete can remove the root.
         $roots = [$path . '/library'];
         if (!defined('FM_PACKAGED')) $roots[] = State::project() . '/library/builtin';
-        $shared = Config::get('FILEMAGICIAN_LIBRARY');
+        $shared = Config::get('FM_LIBRARY');
         if ($shared && ($canonical = realpath($shared)) && $canonical !== '/') $roots[] = $canonical;
         $this->mediaRoots = array_unique($roots);
         $write = PHP_SAPI === 'cli' || $_SERVER['REQUEST_METHOD'] !== 'GET';
@@ -88,7 +88,7 @@ final class Workspace implements RecoveryWorkspace
 
     private function isApplicationPath(string $path, bool $includeParents = false): bool
     {
-        if (WorkspacePaths::isPrivateFormPath($path)) return true;
+        if (WorkspacePaths::isPrivateFormPath($path) || WorkspacePaths::isApplicationAsset($path)) return true;
         foreach ($this->applicationPaths as $protected) {
             if (WorkspacePaths::inside(strtolower($path), strtolower($protected))
                 || ($includeParents && WorkspacePaths::inside(strtolower($protected), strtolower($path)))) return true;

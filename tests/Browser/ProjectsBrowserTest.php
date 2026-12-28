@@ -14,7 +14,7 @@ final class ProjectsBrowserTest extends SiteTest
     public function testServerSearchKeepsProject(bool $clean): void
     {
         $app = $this->unpack('editor/');
-        $settings = ['FILEMAGICIAN_PROJECTS'=>json_encode(['Main'=>$this->workspace], JSON_THROW_ON_ERROR)];
+        $settings = ['FM_PROJECTS'=>json_encode(['Main'=>$this->workspace], JSON_THROW_ON_ERROR)];
         if ($clean) $settings += ['FM_TEST_ROOT'=>$app, 'FM_TEST_PREFIX'=>'/editor'];
         $site = $this->server($settings, prefix:'editor/', router:$clean ? realpath(self::PROJECT . '/tests/Support/rewrite-router.php') : null);
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));

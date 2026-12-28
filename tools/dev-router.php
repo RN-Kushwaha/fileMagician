@@ -5,7 +5,7 @@ declare(strict_types=1);
  * Route human-readable URLs on the local server. The optional terminal bridge
  * uses a separate endpoint to validate the browser's session and CSRF token.
  */
-$devPort = getenv('FILEMAGICIAN_DEV_PORT') ?: ($_SERVER['SERVER_PORT'] ?? '8000');
+$devPort = getenv('FM_DEV_PORT') ?: ($_SERVER['SERVER_PORT'] ?? '8000');
 $host = $_SERVER['HTTP_HOST'] ?? '';
 $bridgeHost = $host === '127.0.0.1:' . $devPort;
 if (PHP_SAPI !== 'cli-server' || ($_SERVER['REMOTE_ADDR'] ?? '') !== '127.0.0.1'
@@ -15,8 +15,8 @@ if (PHP_SAPI !== 'cli-server' || ($_SERVER['REMOTE_ADDR'] ?? '') !== '127.0.0.1'
 }
 define('FM_LOCAL_DEV', true);
 
-$port = (int) getenv('FILEMAGICIAN_DEV_TERMINAL_PORT');
-$secret = getenv('FILEMAGICIAN_DEV_TERMINAL_SECRET') ?: '';
+$port = (int) getenv('FM_DEV_TERMINAL_PORT');
+$secret = getenv('FM_DEV_TERMINAL_SECRET') ?: '';
 if ($bridgeHost && $port >= 1024 && $port <= 65535 && $secret) {
     define('FM_LOCAL_TERMINAL_PORT', $port);
 }
@@ -59,7 +59,7 @@ if ($path !== '/_dev/terminal-auth') {
 
 if (!defined('FM_LOCAL_TERMINAL_PORT') || $_SERVER['REQUEST_URI'] !== '/_dev/terminal-auth'
     || $_SERVER['REQUEST_METHOD'] !== 'POST'
-    || !hash_equals($secret, $_SERVER['HTTP_X_FILEMAGICIAN_BRIDGE'] ?? '')) {
+    || !hash_equals($secret, $_SERVER['HTTP_X_FM_BRIDGE'] ?? '')) {
     http_response_code(404);
     exit;
 }
@@ -75,7 +75,7 @@ if (FileMagician\Core\Configuration\Projects::enabled()) {
 if (FileMagician\Core\Storage\State::canChooseWorkspace()) {
     $workspaceConfigLock = FileMagician\Core\Storage\State::lock('workspace-config.lock', false);
 }
-$renew = ($_SERVER['HTTP_X_FILEMAGICIAN_RENEW'] ?? '') === '1';
+$renew = ($_SERVER['HTTP_X_FM_RENEW'] ?? '') === '1';
 if (!isset($_SESSION['csrf']) || !hash_equals(csrfToken(), $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')
     || !fileMagicianSignedIn(loginCredentials(), $renew)) {
     http_response_code(403);

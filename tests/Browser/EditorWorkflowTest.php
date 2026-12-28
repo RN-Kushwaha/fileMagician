@@ -17,7 +17,7 @@ final class EditorWorkflowTest extends SiteTest
         $disk = "one\ntwo\nTHREE\n";
         $merged = "ONE\ntwo\nTHREE\n";
         file_put_contents($path, $original);
-        $site = $this->server(['FILEMAGICIAN_SAVE_MODE'=>'review','FILEMAGICIAN_SQLITE'=>'0','PATH'=>$this->home]);
+        $site = $this->server(['FM_SAVE_MODE'=>'review','FM_SQLITE'=>'0','PATH'=>$this->home]);
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {
             $browser = $driver->chromium()->launch();

@@ -45,7 +45,7 @@ export function reviewItemFromUrl() {
 export function ensureReviewPath() {
     if (!clean) return Promise.resolve();
     return reviewProbe ??= fetch(routeUrl('manager', {review:'filemagician-probe/path'}), {cache:'no-store'})
-        .then(response => { encodedReviewSlashes = response.ok && !response.redirected && response.headers.get('X-FileMagician-Review') === '1'; })
+        .then(response => { encodedReviewSlashes = response.ok && !response.redirected && response.headers.get('X-FM-Review') === '1'; })
         .catch(() => { encodedReviewSlashes = false; });
 }
 
@@ -72,7 +72,6 @@ export function withSettingsState(url, section = settingsSectionFromUrl()) {
     return target;
 }
 
-export const assetUrl = path => base + config.assets + path;
 export const projectId = config.projectId ?? config.project;
 
 export function routeUrl(route, values = {}) {

@@ -24,7 +24,7 @@ final class AssistantBrowserTest extends SiteTest
             'edits'=>[['file'=>1,'text'=>'After']]],JSON_THROW_ON_ERROR));
         $site = $this->server(['FM_TEST_ROOT'=>$app,'FM_TEST_PREFIX'=>$prefix ? '/editor' : '',
             'FM_TEST_NO_REWRITE_FLAG'=>$clean ? '0' : '1','FM_AI_DIR'=>$this->home,
-            'FILEMAGICIAN_PROJECTS'=>json_encode(['Example'=>$this->workspace])],
+            'FM_PROJECTS'=>json_encode(['Example'=>$this->workspace])],
             prefix:$prefix,router:realpath(__DIR__.'/../Support/assistant-router.php'));
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {

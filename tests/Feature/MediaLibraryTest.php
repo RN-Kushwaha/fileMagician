@@ -13,7 +13,7 @@ final class MediaLibraryTest extends SiteTest
         for ($i = 0; $i < 501; $i++) {
             copy(self::PROJECT . '/public/favicon-32x32.png', "$library/picture-$i.png");
         }
-        $site = $this->server(['FILEMAGICIAN_FORM_ROOT'=>$this->workspace],
+        $site = $this->server(['FM_FORM_ROOT'=>$this->workspace],
             router:realpath(self::PROJECT . '/tools/dev-router.php'));
         $site->signIn($this->password, path:'login');
         $catalog = json_decode($site->request('api/builder-media'), true, flags:JSON_THROW_ON_ERROR);
@@ -51,7 +51,7 @@ final class MediaLibraryTest extends SiteTest
         foreach (['<script>alert(1)</script>', '<image href="external"/>','<path onload="alert(1)"/>','<path fill="url(remote)"/>'] as $i=>$bad) {
             file_put_contents("$shared/bad-$i.svg", str_replace('</svg>', $bad . '</svg>', $svg));
         }
-        $site = $this->server(['FILEMAGICIAN_LIBRARY'=>$shared]);
+        $site = $this->server(['FM_LIBRARY'=>$shared]);
         $url = '?route=builderMedia';
         $asset = $url . '&source=shared&file=' . rawurlencode('Brand shots/ice & sun.png');
         $site->request($url, status:[302,403]);
@@ -73,6 +73,20 @@ final class MediaLibraryTest extends SiteTest
         self::assertStringStartsWith('image/png', $site->headers['content-type']);
         self::assertNotFalse(getimagesizefromstring($site->request($asset . '&thumbnail=1')));
         self::assertArrayHasKey('etag', $site->headers);
+        if (function_exists('imagewebp')) {
+            $pngTag = $site->headers['etag'];
+            $thumbnail = $site->prepare($asset . '&thumbnail=1',null);
+            curl_setopt($thumbnail,CURLOPT_HTTPHEADER,['Accept: image/avif,image/webp,*/*','If-None-Match: ' . $pngTag]);
+            $webp = curl_exec($thumbnail);
+            self::assertSame(200,curl_getinfo($thumbnail,CURLINFO_RESPONSE_CODE));
+            self::assertStringStartsWith('image/webp',$site->headers['content-type']);
+            self::assertStringContainsString('Accept',$site->headers['vary']);
+            self::assertNotSame($pngTag,$site->headers['etag']);
+            self::assertSame(80,getimagesizefromstring($webp)[0]);
+            curl_setopt($thumbnail,CURLOPT_HTTPHEADER,['Accept: image/webp','If-None-Match: ' . $site->headers['etag']]);
+            self::assertSame('',curl_exec($thumbnail));
+            self::assertSame(304,curl_getinfo($thumbnail,CURLINFO_RESPONSE_CODE));
+        }
         self::assertStringContainsString('<rect', $site->request($url . '&source=shared&file=mark.svg'));
         $range = $site->prepare($url . '&source=project&file=Clips%2Freel.webm',null);
         curl_setopt($range,CURLOPT_RANGE,'0-7');
@@ -208,7 +222,7 @@ final class MediaLibraryTest extends SiteTest
         mkdir($this->workspace . '/library');
         mkdir($this->workspace . '/brand');
         copy(self::PROJECT . '/public/images/logo.png', $this->workspace . '/brand/logo.png');
-        $site = $this->server(['FILEMAGICIAN_LIBRARY'=>$this->workspace . '/brand']);
+        $site = $this->server(['FM_LIBRARY'=>$this->workspace . '/brand']);
         $site->login($this->password);
         $sources = static function () use ($site) {
             $catalog = json_decode($site->request('?route=builderMedia'), true, flags:JSON_THROW_ON_ERROR);
@@ -224,7 +238,7 @@ final class MediaLibraryTest extends SiteTest
     public function testInstallationAtWorkspaceRootDoesNotDuplicateMedia(): void
     {
         $app = $this->unpack();
-        $site = $this->server(['FILEMAGICIAN_ROOT'=>rtrim($app,'/')]);
+        $site = $this->server(['FM_ROOT'=>rtrim($app,'/')]);
         $site->login($this->password);
         $catalog = json_decode($site->request('?route=builderMedia'), true, flags:JSON_THROW_ON_ERROR);
         self::assertSame(['builtin'], array_values(array_unique(array_column($catalog['items'], 'source'))));
@@ -242,7 +256,7 @@ final class MediaLibraryTest extends SiteTest
             mkdir($dir . '/library',0700,true);
             copy(self::PROJECT . '/public/images/logo.png', $dir . '/library/' . $name . '.png');
         }
-        $site = $this->server(['FILEMAGICIAN_PROJECTS'=>json_encode($roots)]);
+        $site = $this->server(['FM_PROJECTS'=>json_encode($roots)]);
         $site->signIn($this->password);
         $url = '?route=builderMedia';
         $items = static function (string $params) use ($site,$url) {

@@ -10,7 +10,7 @@ final class BackupCodeController
 {
     public static function dispatch(): void
     {
-        if (!defined('FM_PUBLIC') || ($_SERVER['HTTP_X_FILEMAGICIAN_VIEW'] ?? '') !== 'backup-codes') {
+        if (!defined('FM_PUBLIC') || ($_SERVER['HTTP_X_FM_VIEW'] ?? '') !== 'backup-codes') {
             http_response_code(404);
             exit;
         }
@@ -38,7 +38,7 @@ final class BackupCodeController
             }
         }
         $remaining = count($account['backupCodes']);
-        header('X-FileMagician-View: backup-codes');
+        header('X-FM-View: backup-codes');
         backupCodeControls($backupCodes ?? null, error: $error, environmentManaged: $environmentManaged,
             remaining: $remaining, recent: $recent, account: $account);
     }

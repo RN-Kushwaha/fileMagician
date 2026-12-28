@@ -27,8 +27,10 @@ function workspaceFields(string $workspaceMode, string $workspaceFolder, bool $s
         <?php if ($setupPicker): ?>
             <output id="workspaceFolderChoice" for="workspaceMode"><?= h($workspaceFolder ?: 'No folder selected', ENT_QUOTES | ENT_SUBSTITUTE) ?></output>
             <?php if (isset($setupCodeLocation)): ?><small>Enter the setup code to browse folders.</small><?php endif ?>
-        <?php endif ?>
-        <?php folderBrowser($rootLabel, switchImmediately: !$setupPicker); ?>
+        <?php
+        endif;
+        folderBrowser($rootLabel, switchImmediately: !$setupPicker);
+        ?>
     </div>
 </div>
     <?php

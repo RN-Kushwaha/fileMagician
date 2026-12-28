@@ -12,20 +12,20 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 
 const env = { ...process.env };
-const environmentAccount = 'FILEMAGICIAN_EMAIL' in env || 'FILEMAGICIAN_PASSWORD_HASH' in env;
-if (environmentAccount && (!env.FILEMAGICIAN_EMAIL || !env.FILEMAGICIAN_PASSWORD_HASH)) {
-    console.error('Set both FILEMAGICIAN_EMAIL and FILEMAGICIAN_PASSWORD_HASH or unset both.');
+const environmentAccount = 'FM_EMAIL' in env || 'FM_PASSWORD_HASH' in env;
+if (environmentAccount && (!env.FM_EMAIL || !env.FM_PASSWORD_HASH)) {
+    console.error('Set both FM_EMAIL and FM_PASSWORD_HASH or unset both.');
     process.exit(1);
 }
-env.FILEMAGICIAN_DEV_HOME = homedir();
-delete env.FILEMAGICIAN_DEV_WORKSPACE;
+env.FM_DEV_HOME = homedir();
+delete env.FM_DEV_WORKSPACE;
 const localConfig = new URL('../storage/dev.json', import.meta.url);
 if (existsSync(localConfig)) {
     const config = JSON.parse(readFileSync(localConfig, 'utf8'));
-    if (config?.tasks && !env.FILEMAGICIAN_DEV_TASKS) env.FILEMAGICIAN_DEV_TASKS = JSON.stringify(config.tasks);
+    if (config?.tasks && !env.FM_DEV_TASKS) env.FM_DEV_TASKS = JSON.stringify(config.tasks);
     for (const [key, override, variable] of [
-        ['workspace', 'FILEMAGICIAN_ROOT', 'FILEMAGICIAN_DEV_WORKSPACE'],
-        ['state', 'FILEMAGICIAN_STATE', 'FILEMAGICIAN_STATE'],
+        ['workspace', 'FM_ROOT', 'FM_DEV_WORKSPACE'],
+        ['state', 'FM_STATE', 'FM_STATE'],
     ]) {
         if (env[override] || config?.[key] === undefined) continue;
         const path = config[key];
@@ -35,23 +35,23 @@ if (existsSync(localConfig)) {
         env[variable] = path;
     }
 }
-const port = Number(env.FILEMAGICIAN_DEV_PORT || 8000);
+const port = Number(env.FM_DEV_PORT || 8000);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) {
-    throw new Error('FILEMAGICIAN_DEV_PORT must be between 1024 and 65535.');
+    throw new Error('FM_DEV_PORT must be between 1024 and 65535.');
 }
-env.FILEMAGICIAN_DEV_PORT = String(port);
-const state = env.FILEMAGICIAN_STATE || fileURLToPath(new URL('../storage/state', import.meta.url));
+env.FM_DEV_PORT = String(port);
+const state = env.FM_STATE || fileURLToPath(new URL('../storage/state', import.meta.url));
 
-delete env.FILEMAGICIAN_DEV_TERMINAL_PORT;
-delete env.FILEMAGICIAN_DEV_TERMINAL_SECRET;
+delete env.FM_DEV_TERMINAL_PORT;
+delete env.FM_DEV_TERMINAL_SECRET;
 let terminal;
-if (env.FILEMAGICIAN_DEV_TERMINAL !== '0') {
+if (env.FM_DEV_TERMINAL !== '0') {
     try {
         const {startTerminal} = await import('./dev-terminal.mjs');
         const secret = randomBytes(32).toString('hex');
         terminal = await startTerminal(port, secret);
-        env.FILEMAGICIAN_DEV_TERMINAL_PORT = String(terminal.port);
-        env.FILEMAGICIAN_DEV_TERMINAL_SECRET = secret;
+        env.FM_DEV_TERMINAL_PORT = String(terminal.port);
+        env.FM_DEV_TERMINAL_SECRET = secret;
     } catch (error) {
         console.error('Local System terminal unavailable:', error.message);
     }
@@ -101,8 +101,8 @@ watcher.on('event', event => {
             console.error('Use your existing account or create one on the first visit.\n');
             return;
         }
-        console.error('Local email: ' + env.FILEMAGICIAN_EMAIL);
-        console.error('Use the password for your configured FILEMAGICIAN_PASSWORD_HASH.\n');
+        console.error('Local email: ' + env.FM_EMAIL);
+        console.error('Use the password for your configured FM_PASSWORD_HASH.\n');
     });
     server.on('error', error => {
         console.error(error.message);

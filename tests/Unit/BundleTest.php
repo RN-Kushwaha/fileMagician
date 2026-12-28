@@ -238,17 +238,35 @@ final class BundleTest extends TestCase
         Markup::inflateFixed($deflated,100);
     }
 
+    public function testOnlyLiteralAssetCallsAreLinked(): void
+    {
+        $paths = ['assets/js/demo.js'=>'assets/js/fm-demo.1234567890abcdef.js'];
+        $template = <<<'PHP'
+        assetUrl('ignored.js') <?= h(assetUrl('assets/js/demo.js')) ?> <?php echo "assetUrl('ignored.js')"; ?>
+        PHP;
+        self::assertSame(str_replace("assetUrl('assets/js/demo.js')", "(appBase().'assets/js/fm-demo.1234567890abcdef.js')", $template),
+            BundlePhp::resolveAssets($template, $paths));
+        foreach (["assetUrl('missing.js')", 'assetUrl($dynamic)', "assetUrl('assets/js/demo.js' . 'extra')"] as $call) {
+            try {
+                BundlePhp::resolveAssets("<?php $call;", $paths);
+                self::fail('Unresolved asset was accepted');
+            } catch (RuntimeException $error) {
+                self::assertStringContainsString('asset', $error->getMessage());
+            }
+        }
+    }
+
     public function testEntryPointsLinkOnlyTheirOwnDependencies(): void
     {
         $bundle = new Bundle();
         $app = $bundle->compile();
         $managerInputs = $bundle->inputs();
         self::assertContains('src/Core/Http/Markup.php',$managerInputs);
-        self::assertStringContainsString('Markup::decode(',$app);
+        self::assertMatchesRegularExpression('~use FM\d+\\\\Markup as ([A-Z]);.*?\b\1::decode\(~s', $app);
         self::assertNotContains('src/Modules/Assistant/Services/LocalTasks.php',$managerInputs);
         self::assertNotContains('src/Shared/Views/notFound.php',$managerInputs);
         self::assertStringNotContainsString('LocalTasks',$app);
-        self::assertStringNotContainsString('FILEMAGICIAN_DEV_TASKS',$app);
+        self::assertStringNotContainsString('FM_DEV_TASKS',$app);
         self::assertStringNotContainsString('id="aiTasks"',$app);
         self::assertStringNotContainsString('notFoundBack',$app);
         $receiver = $bundle->receiver();
@@ -275,6 +293,11 @@ final class BundleTest extends TestCase
         self::assertNotContains('src/Modules/Mail/Repositories/TemplateStore.php',$bundle->inputs());
         foreach ([$app,$receiver] as $php) {
             self::assertSame($php,BundlePhp::compact($php));
+            self::assertStringContainsString('namespace PHPMailer\PHPMailer{', $php);
+            self::assertStringContainsString('namespace FileMagician\Modules\Mail\Providers{', $php);
+            self::assertStringNotContainsString('namespace FileMagician\Modules\Forms\\', $php);
+            self::assertMatchesRegularExpression('~use RuntimeException as [A-Z];~', $php);
+            self::assertMatchesRegularExpression('~use function \w+ as [A-Z];~', $php);
             self::assertSame(1,substr_count($php,'class FormStorage'));
             self::assertSame(1,substr_count($php,'class SmtpAttempt'));
             self::assertSame(1,substr_count($php,'class SMTP '));

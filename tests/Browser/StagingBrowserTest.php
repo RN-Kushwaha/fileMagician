@@ -15,7 +15,7 @@ final class StagingBrowserTest extends SiteTest
     {
         $prefix = $clean ? 'editor/' : '';
         $app = $this->unpack($prefix);
-        $settings = ['FILEMAGICIAN_PROJECTS'=>json_encode(['Example'=>$this->workspace], JSON_THROW_ON_ERROR)];
+        $settings = ['FM_PROJECTS'=>json_encode(['Example'=>$this->workspace], JSON_THROW_ON_ERROR)];
         if ($clean) $settings += ['FM_TEST_ROOT'=>$app,'FM_TEST_PREFIX'=>'/editor'];
         $site = $this->server($settings, prefix:$prefix, router:$clean ? realpath(self::PROJECT . '/tests/Support/rewrite-router.php') : null);
         $live = $this->workspace . '/page.txt';

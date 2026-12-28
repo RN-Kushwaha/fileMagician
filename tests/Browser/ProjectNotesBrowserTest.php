@@ -10,7 +10,7 @@ final class ProjectNotesBrowserTest extends SiteTest
     public function testNotesAutosaveAndExportTextSafely(): void
     {
         $this->unpack();
-        $site = $this->server(['FILEMAGICIAN_PROJECTS'=>json_encode(['Example'=>$this->workspace], JSON_THROW_ON_ERROR)]);
+        $site = $this->server(['FM_PROJECTS'=>json_encode(['Example'=>$this->workspace], JSON_THROW_ON_ERROR)]);
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {
             $browser = $driver->chromium()->launch();

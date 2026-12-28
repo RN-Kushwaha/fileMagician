@@ -14,9 +14,9 @@ final class AuthenticationTest extends SiteTest
     {
         $router = getenv('FM_TEST_RELEASE') === '1' ? null : realpath(self::PROJECT . '/tools/dev-router.php');
         $client = $this->server(router:$router);
-        $images = $this->root === self::PROJECT . '/public' ? 'images/' : $this->assetDirectory($this->root) . 'img/';
-        self::assertSame(file_get_contents(self::PROJECT . '/public/images/logo.png'), $client->request($images . 'logo.png'));
-        $client->request($images . 'missing.png', status:404);
+        $logo = $this->assetPath($this->root,'img/logo.png');
+        self::assertSame(file_get_contents(self::PROJECT . '/public/images/logo.png'), $client->request($logo));
+        $client->request(dirname($logo) . '/missing.png', status:404);
     }
 
     public function testServerInformationRequiresSignInAndSupportsSearch(): void
@@ -136,13 +136,13 @@ final class AuthenticationTest extends SiteTest
         $client->request('backup-codes', status:404);
         $route = '?route=settings&section=backup';
         $drawer = $client->prepare($route, null);
-        curl_setopt($drawer, CURLOPT_HTTPHEADER, ['X-FileMagician-View: workspace']);
+        curl_setopt($drawer, CURLOPT_HTTPHEADER, ['X-FM-View: workspace']);
         $page = curl_exec($drawer);
         self::assertSame(200, curl_getinfo($drawer, CURLINFO_RESPONSE_CODE));
         self::assertStringContainsString('This sign-in uses credentials from the server configuration.', $page);
         self::assertStringNotContainsString('Generate backup codes', $page);
         $write = $client->prepare($route, ['action'=>'replace']);
-        curl_setopt($write, CURLOPT_HTTPHEADER, ['X-FileMagician-View: backup-codes', 'X-CSRF-Token: ' . $client->csrf]);
+        curl_setopt($write, CURLOPT_HTTPHEADER, ['X-FM-View: backup-codes', 'X-CSRF-Token: ' . $client->csrf]);
         curl_exec($write);
         self::assertSame(403, curl_getinfo($write, CURLINFO_RESPONSE_CODE));
     }
@@ -152,7 +152,7 @@ final class AuthenticationTest extends SiteTest
         mkdir($this->home . '/state', 0700);
         file_put_contents($this->home . '/state/account.json',
             json_encode(['email'=>self::EMAIL, 'hash'=>password_hash($this->password, PASSWORD_DEFAULT)]));
-        $client = $this->server(['FILEMAGICIAN_ROOT'=>$this->workspace, 'FILEMAGICIAN_STATE'=>$this->home . '/state'], hosting:true);
+        $client = $this->server(['FM_ROOT'=>$this->workspace, 'FM_STATE'=>$this->home . '/state'], hosting:true);
         $client->login($this->password);
         $recovery = new Client($client->url);
         $route = '?route=login&recover=1';
@@ -180,13 +180,13 @@ final class AuthenticationTest extends SiteTest
         foreach ([null, 'http://shell.example.test/', 'https://user@console.example.test/',
             'https://shell.example.test/?token=secret', 'https://127.0.0.1:9443/', 'https://127.1/',
             "https://shell.example.test/; script-src *", 'javascript:alert(1)'] as $url) {
-            $client = $this->server(['FILEMAGICIAN_TERMINAL_URL'=>$url ?? '']);
+            $client = $this->server(['FM_TERMINAL_URL'=>$url ?? '']);
             $home = $client->login($this->password);
             self::assertStringNotContainsString('id="systemMode"', $home);
             self::assertStringContainsString("frame-src 'self'" . $notesPlayers . ';', $client->headers['content-security-policy']);
         }
         $url = 'https://shell.example.test:8443/terminal/';
-        $client = $this->server(['FILEMAGICIAN_TERMINAL_URL'=>$url]);
+        $client = $this->server(['FM_TERMINAL_URL'=>$url]);
         self::assertStringNotContainsString($url, $client->request('?route=login'));
         self::assertStringContainsString("frame-src 'self';", $client->headers['content-security-policy']);
         $home = $client->login($this->password);
@@ -198,9 +198,9 @@ final class AuthenticationTest extends SiteTest
 
     public function testIncompleteSettingsDisableLoginAndSetup(): void
     {
-        $hash = $this->env['FILEMAGICIAN_PASSWORD_HASH'];
+        $hash = $this->env['FM_PASSWORD_HASH'];
         foreach ([['',''], ['', $hash], ['bad',$hash], [self::EMAIL,''], [self::EMAIL,'invalid']] as [$email,$value]) {
-            $client = $this->server(['FILEMAGICIAN_EMAIL'=>$email,'FILEMAGICIAN_PASSWORD_HASH'=>$value]);
+            $client = $this->server(['FM_EMAIL'=>$email,'FM_PASSWORD_HASH'=>$value]);
             $body = $client->request('?route=login', ['signin'=>'y'], 503);
             self::assertStringContainsString('Sign-in is disabled', $body);
             self::assertStringNotContainsString('type="password"', $body);
@@ -241,10 +241,9 @@ ROUTER);
         }
         $guest = $client->cookie;
         $login = $client->request('?route=login');
-        $assets = $this->assetDirectory($this->root);
-        $icons = $assets === 'assets/' ? '' : $assets . 'img/';
-        self::assertStringContainsString($assets . 'css/style.css', $login);
-        self::assertMatchesRegularExpression('~href="/?' . preg_quote($icons, '~') . 'favicon-32x32\.png"~', $login);
+        $favicon = $this->assetPath($this->root,'img/favicon-32x32.png');
+        self::assertStringContainsString($this->assetPath($this->root,'css/style.css'), $login);
+        self::assertMatchesRegularExpression('~href="/?' . preg_quote($favicon, '~') . '"~', $login);
         self::assertStringNotContainsString('.php', $login);
         foreach ([[self::EMAIL, 'wrong'], ['other@example.test', $this->password]] as [$email, $password]) {
             $result = $client->signIn($password, ['email'=>$email], status:200);
@@ -254,14 +253,14 @@ ROUTER);
         $home = $client->login($this->password);
         self::assertNotSame($guest, $client->cookie);
         self::assertStringContainsString('id="fileTree"', $home);
-        self::assertMatchesRegularExpression('~href="/?' . preg_quote($icons, '~') . 'favicon-32x32\.png"~', $home);
-        self::assertMatchesRegularExpression('~href="/?' . preg_quote($icons, '~') . 'favicon-32x32\.png"~', $client->request('?route=imageNew'));
+        self::assertMatchesRegularExpression('~href="/?' . preg_quote($favicon, '~') . '"~', $home);
+        self::assertMatchesRegularExpression('~href="/?' . preg_quote($favicon, '~') . '"~', $client->request('?route=imageNew'));
         self::assertStringNotContainsString('.php', $home);
         self::assertStringNotContainsString(PHP_VERSION, $home);
         foreach (['assets/css/style.css','assets/js/manager.js','assets/js/image.js','assets/js/ace.js',
             'assets/js/ace-web.js','assets/js/ace-php.js','assets/js/ace-code.js','favicon.ico','images/logo.png'] as $path) {
-            if (str_starts_with($path, 'assets/')) $path = $assets . substr($path, 7);
-            if ($path === 'images/logo.png' && $assets !== 'assets/') $path = $assets . 'img/logo.png';
+            if (str_starts_with($path, 'assets/')) $path = $this->assetPath($this->root,substr($path,7));
+            if ($path === 'images/logo.png') $path = $this->assetPath($this->root,'img/logo.png');
             self::assertSame(file_get_contents($this->root . '/' . $path), $client->request($path));
         }
         foreach (['index.php','login.php','git.php','file.php','?route=unknown','?route[]=files','scratch/hello.txt'] as $path) {
@@ -291,7 +290,7 @@ ROUTER);
             file_put_contents($file, $session);
             $client->request(status:302);
         }
-        foreach ([['FILEMAGICIAN_EMAIL'=>'changed@example.test'], ['FILEMAGICIAN_PASSWORD_HASH'=>password_hash('changed',PASSWORD_DEFAULT)]] as $changed) {
+        foreach ([['FM_EMAIL'=>'changed@example.test'], ['FM_PASSWORD_HASH'=>password_hash('changed',PASSWORD_DEFAULT)]] as $changed) {
             $session = $this->signedIn()->cookie;
             $same = $this->server();
             $same->cookie = $session;

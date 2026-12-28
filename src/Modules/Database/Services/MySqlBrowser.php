@@ -27,7 +27,7 @@ final class MySqlBrowser
 
     public static function environmentProfiles(): array
     {
-        $setting = Config::get('FILEMAGICIAN_DATABASES');
+        $setting = Config::get('FM_DATABASES');
         if ($setting === false || trim($setting) === '') return [];
         $profiles = json_decode($setting, true, 16);
         if (!is_array($profiles) || !array_is_list($profiles) || count($profiles) > 32) self::invalidConfig();
@@ -615,6 +615,6 @@ final class MySqlBrowser
 
     private static function invalidConfig(): never
     {
-        throw new RuntimeException('Check the server’s FILEMAGICIAN_DATABASES configuration.', 503);
+        throw new RuntimeException('Check the server’s FM_DATABASES configuration.', 503);
     }
 }

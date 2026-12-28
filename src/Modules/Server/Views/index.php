@@ -27,16 +27,20 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
     </aside>
     <?php renderSidebarGrip(); ?>
     <main>
-        <?php if ($view === 'server'): ?>
-            <?php require __DIR__ . '/report.php'; ?>
-        <?php else: ?>
-            <?php require __DIR__ . '/../../Activity/Views/panel.php'; ?>
-        <?php endif ?>
+        <?php
+        if ($view === 'server') {
+            require __DIR__ . '/report.php';
+        } else {
+            require __DIR__ . '/../../Activity/Views/panel.php';
+        }
+        ?>
     </main>
 </div>
-<?php renderStatusBar($views[$view] ?? 'Server information', $page); ?>
-<?php settingsDrawer(); ?>
-<?php renderToast(); ?>
+<?php
+renderStatusBar($views[$view] ?? 'Server information', $page);
+settingsDrawer();
+renderToast();
+?>
 <script type="module" src="<?= h(assetUrl('assets/js/system.js')) ?>"></script>
 </body>
 </html>

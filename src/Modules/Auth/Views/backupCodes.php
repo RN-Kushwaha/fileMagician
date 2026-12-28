@@ -8,13 +8,13 @@ $escape = static fn(string $value): string => h($value, ENT_QUOTES | ENT_SUBSTIT
 <!doctype html>
 <html lang="en">
 <head>
-    <?php renderPageHead($title . ' · fileMagician', touchIcon: false); ?>
+    <?php renderPageHead($title . ' · fileMagician', touchIcon: false, preload: assetUrl('assets/js/appearance.js')); ?>
 </head>
 <body class="login backupCodesPage">
     <main class="loginLayout">
         <section class="loginCard" aria-labelledby="backupCodesTitle">
             <header class="backupCodesHeader">
-                <div class="loginBrand"><img src="<?= $escape(assetUrl('favicon-512x512.png')) ?>" width="32" height="32" alt=""><span>file<strong>Magician</strong></span></div>
+                <div class="loginBrand"><img src="<?= $escape(assetUrl('favicon-32x32.png')) ?>" srcset="<?= $escape(assetUrl('apple-touch-icon.png')) ?> 2x" width="32" height="32" alt=""><span>file<strong>Magician</strong></span></div>
                 <?php renderAppearance(); ?>
             </header>
             <h1 id="backupCodesTitle"><?= $escape($title) ?></h1>

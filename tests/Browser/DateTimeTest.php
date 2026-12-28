@@ -20,7 +20,7 @@ final class DateTimeTest extends SiteTest
         file_put_contents($this->workspace . '/newer.txt', 'new');
         touch($this->workspace . '/older.txt', strtotime('2023-12-31 18:00:00 UTC'));
         touch($this->workspace . '/newer.txt', strtotime('2024-01-02 01:00:00 UTC'));
-        $site = $this->server(['FILEMAGICIAN_SQLITE'=>$indexed ? '1' : '0', 'FILEMAGICIAN_TIMEZONE'=>'Asia/Kolkata']);
+        $site = $this->server(['FM_SQLITE'=>$indexed ? '1' : '0', 'FM_TIMEZONE'=>'Asia/Kolkata']);
         $site->login($this->password);
         $id = 'scratch/history.txt';
         $site->files('save_content', ['newfile'=>1, 'content'=>base64_encode('before'), 'id'=>$id]);

@@ -21,7 +21,7 @@ final class AuthenticationRoutesTest extends SiteTest
     public function testLocalFirstRunAndRecoveryUsePersistentAccount(): void
     {
         $state = $this->home . '/state';
-        $options = ['FILEMAGICIAN_STATE'=>$state, 'FILEMAGICIAN_DEV_HOME'=>$this->home];
+        $options = ['FM_STATE'=>$state, 'FM_DEV_HOME'=>$this->home];
         $router = realpath(self::PROJECT . '/tools/dev-router.php');
         $site = $this->server($options, hosting:true, router:$router);
         $token = static function (string $form): string {
@@ -71,7 +71,7 @@ final class AuthenticationRoutesTest extends SiteTest
 
     public function testLocalWorkspaceDefaultsToDocumentRoot(): void
     {
-        $site = $this->server(['FILEMAGICIAN_ROOT'=>''], router:realpath(self::PROJECT . '/tools/dev-router.php'));
+        $site = $this->server(['FM_ROOT'=>''], router:realpath(self::PROJECT . '/tools/dev-router.php'));
         $page = $site->login($this->password, 'login');
         self::assertStringContainsString('data-workspace-root="' . htmlspecialchars(realpath($this->root)) . '"', $page);
         self::assertContains('images', array_column($site->files('get_node', ['id'=>'/']), 'id'));
@@ -80,7 +80,7 @@ final class AuthenticationRoutesTest extends SiteTest
 
     public function testCleanLoginRecoveryAndLogoutPaths(): void
     {
-        $site = $this->server(['FILEMAGICIAN_TERMINAL_URL'=>''], router: realpath(self::PROJECT . '/tools/dev-router.php'));
+        $site = $this->server(['FM_TERMINAL_URL'=>''], router: realpath(self::PROJECT . '/tools/dev-router.php'));
         $site->request(status: 302);
         self::assertSame('/login?back=.%2F', $site->headers['location']);
 

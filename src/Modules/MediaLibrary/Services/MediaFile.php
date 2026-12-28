@@ -9,7 +9,11 @@ use FileMagician\Modules\Images\Services\Images;
 /** Validate media bytes at discovery and again at delivery, independent of cached metadata. */
 final class MediaFile
 {
-    private const SVG_REVIEW_KEY = 'pyW23d+uBPuZp3n0XQ7zNcGOmQlPWVx7LgFY87iBrvo=';
+    // Preserve reviewed artwork already installed when upgrading the manager.
+    private const SVG_REVIEW_KEYS = [
+        'pyW23d+uBPuZp3n0XQ7zNcGOmQlPWVx7LgFY87iBrvo=',
+        'yGdLf21+uSR0lMVmZXzkFlo6I60n2V80SewPXXfvYnM=',
+    ];
 
     public const TYPES = [
         'jpg'=>'image/jpeg', 'jpeg'=>'image/jpeg', 'png'=>'image/png', 'gif'=>'image/gif',
@@ -50,8 +54,12 @@ final class MediaFile
     {
         if (!function_exists('sodium_crypto_sign_verify_detached')
             || !preg_match('~<!-- fm-reviewed:([A-Za-z0-9+/]{86}==) -->$~D', $xml, $match)) return false;
-        return sodium_crypto_sign_verify_detached(base64_decode($match[1], true),
-            substr($xml, 0, -strlen($match[0])), base64_decode(self::SVG_REVIEW_KEY, true));
+        $signature = base64_decode($match[1], true);
+        $content = substr($xml, 0, -strlen($match[0]));
+        foreach (self::SVG_REVIEW_KEYS as $key) {
+            if (sodium_crypto_sign_verify_detached($signature, $content, base64_decode($key, true))) return true;
+        }
+        return false;
     }
 
     /** Export only a small, static SVG vocabulary. No scripts, links, external resources or CSS. */
@@ -90,10 +98,13 @@ final class MediaFile
             echo $info['xml'];
         } elseif (!$info['video'] && $thumbnail) {
             header('Cache-Control: private, no-cache');
-            $etag = '"' . hash_file('sha256', $file) . '"';
+            header('Vary: Accept', false);
+            $webp = function_exists('imagewebp')
+                && preg_match('~(?:^|,)\s*image/webp\s*(?:,|$)~i', $_SERVER['HTTP_ACCEPT'] ?? '') === 1;
+            $etag = '"' . ($webp ? 'webp-' : 'png-') . hash_file('sha256', $file) . '"';
             header('ETag: ' . $etag);
             if (($_SERVER['HTTP_IF_NONE_MATCH'] ?? '') === $etag) httpResCode(304);
-            else Images::thumbnail($file, $info);
+            else Images::thumbnail($file, $info, $webp);
         } else {
             FileStream::send($file, $info['video']);
         }

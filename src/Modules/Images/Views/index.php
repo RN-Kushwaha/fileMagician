@@ -6,7 +6,10 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
 <!doctype html>
 <html lang="en">
 <head>
-    <?php renderPageHead('Image editor · fileMagician', csrfToken(), sidebar: true); ?>
+    <?php
+    $entryUrl = assetUrl('assets/js/image.js');
+    renderPageHead('Image editor · fileMagician', csrfToken(), sidebar: true, preload: $entryUrl);
+    ?>
 </head>
 <body data-route-config="<?= h(json_encode(routeConfig(), JSON_THROW_ON_ERROR), ENT_QUOTES) ?>" data-route-base="<?= h(appBase()) ?>" data-clean-routes="<?= cleanRoutes() ? '1' : '0' ?>" class="studio" data-shortcut-scope="<?= browserShortcutScope() ?>"
     data-workspace-readonly="<?= \FileMagician\Core\Configuration\Projects::mode() === 'readonly' ? '1' : '0' ?>">
@@ -366,8 +369,10 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
         <header><h2 id="newCanvasTitle">New canvas</h2><button type="button" data-close aria-label="Close new canvas">×</button></header>
         <form id="newCanvasForm">
             <div class="compactFields">
-                <?php renderField('width', 'Width (px)', required: true, value: 1200, min: 1, max: 8192); ?>
-                <?php renderField('height', 'Height (px)', required: true, value: 628, min: 1, max: 8192); ?>
+                <?php
+                renderField('width', 'Width (px)', required: true, value: 1200, min: 1, max: 8192);
+                renderField('height', 'Height (px)', required: true, value: 628, min: 1, max: 8192);
+                ?>
             </div>
             <?php backgroundFields(); ?>
             <label class="compactCheck"><input name="label" type="checkbox"> Add a dimension label</label>
@@ -385,8 +390,10 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
     <section class="inlinePanel compactFormPanel" id="saveCanvasPanel" role="dialog" aria-labelledby="saveCanvasTitle" hidden>
         <header><h2 id="saveCanvasTitle">Save PNG to workspace</h2><button type="button" data-close aria-label="Close save image">×</button></header>
         <form id="saveCanvasForm">
-            <?php renderField('folder', 'Workspace folder', '/ for the workspace root', maxLength: 2048, required: true); ?>
-            <?php renderField('filename', 'File name', 'placeholder.png', maxLength: 255, required: true); ?>
+            <?php
+            renderField('folder', 'Workspace folder', '/ for the workspace root', maxLength: 2048, required: true);
+            renderField('filename', 'File name', 'placeholder.png', maxLength: 255, required: true);
+            ?>
             <p id="saveCanvasError" role="alert" hidden></p>
             <div class="toolbar"><button type="submit" class="primary">Save PNG</button></div>
         </form>
@@ -424,8 +431,10 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
             <div class="toolbar"><button type="button" id="exportDownload">Download</button><button type="button" class="primary" id="exportCopy">Save copy</button></div>
         </form>
     </section>
-    <?php settingsDrawer(); ?>
-    <?php renderToast(); ?>
-    <script type="module" src="<?= h(assetUrl('assets/js/image.js')) ?>"></script>
+    <?php
+    settingsDrawer();
+    renderToast();
+    ?>
+    <script type="module" src="<?= h($entryUrl) ?>"></script>
 </body>
 </html>

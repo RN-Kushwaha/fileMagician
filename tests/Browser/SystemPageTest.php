@@ -25,9 +25,11 @@ final class SystemPageTest extends SiteTest
         preg_match("/const FM_BUILD_KIND='([^']+)'/", file_get_contents($app . 'index.php'), $embeddedKind);
         preg_match("/const FM_BUILD_ID='([^']+)'/", file_get_contents($app . 'index.php'), $embeddedId);
         $buildInfo = FileMagician\Modules\Server\Services\BuildInfo::describe($embeddedVersion[1], $embeddedKind[1], $embeddedId[1]);
+        // A host variable must never change the version embedded at build time.
+        $this->env['FM_VERSION'] = '98.76.54-host';
         $site = $clean
-            ? $this->server(['FILEMAGICIAN_SQLITE'=>$indexed ? '1' : '0', 'FM_TEST_ROOT'=>$app, 'FM_TEST_PREFIX'=>'/manager'], prefix:'manager/', router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'))
-            : $this->server(['FILEMAGICIAN_SQLITE'=>'0'], prefix:'manager/');
+            ? $this->server(['FM_SQLITE'=>$indexed ? '1' : '0', 'FM_TEST_ROOT'=>$app, 'FM_TEST_PREFIX'=>'/manager'], prefix:'manager/', router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'))
+            : $this->server(['FM_SQLITE'=>'0'], prefix:'manager/');
         $site->login($this->password);
         $site->request($clean ? 'settings' : '?route=settings', status:404);
         if ($clean) $site->request('settings/image', status:404);

@@ -6,8 +6,7 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
 
 function renderAppearance(bool $inlineAppearance = false): void
 {
-    ?>
-<?php if ($inlineAppearance): ?>
+    if ($inlineAppearance): ?>
     <button type="button" id="modeSwitch" title="Switch theme" aria-label="Switch theme"></button>
     <div class="profileSkins">
         <span id="profileSkinLabel">Accent color</span>

@@ -65,7 +65,7 @@ final class State
         $project = self::project();
         if (!defined('FM_PACKAGED')) return $project . '/storage';
         $root = self::webRoot();
-        if (!$root) throw new RuntimeException('Set FILEMAGICIAN_ROOT and FILEMAGICIAN_STATE for CLI recovery.');
+        if (!$root) throw new RuntimeException('Set FM_ROOT and FM_STATE for CLI recovery.');
         $dir = dirname($root) . '/' . self::locationName();
         if (dirname($root) === '/' || is_link($dir)) throw new RuntimeException('Unsafe storage location.');
         return $dir;
@@ -85,7 +85,7 @@ final class State
         if ($link = ActiveRelease::link()) return ActiveRelease::target($link);
         if (($configured = self::workspaceOverride()) !== '') return $configured;
         if ($selection = self::workspaceSelection()) return $selection['path'];
-        if (defined('FM_LOCAL_DEV') && ($configured = getenv('FILEMAGICIAN_DEV_WORKSPACE'))) return $configured;
+        if (defined('FM_LOCAL_DEV') && ($configured = getenv('FM_DEV_WORKSPACE'))) return $configured;
         $file = self::directory() . '/workspace.txt';
         if (is_link($file)) throw new RuntimeException('Invalid workspace configuration.');
         if (is_file($file)) {
@@ -101,7 +101,7 @@ final class State
 
     public static function workspaceOverride(): string
     {
-        return (string) Config::get('FILEMAGICIAN_ROOT');
+        return (string) Config::get('FM_ROOT');
     }
 
     public static function canChooseWorkspace(): bool
@@ -112,7 +112,7 @@ final class State
     public static function developmentHome(): ?string
     {
         if (!defined('FM_LOCAL_DEV') || defined('FM_PACKAGED')) return null;
-        $configured = getenv('FILEMAGICIAN_DEV_HOME');
+        $configured = getenv('FM_DEV_HOME');
         $path = $configured ? realpath($configured) : false;
         return $path && $path !== '/' && is_dir($path) ? $path : null;
     }
@@ -265,7 +265,7 @@ final class State
 
     public static function directory(): string
     {
-        $path = Config::get('FILEMAGICIAN_STATE') ?: self::base() . '/state';
+        $path = Config::get('FM_STATE') ?: self::base() . '/state';
         if (!str_starts_with($path, '/') || preg_match('~(?:^|/)\.{1,2}(?:/|$)~D', $path) || is_link($path)) {
             throw new RuntimeException('Invalid state path.');
         }

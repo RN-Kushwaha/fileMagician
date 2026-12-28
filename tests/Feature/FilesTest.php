@@ -115,7 +115,7 @@ final class FilesTest extends SiteTest
             $right->prepare($url, $fields + ['content'=>base64_encode('two')])
         ));
         self::assertContains(file_get_contents($path), ['one','two']);
-        $limited = $this->server(['FILEMAGICIAN_QUOTA_BYTES'=>'1']);
+        $limited = $this->server(['FM_QUOTA_BYTES'=>'1']);
         $limited->cookie = $left->cookie;
         $limited->csrf = $left->csrf;
         $limited->files('create_node', ['id'=>'scratch','type'=>'file','text'=>'over.txt'], 507);
@@ -133,7 +133,7 @@ final class FilesTest extends SiteTest
 
     public function testPublishQueueRejectsStaleReviewAndRecoversInterruptedWrite(): void
     {
-        $client = $this->server(['FILEMAGICIAN_SQLITE'=>'0','PATH'=>$this->home]);
+        $client = $this->server(['FM_SQLITE'=>'0','PATH'=>$this->home]);
         $client->login($this->password);
         $path = $this->workspace . '/scratch/current.txt';
         file_put_contents($path, 'original');
@@ -144,7 +144,7 @@ final class FilesTest extends SiteTest
         self::assertSame('original', file_get_contents($path));
         self::assertFileDoesNotExist($this->workspace . '/scratch/new.txt');
 
-        $statePath = $this->env['FILEMAGICIAN_STATE'] . '/history-' . hash('sha256', realpath($this->workspace)) . '/publishing/state.json';
+        $statePath = $this->env['FM_STATE'] . '/history-' . hash('sha256', realpath($this->workspace)) . '/publishing/state.json';
         $state = json_decode(file_get_contents($statePath), true, flags:JSON_THROW_ON_ERROR);
         $entry = $state['queue']['scratch/current.txt'];
         $state['transaction'] = ['rollback'=>false,'attempted'=>1,'batch'=>['entries'=>[

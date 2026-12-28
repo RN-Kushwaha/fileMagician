@@ -25,17 +25,33 @@ final class WorkspacePaths
         $paths = $config !== null && self::inside($config, $root) ? [$config] : [];
         if (!defined('FM_PACKAGED')) return $paths;
         $app = State::project();
-        if ($app !== $root) return self::inside($app, $root) ? [...$paths, $app] : $paths;
-        return [...$paths, ...array_map(static fn(string $item): string => $app . '/' . $item, [
+        if ($app !== $root && self::inside($app, $root)) return [...$paths, $app];
+        if (!self::inside($root, $app)) return $paths;
+        // Protect the parent directories from removal and per-directory overrides,
+        // while allowing the site to share each directory with the manager.
+        foreach ([
             'index.php', '.htaccess', 'LICENSE.txt', 'THIRD-PARTY-LICENSES.txt',
             'favicon.ico', 'favicon-32x32.png', 'favicon-512x512.png', 'apple-touch-icon.png',
-            'images/logo.png', 'assets/' . FM_BUILD_ID, 'library/.htaccess',
-        ])];
+            'images/logo.png', 'library/.htaccess', 'assets/.htaccess',
+            'assets/css/.htaccess', 'assets/js/.htaccess', 'assets/img/.htaccess',
+        ] as $item) {
+            $path = $app . '/' . $item;
+            if (self::inside($path, $root)) $paths[] = $path;
+        }
+        return $paths;
+    }
+
+    /** Match installed assets even when a workspace starts inside assets/. */
+    public static function isApplicationAsset(string $path): bool
+    {
+        if (!defined('FM_PACKAGED') || !str_starts_with($path, FM_PUBLIC . '/')) return false;
+        return preg_match('~^assets/(?:js|css|img)/fm-[a-z0-9_-]+\.[a-f0-9]{16}\.(?:js|css|png)(?:/|$)~iD',
+            substr($path, strlen(FM_PUBLIC) + 1)) === 1;
     }
 
     public static function isSiteWorkspace(string $path, string $site): bool
     {
-        if (!self::inside($path, $site) || self::isPrivateFormPath($path)) return false;
+        if (!self::inside($path, $site) || self::isPrivateFormPath($path) || self::isApplicationAsset($path)) return false;
         foreach (self::applicationPaths($site) as $protected) {
             if (self::inside(strtolower($path), strtolower($protected))) return false;
         }
