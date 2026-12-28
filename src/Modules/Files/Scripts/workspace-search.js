@@ -12,7 +12,7 @@ function element(tag, text) {
 
 export function startWorkspaceSearch(openFile) {
     const trigger = byId('workspaceSearch');
-    const api = (operation, data) => request(routeUrl('files',{operation}),data);
+    const api = (operation, data, signal) => request(routeUrl('files',{operation}),data,{signal});
     return () => {
         const body = workflow('Search workspace');
         const form = element('form');
@@ -38,8 +38,14 @@ export function startWorkspaceSearch(openFile) {
         results.setAttribute('aria-live','polite');
         form.append(searchLabel,kind,search);
         body.append(form,results);
-        let sequence = 0;
+        let sequence = 0, reading;
+        byId('editorWorkflow').addEventListener('closing', () => {
+            sequence++;
+            reading?.abort();
+        }, {once:true});
         function pending() {
+            reading?.abort();
+            reading = new AbortController();
             results.replaceChildren(element('p','Searching…'));
             return ++sequence;
         }
@@ -47,7 +53,7 @@ export function startWorkspaceSearch(openFile) {
             event.preventDefault();
             const current = pending();
             try {
-                const response = await api('search_workspace',{q:query.value,kind:kind.value});
+                const response = await api('search_workspace',{q:query.value,kind:kind.value},reading.signal);
                 if (current !== sequence || !results.isConnected) return;
                 results.replaceChildren();
                 if (response.limited) results.append(element('p','Search limits reached. Narrow the search to see more relevant matches.'));
@@ -73,7 +79,7 @@ export function startWorkspaceSearch(openFile) {
                 const fields = {q:query.value,replacement:replacement.value};
                 const current = pending();
                 try {
-                    const response = await api('preview_replacements',fields);
+                    const response = await api('preview_replacements',fields,reading.signal);
                     if (current !== sequence || !results.isConnected) return;
                     results.replaceChildren(element('p',response.limited ? 'Reviewing a limited set of matches. Refine the search to review more.' : 'Select the edits to stage.'));
                     if (!response.files.length) {

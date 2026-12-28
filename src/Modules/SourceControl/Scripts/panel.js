@@ -5,6 +5,7 @@ import { preference } from '../../../Shared/Scripts/preferences.js';
 import { byId, fileEvents, mutate, notify, request } from '../../../Shared/Scripts/api.js';
 import { switchSidebar } from '../../Files/Scripts/sidebar.js';
 import { decide } from '../../../Shared/Scripts/panels.js';
+import { warmDiff } from './diff.js';
 import { comparisonView } from './comparison.js';
 import { openSourceDiff } from '../../Editor/Scripts/editor.js';
 import { fileIcon } from '../../Files/Scripts/file-icon.js';
@@ -77,6 +78,7 @@ export function startSourceControl(refreshWorkspace, openFile) {
     const pendingDiffs = new Map();
     async function inspect(file, query = {head, hash:file.hash}, restoredLine, restoreTicket) {
         if (restoreTicket === undefined && restorePending) { restoreEpoch++; restorePending = false; }
+        warmDiff();
         await ensureReviewPath();
         if (restoreTicket !== undefined && restoreTicket !== restoreEpoch) return;
         const {checkpoint} = query;
@@ -425,8 +427,7 @@ export function startSourceControl(refreshWorkspace, openFile) {
         if (!comparison.hidden) return showComparison();
         return inHistory ? (opened ? openCheckpoint(opened) : showHistory()) : load();
     }
-    byId('sidebarSource').onclick = () => {
-        switchSidebar('sidebarSource');
+    refresh.open = () => {
         if (!saving) switchView(preference('source.history','false') === 'true');
     };
     refresh.restoreReview = async function(state) {

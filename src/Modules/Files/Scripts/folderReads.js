@@ -7,11 +7,30 @@ const waiting = [];
 let active = 0;
 
 // Restoring a deeply expanded tree should leave capacity for other interactions.
-async function fetchFolder(url) {
+async function fetchFolder(id, details, signal) {
     if (active >= 6) await new Promise(resolve => waiting.push(resolve));
     else active++;
     try {
-        return await request(url);
+        signal.throwIfAborted();
+        const result = await request(nodeUrl(id, details), null, {signal});
+        let next = result.next;
+        while (next != null) {
+            signal.throwIfAborted();
+            const page = await request(nodeUrl(id, details, next, result.snapshot), null, {signal});
+            if (page.snapshot !== result.snapshot || (page.next != null && page.next !== next + 1)) {
+                throw new Error('Inconsistent folder listing. Refresh to try again.');
+            }
+            if (details) {
+                result.files.push(...page.files);
+                result.folders.push(...page.folders);
+                result.info.sizeByte += page.info.sizeByte;
+                result.info.totalFiles = result.files.length;
+                result.info.folderCount = result.folders.length;
+                result.info.size = displaySize(result.info.sizeByte);
+            } else result.nodes.push(...page.nodes);
+            next = page.next;
+        }
+        return result;
     } finally {
         const next = waiting.shift();
         if (next) next();
@@ -19,23 +38,48 @@ async function fetchFolder(url) {
     }
 }
 
-function read(url, refresh) {
-    if (!refresh && pending.has(url)) return pending.get(url);
-    const load = fetchFolder(url).finally(() => {
-        if (pending.get(url) === load) pending.delete(url);
-    });
-    pending.set(url, load);
-    return load;
+function displaySize(bytes) {
+    for (const unit of ['B','KB','MB','GB','TB']) {
+        if (bytes < 1024 || unit === 'TB') return Math.round(bytes * 100) / 100 + ' ' + unit;
+        bytes /= 1024;
+    }
+}
+
+// Cancelling navigation must not abort a transport still needed by the tree or another pane.
+function read(id, details, refresh, signal) {
+    signal?.throwIfAborted();
+    const url = nodeUrl(id, details);
+    let entry = !refresh && pending.get(url);
+    if (!entry) {
+        const controller = new AbortController();
+        entry = {controller, readers:0};
+        entry.load = fetchFolder(id, details, controller.signal).finally(() => {
+            if (pending.get(url) === entry) pending.delete(url);
+        });
+        pending.set(url, entry);
+    }
+    entry.readers++;
+    if (!signal) return entry.load;
+    const cancel = () => {
+        if (--entry.readers === 0) {
+            if (pending.get(url) === entry) pending.delete(url);
+            entry.controller.abort();
+        }
+    };
+    signal.addEventListener('abort', cancel, {once:true});
+    return entry.load.finally(() => signal.removeEventListener('abort', cancel));
 }
 
 export function invalidateFolders() { pending.clear(); }
 fileEvents.addEventListener('pathchange', invalidateFolders);
 
-function nodeUrl(id, details = false) {
+function nodeUrl(id, details, page = 0, snapshot) {
     // A literal top-level # must remain distinct from the root sentinel.
     const params = {operation:'get_node', id:id === '/' ? '#' : id};
     if (id === '#') params.literal = '1';
     if (details) params.details = '1';
+    params.page = page;
+    if (page) params.snapshot = snapshot;
     return routeUrl('files', params);
 }
 
@@ -48,15 +92,13 @@ export function listingNodes(result) {
 }
 
 export async function folderNodes(id, refresh = false) {
-    const listing = pending.get(nodeUrl(id, true));
-    if (listing && !refresh) return listingNodes(await listing);
-    const result = await read(nodeUrl(id), refresh);
-    // The tree and ancestor columns use different sort orders.
-    return id === '/' ? {name:result[0].text, nodes:result[0].children.slice()} : {nodes:result.slice()};
+    if (!refresh && pending.has(nodeUrl(id, true))) return listingNodes(await read(id, true, false));
+    const result = await read(id, false, refresh);
+    return {name:result.name, nodes:result.nodes.slice()};
 }
 
-export async function folderListing(id, refresh = false) {
-    const result = await read(nodeUrl(id, true), refresh);
+export async function folderListing(id, refresh = false, signal) {
+    const result = await read(id, true, refresh, signal);
     return {
         name:result.name, info:result.info,
         folders:result.folders.map(item => ({...item})),

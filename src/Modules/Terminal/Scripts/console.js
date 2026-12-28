@@ -291,7 +291,7 @@ export function startConsole(directory, open, refresh) {
     byId('newConsole').onclick = newTab;
     byId('splitRight').onclick = () => split(true);
     byId('splitDown').onclick = () => split(false);
-    toggle.onclick = async () => {
+    const openConsole = async () => {
         if (!panel.hidden) return hide();
         toggle.disabled = true;
         try {
@@ -335,4 +335,5 @@ export function startConsole(directory, open, refresh) {
         event.stopPropagation();
         action();
     },true);
+    return openConsole;
 }

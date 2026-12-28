@@ -5,7 +5,11 @@ import vm from 'node:vm';
 
 const calls = [], messages = [], refreshes = [];
 let answer, failId;
-const context = vm.createContext({});
+const listeners = new Map();
+const context = vm.createContext({document:{addEventListener(type, listener) {
+    assert.equal(listeners.has(type), false);
+    listeners.set(type, listener);
+}}});
 const source = await readFile(new URL('../../src/Modules/Files/Scripts/drag.js', import.meta.url), 'utf8');
 const module = new vm.SourceTextModule(source, {context});
 await module.link(async specifier => {
@@ -22,14 +26,13 @@ const {configureFileDrag, isInternalFileDrag, makeFileDraggable, makeFolderDropT
 configureFileDrag(moves => refreshes.push(moves));
 
 function element() {
-    const listeners = new Map(), classes = new Set();
+    const classes = new Set();
     return {
         draggable:false,
         classList:{add: value => classes.add(value), remove: value => classes.delete(value), contains: value => classes.has(value)},
         contains: () => false,
-        addEventListener(type, listener) { listeners.set(type, listener); },
         emit(type, extra = {}) {
-            const event = {dataTransfer:{setData() {}, effectAllowed:'', dropEffect:''},
+            const event = {target:this, dataTransfer:{setData() {}, effectAllowed:'', dropEffect:''},
                 preventDefault() { this.prevented = true; }, stopPropagation() {}, ...extra};
             return {event, result:listeners.get(type)?.(event)};
         },
@@ -41,7 +44,7 @@ makeFileDraggable(sourceElement, () => ['one.txt', 'folder/two.txt']);
 makeFolderDropTarget(target, () => 'destination');
 sourceElement.emit('dragstart');
 assert.equal(isInternalFileDrag(), true);
-const over = target.emit('dragover');
+const over = target.emit('dragover', {target:{parentElement:target}});
 assert.equal(over.event.prevented, true);
 assert.equal(target.classList.contains('fileDropTarget'), true);
 let pending = target.emit('drop').result;

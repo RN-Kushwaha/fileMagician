@@ -6,6 +6,7 @@ import { decodeContent } from './encoding.js';
 
 const panel = byId('editorWorkflow');
 const body = byId('editorWorkflowBody');
+panel.addEventListener('close', () => body.replaceChildren());
 
 function element(tag, text) {
     const node = document.createElement(tag);

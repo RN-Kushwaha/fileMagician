@@ -13,6 +13,16 @@ function stopWorker() {
     worker?.terminate();
     worker = null;
 }
+// Start fetching the worker while the requested revision is still in flight.
+export function warmDiff() {
+    if (worker || typeof Worker === 'undefined') return;
+    try {
+        worker = new Worker(workerUrl, {type:'module'});
+        worker.onerror = stopWorker;
+        idle = setTimeout(stopWorker, 15000);
+    } catch { stopWorker(); }
+}
+
 export function compareLarge(before, after, paginate, current) {
     const job = queue.then(async () => {
         if (!current()) return;
@@ -24,7 +34,15 @@ export function compareLarge(before, after, paginate, current) {
                 timeout = setTimeout(reject, 12000);
                 worker.onerror = worker.onmessageerror = reject;
                 worker.onmessage = event => resolve(event.data);
-                worker.postMessage({before, after, paginate});
+                // Skip duplicate leading blocks. Bound main-thread work even on huge drafts.
+                const end = Math.min(before.length, after.length, 4194304);
+                let prefix = 0;
+                const budget = performance.now() + 1;
+                while (prefix + 16384 <= end && performance.now() < budget
+                    && before.slice(prefix, prefix + 16384) === after.slice(prefix, prefix + 16384)) {
+                    prefix += 16384;
+                }
+                worker.postMessage({before, after:after.slice(prefix), prefix, paginate});
             });
             if (!current()) return;
             // The worker returns offsets. Reuse the editor's strings instead of copying them back.

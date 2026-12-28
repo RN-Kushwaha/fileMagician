@@ -110,8 +110,10 @@ final class ArchiveExtractor
                 throw new RuntimeException('Too many archive entries.', 413);
             }
             for ($i = 0; $i < $zip->numFiles; $i++) {
-                $name = $zip->getNameIndex($i);
-                $this->write($directory, $name, str_ends_with($name, '/') ? null : $zip->getStreamIndex($i));
+                $entry = $zip->statIndex($i);
+                if (!$entry) throw new RuntimeException('Invalid ZIP entry.', 400);
+                $folder = str_ends_with($entry['name'], '/');
+                $this->write($directory, $entry['name'], $folder ? null : $zip->getStreamIndex($i), $entry['size']);
             }
         } finally {
             $zip->close();
@@ -131,11 +133,20 @@ final class ArchiveExtractor
             if ($entry->isLink()) {
                 throw new RuntimeException('Unsupported link in archive.', 400);
             }
-            $this->write($destination, $entryName, $entry->isDir() ? null : fopen($entry->getPathname(), 'rb'));
+            $this->write($destination, $entryName, $entry->isDir() ? null : fopen($entry->getPathname(), 'rb'), $entry->getSize());
         }
     }
 
-    private function write(string $directory, string $name, mixed $input): void
+    private function write(string $directory, string $name, mixed $input, ?int $size = null): void
+    {
+        try {
+            $this->stageEntry($directory, $name, $input, $size);
+        } finally {
+            if (is_resource($input)) fclose($input);
+        }
+    }
+
+    private function stageEntry(string $directory, string $name, mixed $input, ?int $size): void
     {
         if (strlen($name) > 2048 || substr_count($name, '/') > 32) {
             throw new RuntimeException('Archive path limit reached.', 413);
@@ -154,25 +165,36 @@ final class ArchiveExtractor
             return;
         }
         Workspace::checkImport($filename);
-        $this->workspace->storage->reserve(0);
+        if ($size !== null && ($size < 0 || $size > $this->remaining)) {
+            throw new RuntimeException('Archive exceeds 256 MiB.', 413);
+        }
+        $this->workspace->storage->reserve($size ?? 0);
         $stage = $this->workspace->storage->stage();
         if (!$input || !($output = @fopen($stage, 'xb'))) {
             throw new RuntimeException('Cannot stage archive entry.', 400);
         }
         try {
-            while (!feof($input)) {
-                $chunk = fread($input, 65536);
-                if ($chunk === false || ($chunk === '' && !feof($input))) throw new RuntimeException('Read failed.', 400);
-                $size = strlen($chunk);
+            if ($size !== null) {
+                // Reserve declared sizes up front and detect both short and overlong streams.
+                if (stream_copy_to_stream($input, $output, $size + 1) !== $size || !feof($input)) {
+                    throw new RuntimeException('Incomplete archive entry.', 400);
+                }
                 $this->remaining -= $size;
-                if ($this->remaining < 0) throw new RuntimeException('Archive exceeds 256 MiB.', 413);
-                $this->workspace->storage->reserve($size, 0);
-                if (fwrite($output, $chunk) !== $size) throw new RuntimeException('Incomplete write.');
+            } else {
+                // Gzip has no reliable uncompressed size. Keep quota checks incremental.
+                while (!feof($input)) {
+                    $chunk = fread($input, 65536);
+                    if ($chunk === false || ($chunk === '' && !feof($input))) throw new RuntimeException('Read failed.', 400);
+                    $bytes = strlen($chunk);
+                    $this->remaining -= $bytes;
+                    if ($this->remaining < 0) throw new RuntimeException('Archive exceeds 256 MiB.', 413);
+                    $this->workspace->storage->reserve($bytes, 0);
+                    if (fwrite($output, $chunk) !== $bytes) throw new RuntimeException('Incomplete write.');
+                }
             }
             if (!fflush($output)) throw new RuntimeException('Archive write failed.');
             $this->publish($stage, $directory, $filename);
         } finally {
-            fclose($input);
             fclose($output);
             Storage::discard($stage);
         }

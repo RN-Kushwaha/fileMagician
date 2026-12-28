@@ -1,7 +1,7 @@
 import { diffPages, lineDiff } from './diffModel.js';
 
-self.onmessage = ({data:{before, after, paginate}}) => {
-    const groups = lineDiff(before, after);
+self.onmessage = ({data:{before, after, prefix = 0, paginate}}) => {
+    const groups = lineDiff(before, prefix ? before.slice(0, prefix) + after : after, prefix);
     let left = 0, right = 0;
     const ranges = groups.map(({type, text}) => {
         const start = type === '+' ? right : left;

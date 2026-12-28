@@ -21,6 +21,7 @@ export async function request(url, data, options = {}) {
     let result;
     try { result = await response.json(); }
     catch {
+        options.signal?.throwIfAborted();
         throw new Error(response.ok ? 'The server returned an invalid response. Try refreshing.' :
             'The request failed (HTTP ' + response.status + '). Check the server configuration and try again.');
     }

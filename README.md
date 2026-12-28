@@ -54,6 +54,16 @@ Edit the documented modules under `src/` and rebuild. The web server serves the 
 
 **Upgrading?** Back up your additions to `library/` and keep the private data folder and installation path stable. Follow the [upgrade notes](DEPLOY.md#backup-and-upgrade) before migrating an existing installation. The source checkout still uses `public/` as its development document root.
 
+### Preview the release locally
+
+Run `make preview` from the checkout. It runs `make release`, verifies the ZIP checksum and serves a fresh extraction at [http://127.0.0.1:8080/](http://127.0.0.1:8080/). For another port, use `FM_PREVIEW_PORT=8081 make preview` or set the port to `0` and open the address PHP prints.
+
+1. Open the preview to generate a setup code. Copy the contents of `setup-code-*.txt` from the private directory printed in the terminal and create a test account.
+2. Sign in, create a text file and use **Review & Publish** to verify a save. The preview captures mail locally and ignores existing fileMagician account, workspace and storage settings.
+3. Press **Ctrl+C** to stop PHP and **delete the temporary account and workspace**. The ZIP and checksum remain in `dist/`. Run `make preview` again to pick up source changes.
+
+The PHP server uses HTTP on loopback. Test HTTPS and Apache `.htaccess` rules on a configured web server.
+
 ### Publish a beta release
 
 After merging locally, run `git push origin main`. The **Publish beta release** workflow bumps the patch version from the latest beta tag (for example, `v0.1.0` to `v0.1.1`). It builds the ZIP from the pushed commit, verifies the checksum and installed footer, and publishes both files in a GitHub prerelease. If newer commits reach `main` while a run is in progress, the release may be built from the newer commit.

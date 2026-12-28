@@ -480,7 +480,9 @@ function itemRow(file) {
     return row;
 }
 
+let cachedHeader;
 function listHeader() {
+    if (cachedHeader?.sortKey === sortKey && cachedHeader.sortOrder === sortOrder) return cachedHeader.header;
     const header = document.createElement('div');
     header.className = 'fileListHeader';
     function heading(key, label, className) {
@@ -513,6 +515,7 @@ function listHeader() {
     const actions = document.createElement('span');
     actions.className = 'fileListActionsHeading';
     header.append(name, columns, actions);
+    cachedHeader = {header,sortKey,sortOrder};
     return header;
 }
 
@@ -556,7 +559,7 @@ async function prepareColumns(id, refresh = false) {
         try {
             const {nodes} = await folderNodes(parent, refresh);
             const choices = nodes.filter(node => hiddenFiles || !node.text.startsWith('.') || node.id === child);
-            choices.sort((a,b) => a.type.localeCompare(b.type));
+            choices.sort((a,b) => a.type.localeCompare(b.type) || nameCollator.compare(a.text,b.text));
             return {column,child,choices};
         } catch (error) {
             return {column,child,error:error.message};
@@ -743,7 +746,7 @@ function setView(mode) {
     renderColumns();
 }
 
-export async function showFolder(id, {current = () => true, historyIndex, refresh = false} = {}) {
+export async function showFolder(id, {current = () => true, historyIndex, refresh = false, signal} = {}) {
     const version = ++listing;
     const columnsVersion = ++columnVersion;
     const latest = () => version === listing && current();
@@ -758,7 +761,7 @@ export async function showFolder(id, {current = () => true, historyIndex, refres
     }, 220);
     try {
         const [result, columns] = await Promise.all([
-            folderListing(id, refresh),
+            folderListing(id, refresh, signal),
             prepareColumns(id, refresh),
         ]);
         if (!latest()) return false;

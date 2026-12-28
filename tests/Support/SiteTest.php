@@ -93,9 +93,14 @@ abstract class SiteTest extends TestCase
         $cmd = [...$prefixArgs, PHP_BINARY, '-d', 'display_errors=1', '-d', 'error_reporting=-1', '-d', 'log_errors=1',
             '-d', 'session.save_path=' . $this->home, '-S', '127.0.0.1:0', '-t', $this->root];
         if ($router) $cmd[] = $router;
+        return $this->launchServer($cmd, $settings + ($hosting ? [] : $this->env) + $env, $prefix);
+    }
+
+    protected function launchServer(array $cmd, array $env, string $prefix = ''): Client
+    {
         $log = $this->home . '/php-' . count($this->servers) . '.log';
         $server = proc_open($cmd, [0=>['file','/dev/null','r'], 1=>['file',$log,'a'], 2=>['file',$log,'a']],
-            $pipes, null, $settings + ($hosting ? [] : $this->env) + $env);
+            $pipes, null, $env);
         if (!$server) throw new RuntimeException('Could not start PHP server.');
         $this->servers[] = [$server, $log];
         for ($i = 0; $i < 250; ++$i) {

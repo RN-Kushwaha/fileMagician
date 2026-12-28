@@ -11,6 +11,25 @@ use Tests\SiteTest;
 
 final class ReleaseTest extends SiteTest
 {
+    public function testPreviewIsolatesSetupAndUsesReviewMode(): void
+    {
+        // Even an inherited account and workspace must not affect the disposable site.
+        $client = $this->launchServer(['node', 'tools/preview.mjs'], [
+            'TMPDIR'=>$this->home, 'FM_PREVIEW_PORT'=>'0', 'FM_SAVE_MODE'=>'immediate',
+        ] + $this->env + getenv());
+        $page = $client->request('?route=login');
+        self::assertStringContainsString('Create your account', $page);
+        $codes = glob($this->home . '/filemagician-preview-*/state/setup-code-*.txt');
+        self::assertCount(1, $codes);
+        self::assertDirectoryDoesNotExist($this->env['FM_STATE']);
+        $client->request('state/' . basename($codes[0]), status:404);
+        $client->request('?route=login', [
+            'create'=>1, 'email'=>self::EMAIL, 'password'=>$this->password, 'confirm'=>$this->password,
+            'token'=>$this->token($page), 'code'=>file_get_contents($codes[0]),
+        ], 201);
+        self::assertStringContainsString('data-save-mode="review"', $client->login($this->password));
+    }
+
     public function testArchiveContentsAndRoutes(): void
     {
         self::assertSame(hash_file('sha256', self::ZIP), explode(' ', file_get_contents(self::ZIP . '.sha256'))[0]);

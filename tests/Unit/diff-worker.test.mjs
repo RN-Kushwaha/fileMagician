@@ -16,7 +16,8 @@ for (const [before,after] of [
     const text = ({type,start,end}) => (type === '+' ? after : before).slice(start, end);
     self.onmessage({data:{before, after, paginate:false}});
     assert.deepEqual(reply.map(range => ({type:range.type, text:text(range)})), expected);
-    self.onmessage({data:{before, after, paginate:true}});
+    const prefixLength = before.startsWith(prefix) && after.startsWith(prefix) ? 98304 : 0;
+    self.onmessage({data:{before, after:after.slice(prefixLength), prefix:prefixLength, paginate:true}});
     assert.ok(JSON.stringify(reply).length < 10000, 'Return offsets instead of large strings');
     const {ranges, pages, firstChange} = reply;
     const rebuilt = pages.map(page => page.map(({group, ...part}) => ({...part, text:text(ranges[group])})));

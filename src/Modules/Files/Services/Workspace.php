@@ -25,7 +25,11 @@ if (PHP_SAPI !== 'cli' && !defined('FM_PUBLIC')) {
 
 final class Workspace implements RecoveryWorkspace
 {
+    private const PAGE_SIZE = 2048;
+    private const BROWSE_LIMIT = 20000;
     private const FOLDER_LIMIT = 5000;
+    // Reuse identical display metadata in this request only. Always restat before lookup.
+    private array $displayInfo = [];
     private array $directoryCounts = [];
     private readonly string $root;
     private readonly array $applicationPaths;
@@ -146,40 +150,141 @@ final class Workspace implements RecoveryWorkspace
         return $id;
     }
 
+    /**
+     * Resolve the parent once per search directory. Only direct, canonical children
+     * with a non-following stat are eligible. Even skipped entries consume scan budget.
+     */
+    public function scanChildren(string $id): iterable
+    {
+        $dir = $this->path($id);
+        foreach (self::directoryNames($dir) as $name) {
+            try {
+                $child = $this->child($id, $name);
+            } catch (RuntimeException $error) {
+                if (!in_array($error->getCode(), [400,413], true)) throw $error;
+                yield null;
+                continue;
+            }
+            $path = $dir . DIRECTORY_SEPARATOR . $name;
+            $stat = @lstat($path);
+            if (!$stat || !in_array($stat['mode'] & 0170000, [0100000,0040000], true)
+                || $this->isApplicationPath($path) || realpath($path) !== $path) {
+                yield null;
+                continue;
+            }
+            yield [$child, $path, $stat];
+        }
+    }
+
+    /** Iterate visible names without building a second tree for backups. */
+    public function names(string $id): iterable
+    {
+        $dir = $this->path($id);
+        if (!is_dir($dir)) throw new RuntimeException('Expected a folder.', 400);
+        foreach ($this->visibleNames($dir) as $name) {
+            if (in_array(@filetype($dir . '/' . $name), ['file', 'dir'], true)) yield $name;
+        }
+    }
+
+    private function visibleNames(string $dir): iterable
+    {
+        foreach (self::directoryNames($dir) as $name) {
+            if (!in_array(strtolower($name), ['.git', '.gitkeep'], true)
+                && !$this->isApplicationPath($dir . '/' . $name)) yield $name;
+        }
+    }
+
+    private static function directoryNames(string $dir): iterable
+    {
+        $handle = opendir($dir);
+        if (!$handle) throw new RuntimeException('Cannot open directory.', 403);
+        try {
+            while (($name = readdir($handle)) !== false) {
+                if ($name !== '.' && $name !== '..') yield $name;
+            }
+        } finally {
+            closedir($handle);
+        }
+    }
+
+    private function node(string $id, string $dir, string $name, bool $details, bool $compact): ?array
+    {
+        $path = $dir . '/' . $name;
+        if ($details) {
+            $stat = @lstat($path);
+            if (!$stat) return null;
+            $type = $stat['mode'] & 0170000;
+            if ($type !== 0100000 && $type !== 0040000) return null;
+            $folder = $type === 0040000;
+        } else {
+            $type = @filetype($path);
+            if ($type !== 'file' && $type !== 'dir') return null;
+            $folder = $type === 'dir';
+        }
+        $node = [
+            'id'=>$this->child($id, $name), 'text'=>$name, 'children'=>$folder,
+            'type'=>$folder ? 'default' : 'file',
+        ];
+        if ($details) {
+            if ($compact) {
+                $key = $stat['mode'] . ':' . $stat['size'] . ':' . $stat['ctime'] . ':' . $stat['mtime'];
+                $info = $this->displayInfo[$key] ?? self::describeStat($node['id'], $stat, true);
+                if (count($this->displayInfo) < 256) $this->displayInfo[$key] = $info;
+                $node['metadata'] = $info;
+            } else {
+                $node['metadata'] = self::describeStat($node['id'], $stat, false);
+            }
+            if (!$folder && Images::supports($name) && Images::inspect($this->file($node['id']))) {
+                $node['thumbnail'] = true;
+            }
+        }
+        return $node;
+    }
+
+    /** Bind continuation pages to the sorted name set. Recheck access and file types on each read. */
+    public function page(string $id, bool $details, mixed $page, mixed $snapshot): array
+    {
+        if (!is_string($page) || !preg_match('/^(?:0|[1-9][0-9]{0,2})$/D', $page)
+            || (int)$page * self::PAGE_SIZE >= self::BROWSE_LIMIT) {
+            throw new RuntimeException('Invalid folder page.', 400);
+        }
+        $offset = (int)$page * self::PAGE_SIZE;
+        $dir = $this->path($id);
+        if (!is_dir($dir)) throw new RuntimeException('Expected a folder.', 400);
+        $names = [];
+        foreach ($this->visibleNames($dir) as $name) {
+            if (count($names) >= self::BROWSE_LIMIT) throw new RuntimeException('Folder exceeds 20,000 entries.', 413);
+            $names[] = $name;
+        }
+        $result = ['name'=>basename($dir), 'nodes'=>[]];
+        if ($offset || count($names) > self::PAGE_SIZE) {
+            sort($names, SORT_STRING);
+            $hash = hash_init('sha256');
+            hash_update($hash, $dir . "\0");
+            foreach ($names as $name) hash_update($hash, $name . "\0");
+            $result['snapshot'] = hash_final($hash);
+            if ($offset && ($snapshot !== $result['snapshot'] || $offset >= count($names))) {
+                throw new RuntimeException('Folder changed during loading. Refresh to try again.', 409);
+            }
+            if ($offset + self::PAGE_SIZE < count($names)) $result['next'] = (int)$page + 1;
+        }
+        $end = min(count($names), $offset + self::PAGE_SIZE);
+        for ($i = $offset; $i < $end; $i++) {
+            $node = $this->node($id, $dir, $names[$i], $details, true);
+            if ($node) $result['nodes'][] = $node;
+        }
+        return $result;
+    }
+
     public function listing(string $id, bool $root = false, bool $details = false, bool $compact = false): array
     {
         $dir = $this->path($id);
-        if (!is_dir($dir)) {
-            throw new RuntimeException('Expected a folder.', 400);
-        }
+        if (!is_dir($dir)) throw new RuntimeException('Expected a folder.', 400);
         $nodes = [];
-        $flags = \FilesystemIterator::SKIP_DOTS | \FilesystemIterator::KEY_AS_FILENAME | \FilesystemIterator::CURRENT_AS_PATHNAME;
-        foreach (new \FilesystemIterator($dir, $flags) as $name => $path) {
-            if (in_array(strtolower($name), ['.git', '.gitkeep'], true) || $this->isApplicationPath($path)) continue;
-            // Both paths exclude links. Only the detail view needs the full stat array.
-            if ($details) {
-                $stat = @lstat($path);
-                if (!$stat) continue;
-                $type = $stat['mode'] & 0170000;
-                if ($type !== 0100000 && $type !== 0040000) continue;
-                $folder = $type === 0040000;
-            } else {
-                $type = @filetype($path);
-                if ($type !== 'file' && $type !== 'dir') continue;
-                $folder = $type === 'dir';
-            }
+        foreach ($this->visibleNames($dir) as $name) {
+            $node = $this->node($id, $dir, $name, $details, $compact);
+            if (!$node) continue;
             if (count($nodes) >= self::FOLDER_LIMIT) throw new RuntimeException('Folder exceeds 5,000 entries.', 413);
-            $node = [
-                'id' => $this->child($id, $name), 'text' => $name, 'children' => $folder,
-                'type' => $folder ? 'default' : 'file',
-            ];
-            if ($details) {
-                $node['metadata'] = self::describeStat($node['id'], $stat, $compact);
-                // Only inspect image bytes through the fully checked workspace resolver.
-                if (!$folder && Images::supports($name) && Images::inspect($this->file($node['id']))) {
-                    $node['thumbnail'] = true;
-                }
-            }
             $nodes[] = $node;
         }
         usort($nodes, fn($a, $b) => strnatcasecmp($a['text'], $b['text']));
@@ -248,7 +353,7 @@ final class Workspace implements RecoveryWorkspace
         $content = \routeUrl('download', ['preview'=>'1', 'id'=>$id]);
         $editable = in_array($type, self::TEXT, true);
         if ($editable) {
-            if (filesize($path) > 16 * 1024 * 1024) {
+            if ($info['sizeByte'] > 16 * 1024 * 1024) {
                 throw new RuntimeException('File exceeds the 16 MiB editing limit.', 413);
             }
             $text = file_get_contents($path);
@@ -337,6 +442,11 @@ final class Workspace implements RecoveryWorkspace
         return ['success' => 'File saved.', 'revision' => hash('sha256', $data)];
     }
 
+    public static function supportsText(string $id): bool
+    {
+        return in_array(strtolower(pathinfo($id, PATHINFO_EXTENSION)), self::TEXT, true);
+    }
+
     public static function textData(string $id, ?string $content): string
     {
         if (strlen($content ?? '') > 22369624) throw new RuntimeException('Text exceeds 16 MiB.', 413);
@@ -344,7 +454,7 @@ final class Workspace implements RecoveryWorkspace
             throw new RuntimeException('Invalid file contents.', 400);
         }
         if (strlen($data) > 16777216) throw new RuntimeException('Text exceeds 16 MiB.', 413);
-        if (!in_array(strtolower(pathinfo($id, PATHINFO_EXTENSION)), self::TEXT, true)) {
+        if (!self::supportsText($id)) {
             throw new RuntimeException('Unsupported file type.', 415);
         }
         return $data;

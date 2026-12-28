@@ -32,6 +32,30 @@ final class RuntimeBudgetTest extends SiteTest
                     .map(query => query.get('id'))
                 JS));
 
+            self::assertSame([], $page->evaluate(<<<'JS'
+                () => performance.getEntriesByType('resource').map(entry => entry.name)
+                    .filter(url => /\/fm-(console|panel|diff-worker)\./.test(url))
+                JS));
+            // Hold a file read until a newer selection supersedes it.
+            $page->evaluate(<<<'JS'
+                () => {
+                    const original = window.fetch;
+                    window.fetch = (url, options) => {
+                        if (!String(url).includes('operation=get_content')) return original(url, options);
+                        window.fetch = original;
+                        window.fileRead = options.signal;
+                        return new Promise((resolve, reject) => options.signal.addEventListener('abort',
+                            () => reject(options.signal.reason), {once:true}));
+                    };
+                }
+                JS);
+            $page->click('#fileTree [data-path="scratch/readme.txt"]');
+            $page->waitForFunction('() => !!window.fileRead');
+            $page->click('#fileTree [data-path="/"]');
+            $page->waitForSelector('#fileLists .itemName[title=scratch]');
+            self::assertTrue($page->evaluate('() => window.fileRead.aborted'));
+            self::assertSame([], $page->pageErrors());
+
             $page->goto($site->url . '?route=builder');
             $page->waitForSelector('#builder[aria-busy=false]');
             $page->frameLocator('#builderPreview')->locator('main [data-field=heading]')->first()->waitFor();

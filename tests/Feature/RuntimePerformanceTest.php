@@ -6,6 +6,37 @@ use Tests\SiteTest;
 
 final class RuntimePerformanceTest extends SiteTest
 {
+    public function testDirectoryPagesAreBoundedAndDetectChangedMembership(): void
+    {
+        $dir = $this->workspace . '/scratch';
+        for ($i = 0; $i < 4100; $i++) touch("$dir/file-$i.txt");
+        mkdir($dir . '/nested');
+        symlink($this->home, $dir . '/link');
+        mkdir($dir . '/.git');
+        $client = $this->signedIn();
+        $query = ['id'=>'scratch', 'details'=>1];
+        $first = $client->files('get_node', $query + ['page'=>0]);
+        self::assertSame(1, $first['next']);
+        self::assertLessThanOrEqual(2048, count($first['files']));
+        $ids = [];
+        for ($page = $first; ; ) {
+            array_push($ids, ...array_column([...$page['files'], ...$page['folders']], 'id'));
+            if (!isset($page['next'])) break;
+            $page = $client->files('get_node', $query + ['page'=>$page['next'], 'snapshot'=>$first['snapshot']]);
+        }
+        self::assertCount(4101, array_unique($ids));
+        self::assertCount(4101, $ids);
+        self::assertNotContains('scratch/link', $ids);
+        self::assertNotContains('scratch/.git', $ids);
+        $tree = $client->files('get_node', ['id'=>'scratch','page'=>0]);
+        self::assertSame($first['snapshot'], $tree['snapshot']);
+        self::assertArrayNotHasKey('metadata', $tree['nodes'][0]);
+        foreach (['-1','1.2','1000000', ['1']] as $bad) $client->files('get_node', $query + ['page'=>$bad], 400);
+        rename("$dir/file-10.txt", "$dir/replaced.txt");
+        $client->files('get_node', $query + ['page'=>1, 'snapshot'=>$first['snapshot']], 409);
+        $client->files('get_node', ['id'=>'scratch/link','page'=>0], 400);
+    }
+
     public function testCompressionNegotiation(): void
     {
         self::assertSame(['br','gzip'], FolderResponse::encodings('gzip, br'));
@@ -56,6 +87,26 @@ final class RuntimePerformanceTest extends SiteTest
         file_put_contents($this->workspace . '/large.txt', str_repeat('x', 8000));
         $fetch('?route=files&operation=get_content&id=large.txt', 'gzip');
         self::assertArrayNotHasKey('content-encoding', $client->headers);
+    }
+
+    public function testSearchSkipsUnsafeContentAndAppliesAncestorRules(): void
+    {
+        $dir = $this->workspace . '/scratch';
+        mkdir("$dir/nested");
+        file_put_contents("$dir/.filemagicianignore", "nested/hide.txt\n");
+        file_put_contents("$dir/nested/hide.txt", "phrase");
+        file_put_contents("$dir/nested/show.txt", "phrase");
+        file_put_contents("$dir/nested/binary.txt", "phrase\0");
+        file_put_contents("$dir/nested/bad.txt", "\xffphrase");
+        file_put_contents("$dir/nested/credentials.txt", "phrase");
+        symlink("$dir/nested", "$dir/link");
+        symlink("$dir/nested/show.txt", "$dir/copy.txt");
+        $client = $this->signedIn();
+        $query = ['q'=>'phrase', 'kind'=>'text'];
+        foreach (['search_workspace','preview_replacements'] as $operation) {
+            $result = $client->files($operation, $query + ['replacement'=>'updated']);
+            self::assertSame(['scratch/nested/show.txt'], array_column($result['results'] ?? $result['files'], 'id'));
+        }
     }
 
     public function testSearchIndexRefreshesOnlyEligibleFilesAndSurvivesDamage(): void

@@ -59,6 +59,17 @@ final class FileController
             if (in_array($operation, ['get_node', 'get_content'], true)) {
                 $id = $_GET['id'] ?? '/';
                 $root = $id === '#' && ($_GET['literal'] ?? '') !== '1';
+                if ($operation === 'get_node' && isset($_GET['page'])) {
+                    $directory = $root ? '/' : $id;
+                    $details = ($_GET['details'] ?? '') === '1';
+                    $page = $fs->page($directory, $details, $_GET['page'], $_GET['snapshot'] ?? null);
+                    if ($details) {
+                        $page += (new Uploads($fs))->describeListing($directory, $page['nodes'], true);
+                        unset($page['nodes']);
+                    }
+                    if ($_GET['page'] === '0') $activity->track($details ? 'browse' : 'list', $directory);
+                    return $page;
+                }
                 if ($operation === 'get_node' && ($_GET['details'] ?? '') === '1') {
                     $directory = $root ? '/' : $id;
                     $listing = (new Uploads($fs))->listing($directory, true);

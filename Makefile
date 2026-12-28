@@ -1,10 +1,13 @@
-.PHONY: dev release test test-php test-browser test-drag test-folder-reads test-styles test-assets test-safari test-terminal browsers
+.PHONY: dev preview release test test-php test-browser test-drag test-folder-reads test-styles test-assets test-safari test-terminal browsers
 
 PHPUNIT := vendor/php/bin/phpunit
 
 dev: $(PHPUNIT)
 	@npm run typecheck
 	@node tools/dev.mjs
+
+preview: release
+	@node tools/preview.mjs
 
 release: $(PHPUNIT)
 	@npm ci --include=dev --ignore-scripts --no-fund --no-audit

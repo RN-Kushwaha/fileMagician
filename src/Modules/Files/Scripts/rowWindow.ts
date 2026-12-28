@@ -73,7 +73,7 @@ export function rowWindow<T>(
         paint(true);
     }
     // Native tab order handles adjacent controls. Jump keys must reach unmounted items too.
-    container.addEventListener('keydown', event => {
+    function navigate(event: KeyboardEvent) {
         if (items.length <= threshold || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         if (!['Home', 'End', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
         const control = (event.target as Element).closest(focusSelector);
@@ -91,7 +91,8 @@ export function rowWindow<T>(
         const row = mounted.get(key(items[index]));
         const target = row?.matches(focusSelector) ? row : row?.querySelector<HTMLElement>(focusSelector);
         target?.focus();
-    });
+    }
+    container.addEventListener('keydown', navigate);
     function scroll() {
         if (!frame && items.length > threshold) frame = requestAnimationFrame(() => {
             frame = 0;
@@ -126,6 +127,9 @@ export function rowWindow<T>(
         measure,
         dispose() {
             observer.disconnect();
+            container.removeEventListener('keydown', navigate);
+            mounted.clear();
+            items = [];
             viewport.removeEventListener('scroll', scroll);
             cancelAnimationFrame(frame);
         },

@@ -40,10 +40,15 @@ final class Uploads
 
     public function listing(string $directory, bool $compact = false): array
     {
+        return $this->describeListing($directory, $this->workspace->listing($directory, details:true, compact:$compact), $compact);
+    }
+
+    public function describeListing(string $directory, array $nodes, bool $compact): array
+    {
         $files = [];
         $folders = [];
         $total = 0;
-        foreach ($this->workspace->listing($directory, details:true, compact:$compact) as $item) {
+        foreach ($nodes as $item) {
             if ($item['type'] === 'file') {
                 $file = $this->describe($item, $compact);
                 $total += $file['metadata']['sizeByte'];

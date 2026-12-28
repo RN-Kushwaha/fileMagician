@@ -12,11 +12,9 @@ import { parentOf, recordLocation, renderFolderPath, showFolder, startFolders } 
 import { switchSidebar } from './sidebar.js';
 import { preference } from '../../../Shared/Scripts/preferences.js';
 import { binding, matchesShortcut, shortcutLabel } from '../../../Shared/Scripts/keybindings.js';
-import { startSourceControl } from '../../SourceControl/Scripts/panel.js';
 import { reviewFromUrl } from '../../SourceControl/Scripts/review-url.js';
 import { startBookmarks } from '../../Activity/Scripts/bookmarks.js';
 import { startProjectNotes } from '../../Notes/Scripts/project-notes.js';
-import { startConsole } from '../../Terminal/Scripts/console.js';
 import { showSkeleton } from '../../../Shared/Scripts/loading.js';
 import { mediaPreview } from './media-preview.js';
 import { copyLinks, copyPathActions } from './clipboard.js';
@@ -27,6 +25,12 @@ import { lazyAction } from '../../../Shared/Scripts/lazyAction.js';
 
 let directory = '/';
 let selection = 0;
+let navigation;
+function advanceSelection() {
+    navigation?.abort();
+    navigation = new AbortController();
+    return ++selection;
+}
 let previewMetadata;
 window.addEventListener('datetimechange', () => {
     if (!previewMetadata) return;
@@ -108,7 +112,7 @@ document.addEventListener('keydown', workspaceShortcut, true);
 byId('right_panel').addEventListener('pointerdown', () => { if (mobile.matches) explorer(false); });
 
 fileEvents.addEventListener('tabactivate', ({detail:{id, historyIndex, draft}}) => {
-    selection++;
+    advanceSelection();
     directory = parentOf(id);
     renderFolderPath(directory);
     recordLocation(id, 'file', historyIndex, draft);
@@ -118,10 +122,11 @@ fileEvents.addEventListener('draftsaved', ({detail:{id}}) => recordLocation(id, 
 
 async function select(node) {
     if (mobile.matches) explorer(false);
-    const version = ++selection;
+    const version = advanceSelection();
+    const {signal} = navigation;
     const current = () => selection === version;
     if (node.type !== 'file') {
-        if (await showFolder(node.id, {current, historyIndex:node.historyIndex})) {
+        if (await showFolder(node.id, {current, signal, historyIndex:node.historyIndex})) {
             directory = node.id;
             revealFolder(node.id);
         }
@@ -137,7 +142,7 @@ async function select(node) {
     }, 140);
     let data;
     try {
-        data = await request(routeUrl('files', {operation:'get_content', id:node.id}));
+        data = await request(routeUrl('files', {operation:'get_content', id:node.id}), null, {signal});
         if (current() && data.editable) await loadAce();
     } catch (error) {
         if (!current()) return;
@@ -150,7 +155,7 @@ async function select(node) {
     if (!current()) return;
     const { type, content, info } = data;
     if (type === 'folder') {
-        if (await showFolder(node.id, {current, historyIndex:node.historyIndex})) {
+        if (await showFolder(node.id, {current, signal, historyIndex:node.historyIndex})) {
             directory = node.id;
             revealFolder(node.id);
         }
@@ -232,7 +237,7 @@ function refreshPanel() {
 byId('refreshHandler').onclick = () => {
     refreshTree();
     refreshPanel();
-    if (!byId('sourcePanel').hidden) refreshSource();
+    if (!byId('sourcePanel').hidden) sourceControl().then(refresh => refresh()).catch(fail);
 };
 startFolders(select, () => directory);
 lazyAction('workspaceSearch', async () => (await import('./workspace-search.js')).startWorkspaceSearch(async item => {
@@ -249,7 +254,7 @@ document.addEventListener('keydown',event => {
     byId('workspaceSearch').click();
 });
 byId('new-tab').onclick = byId('newFile').onclick = async () => {
-    const version = ++selection;
+    const version = advanceSelection();
     try {
         await loadAce();
         if (selection === version) newTab(directory);
@@ -275,14 +280,31 @@ logout.onsubmit = async event => {
     }
 };
 startProfile();
-const refreshSource = startSourceControl(path => {
-    refreshTree();
-    refreshPanel();
-    refreshRestoredTab(path).catch(fail);
-}, path => select({id:path, type:'file', text:path.split('/').at(-1), parent:parentOf(path)}).catch(fail));
+let source;
+function sourceControl() {
+    return source ??= import('../../SourceControl/Scripts/panel.js').then(({startSourceControl}) =>
+        startSourceControl(path => {
+            refreshTree();
+            refreshPanel();
+            refreshRestoredTab(path).catch(fail);
+        }, path => select({id:path, type:'file', text:path.split('/').at(-1), parent:parentOf(path)}).catch(fail))
+    ).catch(error => { source = undefined; throw error; });
+}
+byId('sidebarSource').onclick = async () => {
+    const panel = byId('sourcePanel');
+    switchSidebar('sidebarSource');
+    if (panel.inert) return;
+    panel.inert = true;
+    try {
+        const refresh = await sourceControl();
+        if (!panel.hidden) refresh.open();
+    } catch (error) { fail(error); }
+    finally { panel.inert = false; }
+};
 startBookmarks(select, switchSidebar);
 startProjectNotes();
-startConsole(() => directory, select, refreshPanel);
+lazyAction('consoleButton', async () => (await import('../../Terminal/Scripts/console.js'))
+    .startConsole(() => directory, select, refreshPanel));
 byId('consoleButton').addEventListener('click', () => { if (mobile.matches) explorer(false); });
 function restoreLocation(entry) {
     const id = entry?.id ?? (workspaceItemFromUrl() || '/');
@@ -302,11 +324,11 @@ const initialLocation = workspaceItemFromUrl() ? treeReady.then(() => restoreLoc
 Promise.all([treeReady, initialLocation]).then(async () => {
     window.addEventListener('popstate', event => {
         const review = reviewFromUrl();
-        if (review) { refreshSource.restoreReview(review); return; }
+        if (review) { sourceControl().then(refresh => refresh.restoreReview(review)).catch(fail); return; }
         restoreLocation(event.state?.workspace).catch(fail);
     });
     // A reload can reopen the published path even when the previous tab was a draft.
     const control = {source:'sidebarSource', bookmarks:'sidebarBookmarks', terminal:'consoleButton'};
-    if (initialReview) { await refreshSource.restoreReview(initialReview); return; }
+    if (initialReview) { await (await sourceControl()).restoreReview(initialReview); return; }
     if (Object.hasOwn(control, initialPanel)) byId(control[initialPanel]).click();
 }).catch(fail);

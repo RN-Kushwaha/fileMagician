@@ -6,7 +6,7 @@ function lineCount(text) {
     return lines;
 }
 
-export function lineDiff(before, after) {
+export function lineDiff(before, after, prefix = 0) {
     if (before === after) return before ? [{type:' ', text:before}] : [];
     const groups = [];
     function append(type, text) {
@@ -15,8 +15,9 @@ export function lineDiff(before, after) {
         if (last?.type === type) last.text += text;
         else groups.push({type, text});
     }
-    let prefix = 0;
-    while (prefix < Math.min(before.length, after.length) && before.charCodeAt(prefix) === after.charCodeAt(prefix)) prefix++;
+    const limit = Math.min(before.length, after.length);
+    while (prefix + 16384 <= limit && before.slice(prefix, prefix + 16384) === after.slice(prefix, prefix + 16384)) prefix += 16384;
+    while (prefix < limit && before.charCodeAt(prefix) === after.charCodeAt(prefix)) prefix++;
     const start = prefix ? before.lastIndexOf('\n', prefix - 1) + 1 : 0;
     let leftEnd = before.length, rightEnd = after.length;
     while (leftEnd > start && rightEnd > start && before.charCodeAt(leftEnd - 1) === after.charCodeAt(rightEnd - 1)) {

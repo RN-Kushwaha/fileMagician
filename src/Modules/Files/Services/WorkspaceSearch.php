@@ -25,17 +25,18 @@ final class WorkspaceSearch
         $this->validate($term);
         $index = $text ? new SearchIndex($this->workspace->path('/'), $term) : null;
         $results = [];
-        foreach ($this->files('/') as $id => $path) {
+        foreach ($this->files('/') as $id => [$path, $stat]) {
             if (!$text) {
                 if (stripos($id, $term) === false) continue;
                 $results[] = ['id'=>$id];
             } else {
-                $stat = $this->eligible($id, $path);
+                $stat = $this->eligible($id, $path, $stat);
                 if (!$stat) continue;
-                $hit = $index->lookup($id, $stat, static function () use ($path, $term) {
-                    $content = self::content($path);
+                $hit = $index->lookup($id, $stat, static function () use ($path, $term, $stat) {
+                    $content = self::read($path, $stat['size']);
                     if ($content === null) return null;
                     if (($offset = strpos($content, $term)) === false) return [];
+                    if (!self::isText($content)) return null;
                     return [substr_count($content, "\n", 0, $offset) + 1, substr_count($content, $term)];
                 });
                 if (!$hit) continue;
@@ -52,9 +53,9 @@ final class WorkspaceSearch
         $this->validate($term, $replacement);
         $files = [];
         $bytes = 0;
-        foreach ($this->files('/') as $id => $path) {
-            $content = $this->eligible($id, $path) ? self::content($path) : null;
-            if ($content === null || !str_contains($content, $term)) continue;
+        foreach ($this->files('/') as $id => [$path, $stat]) {
+            $content = $this->eligible($id, $path, $stat) ? self::read($path) : null;
+            if ($content === null || !str_contains($content, $term) || !self::isText($content)) continue;
             $change = $this->replacement($content, $term, $replacement);
             if ($change === $content) continue;
             $bytes += strlen($content) + strlen($change);
@@ -128,31 +129,26 @@ final class WorkspaceSearch
         foreach ($parts as $index => $name) {
             if (str_starts_with($name,'.') || in_array(strtolower($name),self::OMIT,true)
                 || preg_match('/(?:secret|credential|password|private[-_]?key)|\.(?:env|pem|key|pfx|p12|sql)$/i',$name)) return true;
-            $relative = implode('/',array_slice($parts,$index));
-            foreach ($this->ignoreRules($parent) as $rule) {
+            $rules = $this->ignoreRules($parent);
+            if ($rules) $relative = implode('/',array_slice($parts,$index));
+            foreach ($rules as $rule) {
                 $pattern = trim($rule,'/');
                 if (fnmatch($pattern,$name) || fnmatch($pattern,$relative,FNM_PATHNAME)) return true;
             }
-            $parent = $this->workspace->child($parent,$name);
+            if ($index + 1 < count($parts)) $parent = $this->workspace->child($parent,$name);
         }
         return false;
     }
 
     private function files(string $directory): iterable
     {
-        foreach (new \FilesystemIterator($this->workspace->path($directory)) as $entry) {
+        foreach ($this->workspace->scanChildren($directory) as $entry) {
             if (++$this->seen > self::SCAN_LIMIT || $this->bytes >= self::SEARCH_BYTES) { $this->limited = true; return; }
-            if ($entry->isLink()) continue;
-            try {
-                $id = $this->workspace->child($directory,$entry->getFilename());
-                if ($this->ignored($id)) continue;
-                $path = $this->workspace->path($id);
-            } catch (RuntimeException $error) {
-                if (!in_array($error->getCode(),[400,403,404,413],true)) throw $error;
-                continue;
-            }
-            if ($entry->isDir()) yield from $this->files($id);
-            elseif ($entry->isFile()) yield $id => $path;
+            if (!$entry) continue;
+            [$id, $path, $stat] = $entry;
+            if ($this->ignored($id)) continue;
+            if (($stat['mode'] & 0170000) === 0040000) yield from $this->files($id);
+            else yield $id => [$path, $stat];
             if ($this->limited) return;
         }
     }
@@ -161,27 +157,28 @@ final class WorkspaceSearch
     {
         if ($this->ignored($id)) return null;
         $path = $this->workspace->file($id);
-        return $this->eligible($id, $path) ? self::content($path) : null;
+        $content = $this->eligible($id, $path) ? self::read($path) : null;
+        return $content !== null && self::isText($content) ? $content : null;
     }
 
-    private function eligible(string $id, string $path): ?array
+    private function eligible(string $id, string $path, ?array $stat = null): ?array
     {
-        try { Workspace::textData($id, ''); }
-        catch (RuntimeException $error) {
-            if ($error->getCode() === 415) return null;
-            throw $error;
-        }
-        $stat = @stat($path);
+        if (!Workspace::supportsText($id)) return null;
+        $stat ??= @lstat($path);
         if (!$stat || !is_readable($path) || $stat['size'] > self::FILE_BYTES
             || $this->bytes + $stat['size'] > self::SEARCH_BYTES) return null;
         $this->bytes += $stat['size'];
         return $stat;
     }
 
-    private static function content(string $path): ?string
+    private static function read(string $path, int $limit = self::FILE_BYTES): ?string
     {
-        $content = file_get_contents($path, false, null, 0, self::FILE_BYTES + 1);
-        return $content !== false && strlen($content) <= self::FILE_BYTES
-            && !str_contains($content,"\0") && preg_match('//u',$content) === 1 ? $content : null;
+        $content = file_get_contents($path, false, null, 0, $limit + 1);
+        return $content !== false && strlen($content) <= $limit ? $content : null;
+    }
+
+    private static function isText(string $content): bool
+    {
+        return !str_contains($content,"\0") && preg_match('//u',$content) === 1;
     }
 }

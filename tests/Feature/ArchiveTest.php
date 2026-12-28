@@ -35,6 +35,23 @@ final class ArchiveTest extends SiteTest
         self::assertSame([], glob($this->home . '/state/history-*/pending-*'));
     }
 
+    public function testStreamedEntriesRespectQuotaAndRollback(): void
+    {
+        $dir = $this->workspace . '/scratch';
+        $payload = str_repeat("stream\n", 200000);
+        $this->zip($dir . '/large.zip', ['first.txt'=>'ok', 'nested/empty.txt'=>'', 'nested/large.txt'=>$payload]);
+        $limited = $this->server(['FM_QUOTA_BYTES'=>'131072']);
+        $limited->login($this->password);
+        $fields = ['directory'=>'scratch', 'id'=>'large.zip'];
+        $limited->files('extract', $fields, 507);
+        self::assertFileDoesNotExist($dir . '/first.txt');
+        self::assertDirectoryDoesNotExist($dir . '/nested');
+        self::assertSame([], glob($this->home . '/state/history-*/pending-*'));
+        $this->signedIn()->files('extract', $fields);
+        self::assertSame(0, filesize($dir . '/nested/empty.txt'));
+        self::assertSame(hash('sha256', $payload), hash_file('sha256', $dir . '/nested/large.txt'));
+    }
+
     public function testExtractionAndRollback(): void
     {
         $client = $this->signedIn();

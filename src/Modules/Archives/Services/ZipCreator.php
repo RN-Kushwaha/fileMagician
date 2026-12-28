@@ -41,26 +41,27 @@ final class ZipCreator
     public function downloadBackup(): void
     {
         if (!class_exists(ZipArchive::class)) throw new RuntimeException('ZIP support is disabled on the server.', 415);
-        $names = array_column($this->workspace->listing('/'),'text');
+        $names = $this->workspace->names('/');
         $this->build('/', $names, null);
     }
 
-    private function build(string $directory, array $names, ?string $target): array
+    private function build(string $directory, iterable $names, ?string $target): array
     {
         // Measure before staging. A completed staging file would be counted twice.
         $this->workspace->storage->reserve(0, 0);
         $stage = $this->workspace->storage->stage();
         $this->zip = new ZipArchive();
-        if (!$names || $this->zip->open($stage, ZipArchive::CREATE | ZipArchive::EXCL) !== true) {
+        if ($this->zip->open($stage, ZipArchive::CREATE | ZipArchive::EXCL) !== true) {
             throw new RuntimeException('Could not create archive.');
         }
         try {
             $seen = [];
             foreach ($names as $entry) {
                 if (!is_string($entry) || isset($seen[$entry])) throw new RuntimeException('Invalid selection.', 400);
-                $seen[$entry] = true;
+                if ($target !== null) $seen[$entry] = true;
                 $this->add($this->workspace->child($directory, $entry), $entry, $target === null);
             }
+            if (!$this->count) throw new RuntimeException('Could not create archive.');
             if (!$this->zip->close()) throw new RuntimeException('Could not finish archive.');
             $size = filesize($stage);
             if ($size > 50000000) throw new RuntimeException('ZIP exceeds the 50 MB extraction limit.', 413);
@@ -84,10 +85,11 @@ final class ZipCreator
         $path = $this->workspace->path($id);
         if (is_dir($path)) {
             if (!$this->zip->addEmptyDir($entry)) throw new RuntimeException('Cannot add directory.');
-            $names = $backup ? array_column($this->workspace->listing($id),'text')
-                : array_map('basename',iterator_to_array(new \FilesystemIterator($path,
-                    \FilesystemIterator::CURRENT_AS_PATHNAME | \FilesystemIterator::SKIP_DOTS),false));
+            // Backups omit protected entries. A selected directory must fail on any unsafe child.
+            $names = $backup ? $this->workspace->names($id) : new \FilesystemIterator($path,
+                \FilesystemIterator::CURRENT_AS_PATHNAME | \FilesystemIterator::SKIP_DOTS);
             foreach ($names as $name) {
+                if (!$backup) $name = basename($name);
                 $this->add($this->workspace->child($id, $name), $entry . '/' . $name, $backup);
             }
             return;

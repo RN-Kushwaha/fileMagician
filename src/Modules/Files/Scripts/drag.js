@@ -5,6 +5,7 @@ import { fail, mutate, notify } from '../../../Shared/Scripts/api.js';
 let dragged;
 const highlighted = new Set();
 const folderTargets = new WeakMap();
+const dragSources = new WeakMap();
 let refresh = () => {};
 let onDragStart = () => {};
 
@@ -49,29 +50,37 @@ export function retargetFileDrop(event, container) {
 
 export function makeFileDraggable(element, paths) {
     element.draggable = true;
-    element.addEventListener('dragstart', event => {
-        event.stopPropagation();
-        const ids = [...new Set(paths())].filter(id => id && id !== '/');
-        if (!ids.length || !event.dataTransfer) { event.preventDefault(); return; }
-        dragged = ids;
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', ids.join('\n'));
-        onDragStart();
-    });
-    element.addEventListener('dragend', () => {
-        dragged = undefined;
-        for (const target of highlighted) target.classList.remove('fileDropTarget');
-        highlighted.clear();
-    });
+    dragSources.set(element, paths);
 }
+
+// Recycled rows only register weak references. One listener per event serves all three views.
+function registered(element, targets) {
+    while (element && !targets.has(element)) element = element.parentElement;
+    return element;
+}
+
+document.addEventListener('dragstart', event => {
+    const source = registered(event.target, dragSources);
+    if (!source) return;
+    const ids = [...new Set(dragSources.get(source)())].filter(id => id && id !== '/');
+    if (!ids.length || !event.dataTransfer) { event.preventDefault(); return; }
+    dragged = ids;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', ids.join('\n'));
+    onDragStart();
+});
+function clearDrag() {
+    dragged = undefined;
+    for (const target of highlighted) target.classList.remove('fileDropTarget');
+    highlighted.clear();
+}
+document.addEventListener('dragend', clearDrag);
 
 async function moveOnDrop(event, element, destination) {
     event.preventDefault();
     event.stopPropagation();
-    element.classList.remove('fileDropTarget');
-    highlighted.delete(element);
     const ids = dragged.slice();
-    dragged = undefined;
+    clearDrag();
     const parent = destination();
     if (ids.some(id => parent === id || parent.startsWith(id + '/'))) {
         notify('An item cannot be moved into itself or one of its folders.', true);
@@ -101,20 +110,33 @@ async function moveOnDrop(event, element, destination) {
 /** A drop never moves anything until the user confirms it. */
 export function makeFolderDropTarget(element, destination, accepts = () => true) {
     folderTargets.set(element, {destination, accepts});
-    element.addEventListener('dragover', event => {
-        if (!dragged?.length || !accepts(event)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        event.dataTransfer.dropEffect = 'move';
-        highlight(element);
-    });
-    element.addEventListener('dragleave', event => {
+}
+
+function targetFor(event) {
+    if (!dragged?.length) return;
+    let element = registered(event.target, folderTargets);
+    while (element) {
+        if (folderTargets.get(element).accepts(event)) return element;
+        element = registered(element.parentElement, folderTargets);
+    }
+}
+document.addEventListener('dragover', event => {
+    const element = targetFor(event);
+    if (!element) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    highlight(element);
+});
+document.addEventListener('dragleave', event => {
+    for (const element of highlighted) {
         if (!element.contains(event.relatedTarget)) {
             element.classList.remove('fileDropTarget');
             highlighted.delete(element);
         }
-    });
-    element.addEventListener('drop', event => {
-        if (dragged?.length && accepts(event)) return moveOnDrop(event, element, destination);
-    });
-}
+    }
+});
+document.addEventListener('drop', event => {
+    const element = targetFor(event);
+    if (element) return moveOnDrop(event, element, folderTargets.get(element).destination);
+    clearDrag();
+});

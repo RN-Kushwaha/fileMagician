@@ -92,12 +92,16 @@ final class Storage
     private function measure(string $path, int $depth = 0, bool $enforceLimit = true): void
     {
         if ($depth > 40) throw new RuntimeException('Directory nesting limit exceeded.', 413);
-        foreach (new \FilesystemIterator($path) as $entry) {
-            if ($entry->isLink()) continue;
+        $flags = \FilesystemIterator::CURRENT_AS_PATHNAME | \FilesystemIterator::SKIP_DOTS;
+        foreach (new \FilesystemIterator($path, $flags) as $entry) {
+            $stat = @lstat($entry);
+            if (!$stat) throw new RuntimeException('Could not measure workspace storage.', 507);
+            $type = $stat['mode'] & 0170000;
+            if ($type === 0120000) continue;
             ++$this->entries;
-            if ($entry->isFile()) $this->bytes += $entry->getSize();
+            if ($type === 0100000) $this->bytes += $stat['size'];
             if ($enforceLimit && $this->entries > 10000) throw new RuntimeException('Storage entry limit reached.', 507);
-            if ($entry->isDir()) $this->measure($entry->getPathname(), $depth + 1, $enforceLimit);
+            if ($type === 0040000) $this->measure($entry, $depth + 1, $enforceLimit);
         }
     }
 

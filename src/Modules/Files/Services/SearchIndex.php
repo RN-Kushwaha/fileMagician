@@ -38,9 +38,9 @@ final class SearchIndex
     {
         // A same-second rewrite can leave all of PHP's stat fields unchanged.
         if (max($stat['ctime'], $stat['mtime']) >= $this->started) return $scan();
-        $key = hash('sha256', $id . "\0" . implode(':', [
-            $stat['dev'], $stat['ino'], $stat['size'], $stat['ctime'], $stat['mtime'], $stat['mode'],
-        ]));
+        // Binary fields and a compact key keep 5,000 negative matches inside one slot.
+        $key = base64_encode(hash('sha256', pack('J6', $stat['dev'], $stat['ino'], $stat['size'],
+            $stat['ctime'], $stat['mtime'], $stat['mode']) . $id, true));
         $result = $this->previous[$key] ?? $scan();
         if ($result !== null) $this->current[$key] = $result;
         return $result;
