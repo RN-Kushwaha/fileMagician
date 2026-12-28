@@ -696,3 +696,73 @@ Use the same project and staging concepts locally. Open an existing project, cre
 | 5 | Database-aware staging and migrations | Design isolation, backups, sanitization, migrations and recovery separately; verify that staging cannot silently affect production. | Static checks implemented · migration and recovery design only |
 
 Before implementing any milestone, review its security boundaries and define concrete tests for root and subfolder deployments, the packaged ZIP, supported hosts, permissions, interrupted operations and recovery. Do not implement this roadmap merely because it is documented; the user's next implementation request determines scope.
+
+## Runtime performance
+
+Build on the [current runtime optimizations](ARCHITECTURE.md#runtime-performance). Establish repeatable baselines in P7 before starting P8. Prioritize progressive folder rendering and workspace lock contention. Measure both time to first usable result and total completion time so improvements in one do not hide regressions in the other.
+
+Use disposable workspaces and synthetic data. Preserve the existing UI, accessibility, workspace isolation, quotas, recovery guarantees and standalone ZIP. Keep profiling tools out of the production package.
+
+### P7 · Performance monitoring and regression prevention
+
+| ID | Feature | Completion criteria | Status |
+| --- | --- | --- | --- |
+| PERF701 | Automated benchmarks | Run the same fixtures against two release ZIPs. Report first and repeated request timings, peak memory, transfer sizes and the test environment, including OPcache status. | Planned |
+| PERF702 | GitHub Actions checks | Compare pull requests with their base revision, publish the results and flag reproducible regressions using thresholds calibrated on the runner. | Planned |
+| PERF703 | PHP execution and memory budgets | Set and test elapsed-time and peak-memory limits for folder reads, search, ZIP creation and extraction. Report which operation exceeded its budget and by how much. | Planned |
+| PERF704 | Browser profiling | Track heap usage, retained DOM nodes, listeners and long tasks across repeated navigation, editing and comparison sessions. Verify cleanup after closing each tool. | Planned |
+| PERF705 | Large-workspace stress tests | Exercise folders with 5,000, 10,500 and 20,000 entries. Check pagination, sorting, filtering, keyboard navigation, selection and behavior beyond the supported limit. | Planned |
+| PERF706 | Concurrent requests | Measure lock wait times and request latency under simultaneous reads and writes in the same and separate workspaces. Check conflicts, interruption recovery and isolation. | Planned |
+
+### P8 · Advanced runtime efficiency
+
+| ID | Feature | Completion criteria | Status |
+| --- | --- | --- | --- |
+| PERF801 | Progressive folder rendering | Show usable rows before all pages arrive. Preserve global sorting, filtering, selection and keyboard focus. Discard stale pages after navigation or directory changes. | Planned |
+| PERF802 | Workspace locking | Use P7 contention measurements to shorten lock hold times where safe. Verify concurrent operations preserve atomic writes, quota accounting and recovery. | Planned |
+| PERF803 | Incremental search indexing | Reduce repeat directory scans while detecting additions, edits, moves, deletions and ignore-rule changes. Recheck access and verify indexed results against a fresh scan. | Planned |
+| PERF804 | Thumbnail caching | Reduce repeated image reads and decoding. Verify cache hits, invalidation after replacement, access revocation, memory limits and recovery from damaged entries. | Planned |
+| PERF805 | SQLite queries and indexes | Profile activity, inbox and history queries on large synthetic datasets. Verify query plans, read and write costs, pagination and behavior when SQLite is unavailable. | Planned |
+| PERF806 | Incremental file refresh | Update affected rows and tree branches after file operations. Preserve selection and scroll position, and fall back to a full refresh when the current view cannot be reconciled safely. | Planned |
+
+## Frontend and backend diagnostics and optional telemetry
+
+**Status — Planned.** Start with DIAG01–DIAG03 for local troubleshooting. DIAG04–DIAG05 need a separate decision about operating a remote service. No provider has been selected. This plan does not authorize sending data from any installation.
+
+### Why this matters
+
+A site owner on shared hosting may see “File operation failed” while saving a client’s work. They may have no access to PHP logs or browser developer tools. A maintainer needs to know whether the editor crashed, the request never reached PHP, or PHP failed to write the file. Asking for a screenshot, a full log or a copy of the workspace can expose the client’s data and still leave the cause unclear.
+
+**Target experience.** A failed save shows a short error reference and **Copy diagnostic report**. The owner can look up the reference under **Server → Diagnostics**, review the exact report and choose whether to share it. When PHP returned a response, the browser and server records share a request ID. A browser-only failure gets its own reference. A maintainer can identify the affected build, reproduce the failure with synthetic data and add a regression test without seeing the file.
+
+The [runtime performance plan](#runtime-performance) measures controlled workloads. Sampled timings from real installations can reveal which operations are slow on ordinary hosting. Use those findings to choose P7 test cases and verify proposed P8 improvements. Keep profiling tools out of the release ZIP.
+
+### Where to resume
+
+- Follow a request through [sessionFetch](src/Shared/Scripts/session.js), [the API wrapper](src/Shared/Scripts/api.js), [PHP dispatch](src/Core/Routing/dispatch.php) and [respond()](src/Core/Http/functions.php). Check direct requests, uploads, workers and page loads separately. Global exception handlers alone miss errors these paths already catch.
+- Reuse [Server information → Copy for bug report](src/Modules/Server/Views/report.php) and the [release build ID](tools/release.php). Keep source maps and PHP build metadata private and keyed by build ID so maintainers can locate failures in minified releases.
+- Review [Server → Errors](src/Modules/Activity/Services/Activity.php) and [optional activity storage](DEPLOY.md#optional-activity-storage). Existing activity records can contain paths, IP addresses and session metadata. Never forward them or raw host logs. Give diagnostics a separate, restricted set of fields and retention policy.
+
+### Implementation order
+
+| ID | Feature | Completion criteria | Status |
+| --- | --- | --- | --- |
+| DIAG01 | Connect browser and PHP failures | Generate a random request ID in PHP and return it in `X-Request-ID`. Capture uncaught JavaScript errors, rejected promises, failed assets and workers, network failures, invalid API responses, unexpected PHP exceptions and observable fatal errors. Group related reports under stable error codes. Distinguish expected cancellations, validation errors and expired sessions from crashes. | Planned |
+| DIAG02 | Local diagnostics and support reports | Add a searchable, grouped **Server → Diagnostics** view with occurrence counts, time range, build and request reference. Support preview, copy, export and deletion. Keep bounded private storage outside the web root with SQLite and a file-only fallback. Preserve the standalone PHP ZIP and operation without shell access, cron or an external service. | Planned |
+| DIAG03 | Local performance monitoring | Sample startup, long tasks, API latency, folder and editor opening times, upload outcomes and PHP execution time and peak memory. Use duration buckets and counts. Measure overhead and verify diagnostics cannot delay saves or exhaust storage. | Planned |
+| DIAG04 | Optional remote reporting | Route browser events through an authenticated, CSRF-protected same-origin PHP endpoint. Validate and minimize events server-side. Forward only enabled categories through a replaceable adapter with bounded batches, timeouts, retries and expiry. Keep delivery outside the user’s operation. | Planned |
+| DIAG05 | Maintainer dashboard | Group recurring failures by error code, module and build. Compare failure rates against operation counts, flag regressions and track fixes across releases. Use separately authorized aggregate feature counts to prioritize improvements. Show sample sizes and account for opt-in bias. | Planned |
+
+### Privacy and operating decisions
+
+- **Proposed defaults.** Under **Settings → Privacy & Diagnostics**, enable local error logging and sampled performance metrics with 14-day retention and a size cap. Leave remote crash reports, performance metrics and feature usage independently off. Show the destination, purpose, fields and retention before opt-in. Allow administrators to disable all sharing. Revoking consent must stop delivery and discard pending reports for that category.
+- **Allowed fields.** Use an explicit schema for event type, module, operation, error code, HTTP status, time bucket, build ID, version, coarse browser and PHP versions, counts and timing buckets. Use a per-request reference for support correlation. Avoid persistent user or installation identifiers.
+- **Excluded data.** Reject filenames, paths, domains, URLs, file contents, SQL, terminal input, request and response bodies, credentials, tokens, cookies, email addresses, raw exception text, raw stacks, screenshots and session recordings. Do not retain source IPs in the collector or proxy logs. Limit instrumentation to fileMagician itself, excluding visitors to managed sites and exported forms.
+- **Before remote work.** Decide who operates the collector, who can access reports, how deletion and retention work, and how to disclose the service to users. Evaluate Sentry, GlitchTip or a small collector against these requirements. Keep provider credentials out of browser code and release archives. Local diagnostics must remain useful indefinitely with sharing disabled.
+
+### First verification and release gates
+
+- [ ] Start with a synthetic failed save in [`make preview`](README.md#preview-the-release-locally). Trace the browser message to one PHP failure and the correct build. Repeat with a JavaScript exception and a network interruption where no server reference reaches the browser.
+- [ ] Test the packaged ZIP at the document root and in a subfolder, with and without SQLite. Verify workspace isolation, access control, retention, deletion and behavior when private storage is full or unavailable. Reporting failures must never change the original operation’s result or trigger recursive reports.
+- [ ] Seed synthetic secrets and paths in filenames, URLs, errors and payloads. Assert that none appear in diagnostic records, exports or outbound events. Reject unknown fields, oversized events and floods. Deduplicate repeated failures.
+- [ ] Verify zero telemetry traffic to external services on fresh installs, upgrades and local previews. Before enabling remote reporting, test each consent category independently with a mock collector, including revocation, offline recovery and collector outages.
