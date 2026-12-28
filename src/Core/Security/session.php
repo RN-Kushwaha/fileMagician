@@ -136,7 +136,9 @@ function fileMagicianSignedIn(?array $credentials, bool $renew = true): bool
     }
     $session = [sessionToken(), $credentials['sessionKey'], $now, $now, $now];
     if ($db) {
-        $valid = $renew
+        // Check revocation on every request, but avoid taking a SQLite write lock
+        // to store the same second again during a burst of parallel reads.
+        $valid = $renew && ($_SESSION['last'] ?? null) !== $now
             ? $db->run('UPDATE sessions SET seen=? WHERE token=? AND account=? AND (' . Database::SESSION_VALID . ')', [$now, ...$session])->rowCount()
             : $db->value('SELECT 1 FROM sessions WHERE token=? AND account=? AND (' . Database::SESSION_VALID . ')', $session);
         if (!$valid) {

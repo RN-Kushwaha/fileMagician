@@ -7,6 +7,7 @@ final class DatabaseController
 {
     public static function dispatch(): void
     {
+        session_write_close();
         $page = 'database';
         $pageTitle = $statusLabel = 'Database';
         $refreshUrl = routeUrl($page);

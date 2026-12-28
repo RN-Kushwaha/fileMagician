@@ -13,6 +13,7 @@ final class ManagerController
 {
     public static function dispatch(): void
     {
+        session_write_close();
         if (($_GET['panel'] ?? '') === 'database') {
             header('Location: ' . routeUrl('database'));
             exit;

@@ -15,7 +15,7 @@ export function startWorkspaceBackup() {
         }
         return response;
     }
-    trigger.onclick = () => {
+    return () => {
         const body = workflow('Backup & verify');
         const help = document.createElement('p');
         help.textContent = 'Download workspace files as a ZIP. The archive can contain sensitive files. Verification extracts the ZIP into a temporary private folder and removes the test copy afterward.';

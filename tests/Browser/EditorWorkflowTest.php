@@ -26,6 +26,9 @@ final class EditorWorkflowTest extends SiteTest
             $page->locator('#inputEmail')->fill(self::EMAIL);
             $page->locator('#inputPassword')->fill($this->password);
             $page->click('[name=signin]');
+            $page->click('#explorerMore')->click('#workspaceBackup');
+            $page->waitForSelector('#editorWorkflowBody button:has-text("Download workspace backup")');
+            $page->click('#editorWorkflow [data-close]');
             $page->click('#workspaceSearch');
             $page->locator('#editorWorkflowBody input[type=search]')->fill('two');
             $page->getByLabel('Search in')->selectOption('text');

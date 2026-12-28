@@ -101,10 +101,7 @@ final class MediaFile
             header('Vary: Accept', false);
             $webp = function_exists('imagewebp')
                 && preg_match('~(?:^|,)\s*image/webp\s*(?:,|$)~i', $_SERVER['HTTP_ACCEPT'] ?? '') === 1;
-            $etag = '"' . ($webp ? 'webp-' : 'png-') . hash_file('sha256', $file) . '"';
-            header('ETag: ' . $etag);
-            if (($_SERVER['HTTP_IF_NONE_MATCH'] ?? '') === $etag) httpResCode(304);
-            else Images::thumbnail($file, $info, $webp);
+            Images::thumbnail($file, $info, $webp, true);
         } else {
             FileStream::send($file, $info['video']);
         }

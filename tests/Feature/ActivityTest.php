@@ -241,13 +241,26 @@ final class ActivityTest extends SiteTest
             self::assertStringNotContainsString($secret, $logs);
         }
         $db = $this->sqlite();
-        self::assertSame(2, $db->query('PRAGMA user_version')->fetchColumn());
+        self::assertSame(3, $db->query('PRAGMA user_version')->fetchColumn());
+        self::assertSame(1, $db->query("SELECT count(*) FROM sqlite_master WHERE type='index' AND name='activity_errors'")->fetchColumn());
         self::assertSame(0, fileperms($this->home . '/state/database.sqlite') & 0077);
         $db->exec('UPDATE activity_logs SET at=1');
         $client->request('?route=activity', ['action'=>'retention','days'=>0],400);
         $client->request('?route=activity', ['action'=>'retention','days'=>7]);
         self::assertSame(7, $this->read($client,'storage')['days']);
         self::assertSame(0, $db->query('SELECT count(*) FROM activity_logs WHERE at=1')->fetchColumn());
+    }
+
+    public function testErrorIndexUpgradePreservesSessionAndBookmarks(): void
+    {
+        $this->requireDriver();
+        $client = $this->signedIn();
+        $client->request('?route=activity', ['action'=>'bookmark','id'=>'scratch']);
+        $db = $this->sqlite();
+        $db->exec('DROP INDEX activity_errors; DELETE FROM schema_migrations WHERE version=3; PRAGMA user_version=2');
+        self::assertSame('scratch', $this->read($client, 'bookmarks')['rows'][0]['path']);
+        self::assertSame(3, $db->query('PRAGMA user_version')->fetchColumn());
+        self::assertSame(1, $db->query("SELECT count(*) FROM sqlite_master WHERE type='index' AND name='activity_errors'")->fetchColumn());
     }
 
     public function testSessionRevocationAndModeSwitch(): void

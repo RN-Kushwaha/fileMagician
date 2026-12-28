@@ -24,34 +24,39 @@ final class Uploads
 {
     public function __construct(private Workspace $workspace) {}
 
-    private function describe(string $id): array
+    private function describe(array $item, bool $compact = false): array
     {
-        $path = $this->workspace->file($id);
-        $url = \routeUrl('download', ['id'=>$id]);
-        $info = $this->workspace->metadata($id);
-        $file = ['id' => $id, 'name' => basename($id), 'size' => $info['sizeByte'], 'url' => $url, 'metadata' => $info];
-        if (Images::inspect($path)) {
-            $file['thumbnailUrl'] = $url . '&thumbnail=1';
+        ['id'=>$id, 'metadata'=>$info] = $item;
+        $file = ['id'=>$id, 'metadata'=>$info];
+        if (!$compact) {
+            $file += ['name'=>basename($id), 'size'=>$info['sizeByte'], 'url'=>\routeUrl('download', ['id'=>$id])];
+        }
+        if (!empty($item['thumbnail'])) {
+            if ($compact) $file['thumbnail'] = true;
+            else $file['thumbnailUrl'] = $file['url'] . '&thumbnail=1';
         }
         return $file;
     }
 
-    public function listing(string $directory): array
+    public function listing(string $directory, bool $compact = false): array
     {
         $files = [];
         $folders = [];
-        foreach ($this->workspace->listing($directory) as $item) {
+        $total = 0;
+        foreach ($this->workspace->listing($directory, details:true, compact:$compact) as $item) {
             if ($item['type'] === 'file') {
-                $files[] = $this->describe($item['id']);
+                $file = $this->describe($item, $compact);
+                $total += $file['metadata']['sizeByte'];
+                $files[] = $file;
             } else {
                 $folders[] = ['id'=>$item['id'], 'name'=>$item['text'], 'folder'=>true,
-                    'metadata'=>$this->workspace->metadata($item['id'])];
+                    'metadata'=>$item['metadata']];
             }
         }
         $info = $this->workspace->metadata($directory);
         $info['totalFiles'] = count($files);
         $info['folderCount'] = count($folders);
-        $info['sizeByte'] = array_sum(array_column($files, 'size'));
+        $info['sizeByte'] = $total;
         $info['size'] = Workspace::size($info['sizeByte']);
         return compact('files', 'folders', 'info');
     }
@@ -141,7 +146,7 @@ final class Uploads
             $id = $this->workspace->child($directory, $candidate);
             $this->workspace->changed($id);
             \FileMagician\Core\Storage\Database::log('upload', $id);
-            $file = $this->describe($id);
+            $file = $this->describe($this->workspace->fileDetails($id));
             if ($scene) {
                 $file['revision'] = $revision;
                 $file['sceneSaved'] = $imageEdits->record($id, $file['revision'], $scene);

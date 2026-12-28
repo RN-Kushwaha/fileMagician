@@ -16,7 +16,7 @@ final class UploadController
         respond(function () {
             $uploads = new Uploads(workspace());
             if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-                $listing = $uploads->listing($_GET['directory'] ?? '/');
+                $listing = $uploads->listing($_GET['directory'] ?? '/', ($_GET['compact'] ?? '') === '1');
                 Database::log('browse', $_GET['directory'] ?? '/');
                 return $listing;
             }

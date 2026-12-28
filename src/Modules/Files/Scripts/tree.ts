@@ -1,4 +1,6 @@
-import { projectId, routeUrl } from '../../../Shared/Scripts/routes.js';
+import { rowWindow } from './rowWindow';
+import { folderNodes, invalidateFolders } from './folderReads.js';
+import { projectId } from '../../../Shared/Scripts/routes.js';
 import { makeFileDraggable, makeFolderDropTarget } from './drag.js';
 /**
  * Build the file tree on demand and remember expanded folders for this session. Route
@@ -6,7 +8,7 @@ import { makeFileDraggable, makeFolderDropTarget } from './drag.js';
  */
 import { showPanel, hidePanel, decide } from '../../../Shared/Scripts/panels.js';
 import { ChevronRight, Ellipsis, File, Folder, FolderOpen, Bookmark, FilePlus2, FolderPlus, ClipboardPaste, FileArchive, Pencil, Scissors, Copy, Trash2, Link2, createElement } from 'lucide';
-import { fail, mutate, notify, request } from '../../../Shared/Scripts/api.js';
+import { fail, mutate, notify } from '../../../Shared/Scripts/api.js';
 import { addBookmark } from '../../Activity/Scripts/shortcuts.js';
 import { fileIcon } from './file-icon.js';
 import { copyLinks, copyPathActions } from './clipboard.js';
@@ -51,18 +53,20 @@ function isShown(entry: Entry): boolean {
     return showHidden || !entry.text.startsWith('.');
 }
 
-async function load(id: string, generation: number) {
-    const result = await request(routeUrl('files', {operation:'get_node', id:id === '/' ? '#' : id}));
+async function load(id: string, generation: number, restoreExpanded = true) {
+    const result = await folderNodes(id);
     if (generation !== version) return;
     if (id === '/') {
         children.clear();
         nodes.clear();
-        nodes.set('/', {id: '/', text: result[0].text, type: 'default', parent: '/'});
+        nodes.set('/', {id: '/', text: result.name, type: 'default', parent: '/'});
     }
-    const entries: Entry[] = id === '/' ? result[0].children : result;
+    const entries: Entry[] = result.nodes;
     entries.sort((a, b) => a.type.localeCompare(b.type) || collator.compare(a.text, b.text));
     children.set(id, entries);
     for (const entry of entries) nodes.set(entry.id, {...entry, parent: id});
+    // Expand all has its own bounded traversal. Do not recursively fetch the same branches.
+    if (!restoreExpanded) return;
     await Promise.all(entries.filter(e => e.type !== 'file' && expanded.has(e.id))
         .map(e => requestLoad(e.id, generation)));
 }
@@ -101,6 +105,7 @@ async function loadRevealedPath(id: string, generation: number): Promise<void> {
 
 /** Ignore stale folder responses if a newer refresh starts while descendants are loading. */
 async function refresh() {
+    invalidateFolders();
     const generation = ++version;
     const finish = !tree.childElementCount || tree.hasAttribute('aria-busy')
         ? showSkeleton(tree, 'Loading Explorer', 6) : undefined;
@@ -153,11 +158,11 @@ function select(node: TreeNode) {
     onSelect(node).catch(fail);
 }
 
-function button(label: string, action: () => void) {
+function button(label: string, action?: () => void) {
     const item = document.createElement('button');
     item.title = label;
     item.setAttribute('aria-label', label);
-    item.onclick = action;
+    if (action) item.onclick = action;
     return item;
 }
 
@@ -165,17 +170,18 @@ function row(node: TreeNode, level: number, match: boolean, open: boolean) {
     const {id, text, type} = node;
     const item = document.createElement('div');
     item.className = 'entry';
+    item.dataset.id = id;
     item.style.paddingInlineStart = level * 6 + 'px';
     if (id === selected) item.setAttribute('aria-current', 'true');
     if (type !== 'file') {
-        const arrow = button('Toggle ' + text, () => toggle(id));
+        const arrow = button('Toggle ' + text);
         arrow.className = 'entry-toggle';
         arrow.setAttribute('aria-expanded', String(open));
         arrow.append(createElement(ChevronRight));
         item.append(arrow);
         makeFolderDropTarget(item, () => id);
     }
-    const label = button(text, () => select(node));
+    const label = button(text);
     label.className = 'entry-name';
     const caption = document.createElement(match ? 'mark' : 'span');
     caption.textContent = text;
@@ -186,16 +192,9 @@ function row(node: TreeNode, level: number, match: boolean, open: boolean) {
         makeFileDraggable(item, () => [id]);
         makeFileDraggable(label, () => [id]);
     }
-    const more = button('Actions for ' + text, () => {
-        const rect = more.getBoundingClientRect();
-        actions(node, rect.left, rect.bottom);
-    });
+    const more = button('Actions for ' + text);
     more.className = 'entry-actions';
     more.append(createElement(Ellipsis));
-    item.oncontextmenu = event => {
-        event.preventDefault();
-        actions(node, event.clientX, event.clientY);
-    };
     item.append(label);
     if (type !== 'file') {
         item.classList.add('entry-folder');
@@ -204,7 +203,8 @@ function row(node: TreeNode, level: number, match: boolean, open: boolean) {
         for (const [kind, title, glyph] of [
             ['file', 'New file', FilePlus2], ['default', 'New folder', FolderPlus],
         ] as const) {
-            const create = button(title + ' in ' + text, () => edit(node, title, create, kind));
+            const create = button(title + ' in ' + text);
+            create.dataset.create = kind;
             create.append(createElement(glyph, {'aria-hidden':'true'}));
             controls.append(create);
         }
@@ -213,11 +213,7 @@ function row(node: TreeNode, level: number, match: boolean, open: boolean) {
         return item;
     }
     if (id !== '/') {
-        const remove = button('Delete ' + text, async () => {
-            if (await decide('Move ' + node.text + ' to private trash?', 'Move to trash', remove)) {
-                change('delete_node', {id: node.id}, node.parent);
-            }
-        });
+        const remove = button('Delete ' + text);
         remove.className = 'entry-delete';
         remove.append(createElement(Trash2, {'aria-hidden':'true'}));
         item.append(remove);
@@ -226,23 +222,71 @@ function row(node: TreeNode, level: number, match: boolean, open: boolean) {
     return item;
 }
 
+function eventNode(target: Element) {
+    return nodes.get(target.closest<HTMLElement>('.entry')?.dataset.id ?? '');
+}
+
+tree.addEventListener('contextmenu', event => {
+    const node = eventNode(event.target as Element);
+    if (!node) return;
+    event.preventDefault();
+    actions(node, event.clientX, event.clientY);
+});
+tree.addEventListener('click', async event => {
+    const control = (event.target as Element).closest('button');
+    if (!control) return;
+    const node = eventNode(control);
+    if (!node) return;
+    if (control.matches('.entry-name')) select(node);
+    else if (control.matches('.entry-toggle')) toggle(node.id);
+    else if (control.dataset.create) {
+        const kind = control.dataset.create as Entry['type'];
+        edit(node, kind === 'file' ? 'New file' : 'New folder', control, kind);
+    } else if (control.matches('.entry-delete')) {
+        if (await decide('Move ' + node.text + ' to private trash?', 'Move to trash', control)) {
+            change('delete_node', {id:node.id}, node.parent);
+        }
+    } else {
+        const rect = control.getBoundingClientRect();
+        actions(node, rect.left, rect.bottom);
+    }
+});
+
+interface TreeRow { node: TreeNode; depth: number; open: boolean; match: boolean }
+const treeRows = rowWindow<TreeRow>(tree, document.getElementById('explorer')!,
+    ({node, open}) => node.type + Number(open) + node.id,
+    ({node, depth, match, open}) => row(node, depth, match, open),
+    '.entry-name',
+    (element, {node, match}) => {
+        if (node.id === selected) element.setAttribute('aria-current', 'true');
+        else element.removeAttribute('aria-current');
+        const caption = element.querySelector('.entry-name > :last-child')!;
+        if (caption.matches('mark') !== match || caption.textContent !== node.text) {
+            const replacement = document.createElement(match ? 'mark' : 'span');
+            replacement.textContent = node.text;
+            caption.replaceWith(replacement);
+        }
+    });
+
 function render() {
-    const focused = tree.contains(document.activeElement)
-        ? document.activeElement?.closest('.entry')?.querySelector<HTMLElement>('.entry-name')?.dataset.path : null;
+    const focused = tree.contains(document.activeElement) ? eventNode(document.activeElement!) : null;
     const query = search.value.trim().toLocaleLowerCase();
-    const list = document.createDocumentFragment();
+    const rows: TreeRow[] = [];
     function visit(id: string, depth: number) {
         const node = nodes.get(id)!;
         const open = expanded.has(id) || (!!query && children.has(id));
-        list.append(row(node, depth, !!query && node.text.toLocaleLowerCase().includes(query), open));
+        rows.push({node, depth, open, match:!!query && node.text.toLocaleLowerCase().includes(query)});
         if (open) for (const child of children.get(id) ?? []) {
             if (isShown(child)) visit(child.id, depth + 1);
         }
     }
     if (nodes.size) visit('/', 0);
-    tree.replaceChildren(list);
-    if (focused) tree.querySelector<HTMLElement>(`[data-path="${CSS.escape(focused)}"]`)?.focus({preventScroll: true});
-    if (query) tree.querySelector('mark')?.scrollIntoView({block: 'nearest'});
+    const reveal = query ? rows.findIndex(row => row.match) : -1;
+    treeRows.render(rows, undefined, false, reveal);
+    if (focused && !tree.contains(document.activeElement)) {
+        tree.querySelector<HTMLElement>(`[data-path="${CSS.escape(focused.id)}"]`)?.focus({preventScroll:true});
+    }
+    if (query && reveal >= 0) tree.querySelector('mark')?.scrollIntoView({block:'nearest'});
 }
 
 async function change(operation: string, fields: Record<string, string>, destination?: string) {
@@ -359,7 +403,7 @@ export async function startTree(open: typeof onSelect, changed: typeof onChange)
             while (queue.length && generation === version) {
                 const id = queue.shift()!;
                 expanded.add(id);
-                await load(id, generation);
+                await load(id, generation, false);
                 if (generation !== version) return;
                 queue.push(...(children.get(id) ?? []).filter(entry => entry.type !== 'file' && isShown(entry)).map(entry => entry.id));
                 if (++count >= 500 && queue.length) {

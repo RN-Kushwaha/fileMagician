@@ -89,8 +89,8 @@ export default defineConfig({
                     // Group small utilities used together on workspace screens.
                     { name: 'preferences', test: /[/\\]Shared[/\\]Scripts[/\\]preferences\.js$/ },
                     { name: 'actions', test: /[/\\]Shared[/\\]Scripts[/\\](toast|clipboard|download)\.js$/ },
-                    { name: 'workspace', test: /[/\\]Shared[/\\]Scripts[/\\](api|shared|panels|sidebarResize)\.js$/ },
-                    { name: 'project-notes', test: /[/\\]Notes[/\\]Scripts[/\\](project-notes|notes-format)\.js$/ },
+                    // Keep launchers with the workspace and let dynamic imports split out the tool code.
+                    { name: 'workspace', test: /[/\\](Shared[/\\]Scripts[/\\](api|shared|panels|sidebarResize|lazyAction)|Notes[/\\]Scripts[/\\]project-notes)\.js$/ },
                     { name: 'editorSidebars', test: /[/\\]Shared[/\\]Scripts[/\\]editorSidebars\.js$/ },
                     { name: 'workspace-picker', test: /[/\\]Settings[/\\]Scripts[/\\]workspace-picker\.js$/ },
                 ] },

@@ -28,6 +28,16 @@ The browser and manager use `X-FM-View` to identify drawer responses and `X-FM-R
 
 Authenticated JavaScript uses [request()](src/Shared/Scripts/api.js) for JSON responses and [sessionFetch()](src/Shared/Scripts/session.js) for other response types. Pass write data as fields or FormData. The session helper reads the current token from the page session and sets `X-CSRF-Token` on same-origin writes. Keep tokens out of URLs and restrict search parameters to known filters. Native authenticated POST forms supply a hidden `csrf` field. The standalone public receiver has a separate authorization model.
 
+## Runtime performance
+
+The manager requests `compact=1` on folder listings. Files include their workspace ID, size, permissions, timestamps and a thumbnail flag when supported. The browser derives display names and scoped download URLs as needed. The default response still includes full metadata and URLs. Tree reads check only file types. Detailed listings use one non-following stat snapshot per entry. Image inspection and downloads resolve the authorized file separately.
+
+The [folder reader](src/Modules/Files/Scripts/folderReads.js) shares identical requests only while they are in flight and runs at most six at once. Refreshes and path changes invalidate pending lookups. The explorer, folder views and ancestor columns reuse keyed elements. Above 200 entries, [rowWindow](src/Modules/Files/Scripts/rowWindow.ts) renders the visible rows with a ten-row buffer. Selection and sorting operate on the full data. Workspace search, backup and the notes editor load on first use.
+
+Thumbnail requests check access and inspect the source before looking up a preview. The cache uses the resolved path, content digest and output format. Private state holds up to 256 slots of 32 KiB each (8 MiB total, excluding temporary writes). A collision, damaged record or change to the source causes regeneration. The cache is disposable and never stores the original file as a fallback.
+
+Read-only pages release the PHP session lock after authentication. Session expiry and revocation are checked on each request, while repeated reads within the same second skip redundant SQLite updates. Workspace locks still protect filesystem reads, writes and recovery. Schema version 3 adds a partial index for error logs in the manager’s optional private SQLite database.
+
 ## Staging and releases
 
 [StageLocation](src/Core/Storage/StageLocation.php) resolves the project first, then binds a staging identifier to a specific directory and filesystem identity. Both URL builders preserve this context for editor operations. The workspace root scopes history, checkpoints, Trash and activity. A distinct workspace version scopes CSRF tokens. The [Releases module](src/Modules/Releases/) operates on the approved live workspace. Creation, removal, publishing and rollback take the exclusive workspace configuration lock before the ordinary file lock so cleanup and activation cannot race requests from other editor sessions. Other release requests hold a shared configuration lock.

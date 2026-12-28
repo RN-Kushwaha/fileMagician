@@ -20,8 +20,11 @@ function cleanRoutes(): bool
 
 function appBase(): string
 {
+    static $base, $script;
+    if (isset($base) && $script === ($_SERVER['SCRIPT_NAME'] ?? null)) return $base;
+    $script = $_SERVER['SCRIPT_NAME'] ?? null;
     $directory = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/index.php'));
-    return rtrim(implode('/', array_map('rawurlencode', explode('/', $directory))), '/') . '/';
+    return $base = rtrim(implode('/', array_map('rawurlencode', explode('/', $directory))), '/') . '/';
 }
 
 // Production links literal asset references directly to their final paths.
@@ -58,9 +61,11 @@ function moduleRoutes(): array
 /** Route paths and readable file operations are shared with the browser. */
 function routeConfig(): array
 {
+    static $paths;
+    $paths ??= array_map(static fn(array $route) => $route['path'], moduleRoutes())
+        + ['recover'=>'forgot-password', 'imageNew'=>'image/new'];
     return [
-        'paths' => array_map(static fn(array $route) => $route['path'], moduleRoutes())
-            + ['recover'=>'forgot-password', 'imageNew'=>'image/new'],
+        'paths' => $paths,
         'project' => Projects::slug(),
         'projectId' => StageLocation::id() ?? Projects::id(),
         'stage' => StageLocation::id(),

@@ -17,7 +17,7 @@ if (PHP_SAPI !== 'cli' && !defined('FM_PUBLIC')) {
 /** Optional private SQLite store. File access and recovery also work on hosts without PDO. */
 final class Database
 {
-    public const VERSION = 2;
+    public const VERSION = 3;
     public const REMEMBER_LIFETIME = 86400;
     public const IDLE_LIFETIME = 3600;
     public const SESSION_LIFETIME = 28800;
@@ -136,6 +136,11 @@ final class Database
                 $this->pdo->exec('ALTER TABLE sessions ADD COLUMN remembered INTEGER NOT NULL DEFAULT 0');
                 $this->run('INSERT INTO schema_migrations VALUES(2,?)', [time()]);
                 $this->pdo->exec('PRAGMA user_version=2');
+            }
+            if ($version < 3) {
+                $this->pdo->exec('CREATE INDEX activity_errors ON activity_logs(scope,id) WHERE status>=400');
+                $this->run('INSERT INTO schema_migrations VALUES(3,?)', [time()]);
+                $this->pdo->exec('PRAGMA user_version=3');
             }
         });
     }

@@ -160,6 +160,66 @@ final class FilesTest extends SiteTest
         self::assertFileDoesNotExist($this->workspace . '/scratch/new.txt');
     }
 
+    public function testCompactFolderPreservesDetailsAndPathProtection(): void
+    {
+        $client = $this->signedIn();
+        $dir = $this->workspace . '/scratch';
+        mkdir($dir . '/sub');
+        file_put_contents($dir . '/a & #.txt', 'example');
+        copy(self::PROJECT . '/public/images/logo.png', $dir . '/sample.png');
+        symlink($this->home . '/state', $dir . '/link');
+        $url = '?route=uploads&directory=scratch';
+        $full = json_decode($client->request($url), true, flags:JSON_THROW_ON_ERROR);
+        $compact = json_decode($client->request($url . '&compact=1'), true, flags:JSON_THROW_ON_ERROR);
+        $tree = $client->files('get_node', ['id'=>'scratch']);
+        self::assertSame(['scratch/a & #.txt', 'scratch/sample.png', 'scratch/sub'], array_column($tree, 'id'));
+        self::assertSame(['scratch/sub'], array_column($compact['folders'], 'id'));
+        self::assertSame(['scratch/a & #.txt', 'scratch/sample.png'], array_column($compact['files'], 'id'));
+        self::assertSame($full['info']['sizeByte'], $compact['info']['sizeByte']);
+        foreach (['folders', 'files'] as $type) {
+            foreach ($compact[$type] as $index => $item) {
+                $original = $full[$type][$index];
+                self::assertSame($original['id'], $item['id']);
+                self::assertSame(isset($original['thumbnailUrl']), $item['thumbnail'] ?? false);
+                self::assertArrayNotHasKey('url', $item);
+                foreach (['sizeByte','size','permission','modifiedAt','createdAt'] as $field) {
+                    self::assertSame($original['metadata'][$field], $item['metadata'][$field]);
+                }
+            }
+        }
+        $client->request($url . '/link&compact=1', status:400);
+    }
+
+    public function testPrivateThumbnailCacheRevalidatesSourceAndRepairsCorruption(): void
+    {
+        if (!extension_loaded('gd')) self::markTestSkipped('Optional GD extension absent.');
+        $client = $this->signedIn();
+        $path = $this->workspace . '/sample.png';
+        copy(self::PROJECT . '/public/images/logo.png', $path);
+        $time = filemtime($path);
+        $url = '?route=download&id=sample.png&thumbnail=1';
+        $first = $client->request($url);
+        $slots = glob($this->home . '/state/thumb-??');
+        self::assertCount(1, $slots);
+        $slot = $slots[0];
+        self::assertSame(0600, fileperms($slot) & 0777);
+        self::assertLessThanOrEqual(32768, filesize($slot));
+        $record = file_get_contents($slot);
+        touch($slot, 1);
+        self::assertSame($first, $client->request($url));
+        clearstatcache();
+        self::assertSame(1, filemtime($slot));
+        (new Client($client->url))->request($url, status:302);
+        file_put_contents($slot, substr($record, 0, 128) . 'broken');
+        self::assertSame($first, $client->request($url));
+        self::assertSame($record, file_get_contents($slot));
+        copy(self::PROJECT . '/public/favicon-32x32.png', $path);
+        touch($path, $time);
+        self::assertNotSame($first, $client->request($url));
+        unlink($path);
+        $client->request($url, status:404);
+    }
+
     public function testUploadDownloadThumbnailAndImageRevision(): void
     {
         $client = $this->signedIn();

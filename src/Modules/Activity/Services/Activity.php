@@ -44,8 +44,10 @@ final class Activity
         $db = $this->db;
         try {
             if ($action === 'open') {
-                $db->run('INSERT OR REPLACE INTO recent_files VALUES(?,?,?)', [$db->scope, $path, time()]);
-                $db->run('DELETE FROM recent_files WHERE rowid IN (SELECT rowid FROM recent_files WHERE scope=? ORDER BY rowid DESC LIMIT -1 OFFSET 100)', [$db->scope]);
+                $db->write(function () use ($db, $path) {
+                    $db->run('INSERT OR REPLACE INTO recent_files VALUES(?,?,?)', [$db->scope, $path, time()]);
+                    $db->run('DELETE FROM recent_files WHERE rowid IN (SELECT rowid FROM recent_files WHERE scope=? ORDER BY rowid DESC LIMIT -1 OFFSET 100)', [$db->scope]);
+                });
             } elseif (in_array($action, ['move','rename','delete'], true)) {
                 $db->write(function () use ($db, $path, $target) {
                     foreach (['recent_files', 'bookmarks'] as $table) {

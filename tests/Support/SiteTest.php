@@ -38,6 +38,21 @@ abstract class SiteTest extends TestCase
         ];
     }
 
+    protected function browserEnvironment(string $engine): array
+    {
+        $env = [];
+        if ($engine === 'firefox' && PHP_OS_FAMILY === 'Darwin') {
+            $home = $this->home . '/firefox';
+            mkdir($home . '/Library/Application Support/Firefox/Profiles', 0700, true);
+            // macOS adds deny-delete ACLs when Firefox creates these folders itself.
+            mkdir($home . '/Downloads', 0700);
+            mkdir($home . '/Documents', 0700);
+            $env = ['CFFIXED_USER_HOME'=>$home, 'PLAYWRIGHT_BROWSERS_PATH'=>getenv('PLAYWRIGHT_BROWSERS_PATH')
+                ?: getenv('HOME') . '/Library/Caches/ms-playwright'];
+        }
+        return $env;
+    }
+
     protected function unpack(string $folder = ''): string
     {
         $this->root = $this->home . '/public_html';

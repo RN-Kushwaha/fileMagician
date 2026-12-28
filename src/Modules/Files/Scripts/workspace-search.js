@@ -13,7 +13,7 @@ function element(tag, text) {
 export function startWorkspaceSearch(openFile) {
     const trigger = byId('workspaceSearch');
     const api = (operation, data) => request(routeUrl('files',{operation}),data);
-    trigger.onclick = () => {
+    return () => {
         const body = workflow('Search workspace');
         const form = element('form');
         const query = element('input');
@@ -121,10 +121,4 @@ export function startWorkspaceSearch(openFile) {
         openWorkflow(trigger);
         query.focus();
     };
-    document.addEventListener('keydown',event => {
-        if (event.defaultPrevented || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) || event.code !== 'KeyP'
-            || event.target.closest('.drawer,[role="dialog"],:popover-open')) return;
-        event.preventDefault();
-        trigger.click();
-    });
 }

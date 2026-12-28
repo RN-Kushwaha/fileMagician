@@ -19,16 +19,7 @@ final class ImageLibraryTest extends SiteTest
     {
         copy(self::PROJECT . '/public/favicon-512x512.png', $this->workspace . '/sample.png');
         $site = $this->server();
-        $env = [];
-        if ($engine === 'firefox' && PHP_OS_FAMILY === 'Darwin') {
-            $home = $this->home . '/firefox';
-            mkdir($home . '/Library/Application Support/Firefox/Profiles', 0700, true);
-            mkdir($home . '/Downloads', 0700);
-            mkdir($home . '/Documents', 0700);
-            $env = ['CFFIXED_USER_HOME'=>$home, 'PLAYWRIGHT_BROWSERS_PATH'=>getenv('PLAYWRIGHT_BROWSERS_PATH')
-                ?: getenv('HOME') . '/Library/Caches/ms-playwright'];
-        }
-        $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000, env:$env));
+        $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000, env:$this->browserEnvironment($engine)));
         try {
             $browser = $driver->$engine()->launch();
             $page = $browser->newPage();

@@ -11,6 +11,7 @@ final class ServerController
 {
     public static function dispatch(): void
     {
+        session_write_close();
         $indexed = Database::open() !== null;
         $views = Activity::sections($indexed);
         $view = $_SERVER['REQUEST_METHOD'] === 'POST' ? 'server' : ($_GET['view'] ?? 'server');

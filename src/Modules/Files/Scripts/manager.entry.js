@@ -23,8 +23,7 @@ import { copyLinks, copyPathActions } from './clipboard.js';
 import { closeProfile, startProfile } from '../../Auth/Scripts/profile.js';
 import { startSettingsDrawer } from '../../../Shared/Scripts/systemView.js';
 import { allowDiscardingDrafts } from '../../../Shared/Scripts/session.js';
-import { startWorkspaceSearch } from './workspace-search.js';
-import { startWorkspaceBackup } from './workspace-backup.js';
+import { lazyAction } from '../../../Shared/Scripts/lazyAction.js';
 
 let directory = '/';
 let selection = 0;
@@ -236,13 +235,19 @@ byId('refreshHandler').onclick = () => {
     if (!byId('sourcePanel').hidden) refreshSource();
 };
 startFolders(select, () => directory);
-startWorkspaceSearch(async item => {
+lazyAction('workspaceSearch', async () => (await import('./workspace-search.js')).startWorkspaceSearch(async item => {
     try {
         await select({id:item.id, type:'file', text:item.id.split('/').at(-1), parent:parentOf(item.id)});
         goToEditorLine(item.id,item.line);
     } catch (error) { fail(error); }
+}));
+lazyAction('workspaceBackup', async () => (await import('./workspace-backup.js')).startWorkspaceBackup());
+document.addEventListener('keydown',event => {
+    if (event.defaultPrevented || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) || event.code !== 'KeyP'
+        || event.target.closest('.drawer,[role="dialog"],:popover-open')) return;
+    event.preventDefault();
+    byId('workspaceSearch').click();
 });
-startWorkspaceBackup();
 byId('new-tab').onclick = byId('newFile').onclick = async () => {
     const version = ++selection;
     try {

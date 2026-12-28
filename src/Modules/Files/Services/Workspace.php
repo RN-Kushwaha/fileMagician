@@ -67,7 +67,7 @@ final class Workspace implements RecoveryWorkspace
         }
         if (WorkspacePaths::isPrivateFormPath($path)) throw new RuntimeException('Private form storage is unavailable as a workspace.', 403);
         $this->root = $path;
-        $this->applicationPaths = WorkspacePaths::applicationPaths($path);
+        $this->applicationPaths = array_map('strtolower', WorkspacePaths::applicationPaths($path));
         // Use discovery's canonical paths before a move or delete can remove the root.
         $roots = [$path . '/library'];
         if (!defined('FM_PACKAGED')) $roots[] = State::project() . '/library/builtin';
@@ -89,9 +89,10 @@ final class Workspace implements RecoveryWorkspace
     private function isApplicationPath(string $path, bool $includeParents = false): bool
     {
         if (WorkspacePaths::isPrivateFormPath($path) || WorkspacePaths::isApplicationAsset($path)) return true;
+        $path = strtolower($path);
         foreach ($this->applicationPaths as $protected) {
-            if (WorkspacePaths::inside(strtolower($path), strtolower($protected))
-                || ($includeParents && WorkspacePaths::inside(strtolower($protected), strtolower($path)))) return true;
+            if (WorkspacePaths::inside($path, $protected)
+                || ($includeParents && WorkspacePaths::inside($protected, $path))) return true;
         }
         return false;
     }
@@ -145,26 +146,41 @@ final class Workspace implements RecoveryWorkspace
         return $id;
     }
 
-    public function listing(string $id, bool $root = false): array
+    public function listing(string $id, bool $root = false, bool $details = false, bool $compact = false): array
     {
         $dir = $this->path($id);
         if (!is_dir($dir)) {
             throw new RuntimeException('Expected a folder.', 400);
         }
         $nodes = [];
-        foreach (new \FilesystemIterator($dir) as $entry) {
-            $name = $entry->getFilename();
-            if ($entry->isLink() || in_array(strtolower($name), ['.git', '.gitkeep'], true)
-                || $this->isApplicationPath($entry->getPathname())
-                || (!$entry->isFile() && !$entry->isDir())) {
-                continue;
+        $flags = \FilesystemIterator::SKIP_DOTS | \FilesystemIterator::KEY_AS_FILENAME | \FilesystemIterator::CURRENT_AS_PATHNAME;
+        foreach (new \FilesystemIterator($dir, $flags) as $name => $path) {
+            if (in_array(strtolower($name), ['.git', '.gitkeep'], true) || $this->isApplicationPath($path)) continue;
+            // Both paths exclude links. Only the detail view needs the full stat array.
+            if ($details) {
+                $stat = @lstat($path);
+                if (!$stat) continue;
+                $type = $stat['mode'] & 0170000;
+                if ($type !== 0100000 && $type !== 0040000) continue;
+                $folder = $type === 0040000;
+            } else {
+                $type = @filetype($path);
+                if ($type !== 'file' && $type !== 'dir') continue;
+                $folder = $type === 'dir';
             }
             if (count($nodes) >= self::FOLDER_LIMIT) throw new RuntimeException('Folder exceeds 5,000 entries.', 413);
-            $folder = $entry->isDir();
-            $nodes[] = [
+            $node = [
                 'id' => $this->child($id, $name), 'text' => $name, 'children' => $folder,
                 'type' => $folder ? 'default' : 'file',
             ];
+            if ($details) {
+                $node['metadata'] = self::describeStat($node['id'], $stat, $compact);
+                // Only inspect image bytes through the fully checked workspace resolver.
+                if (!$folder && Images::supports($name) && Images::inspect($this->file($node['id']))) {
+                    $node['thumbnail'] = true;
+                }
+            }
+            $nodes[] = $node;
         }
         usort($nodes, fn($a, $b) => strnatcasecmp($a['text'], $b['text']));
         return $root ? [[
@@ -175,19 +191,40 @@ final class Workspace implements RecoveryWorkspace
 
     public function metadata(string $id): array
     {
-        $path = $this->path($id);
-        $mode = substr(sprintf('%04o', fileperms($path)), -4);
-        $flags = ['---','--x','-w-','-wx','r--','r-x','rw-','rwx'];
-        $bytes = filesize($path);
-        return [
-            'path' => $id, 'sizeByte' => $bytes, 'size' => self::size($bytes),
-            'permission' => $mode,
-            'permissionFull' => (is_dir($path) ? 'd' : '-') . $flags[$mode[1]] . $flags[$mode[2]] . $flags[$mode[3]],
-            'createdAt' => filectime($path), 'modifiedAt' => filemtime($path), 'accessedAt' => fileatime($path),
-            'created' => date('Y-m-d H:i:s', filectime($path)),
-            'modified' => date('Y-m-d H:i:s', filemtime($path)),
-            'accessed' => date('Y-m-d H:i:s', fileatime($path)),
+        return self::describePath($id, $this->path($id));
+    }
+
+    /** Read one consistent stat snapshot, after resolving the workspace path. */
+    private static function describePath(string $id, string $path): array
+    {
+        $stat = @stat($path);
+        if (!$stat) throw new RuntimeException('Item not found.', 404);
+        return self::describeStat($id, $stat, false);
+    }
+
+    private static function describeStat(string $id, array $stat, bool $compact): array
+    {
+        $mode = sprintf('%04o', $stat['mode'] & 07777);
+        $bytes = $stat['size'];
+        $info = [
+            'sizeByte'=>$bytes, 'size'=>self::size($bytes), 'permission'=>$mode,
+            'createdAt'=>$stat['ctime'], 'modifiedAt'=>$stat['mtime'],
         ];
+        if ($compact) return $info;
+        $flags = ['---','--x','-w-','-wx','r--','r-x','rw-','rwx'];
+        return $info + [
+            'path'=>$id, 'accessedAt'=>$stat['atime'],
+            'permissionFull' => (($stat['mode'] & 0170000) === 0040000 ? 'd' : '-') . $flags[$mode[1]] . $flags[$mode[2]] . $flags[$mode[3]],
+            'created' => date('Y-m-d H:i:s', $stat['ctime']),
+            'modified' => date('Y-m-d H:i:s', $stat['mtime']),
+            'accessed' => date('Y-m-d H:i:s', $stat['atime']),
+        ];
+    }
+
+    public function fileDetails(string $id): array
+    {
+        $path = $this->file($id);
+        return ['id'=>$id, 'metadata'=>self::describePath($id, $path), 'thumbnail'=>Images::inspect($path) !== null];
     }
 
     public static function size(int $bytes): string
@@ -207,7 +244,7 @@ final class Workspace implements RecoveryWorkspace
             return ['type' => 'folder', 'content' => $id];
         }
         $type = strtolower(pathinfo($path, PATHINFO_EXTENSION));
-        $info = $this->metadata($id);
+        $info = self::describePath($id, $path);
         $content = \routeUrl('download', ['preview'=>'1', 'id'=>$id]);
         $editable = in_array($type, self::TEXT, true);
         if ($editable) {

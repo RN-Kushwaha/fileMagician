@@ -1,3 +1,5 @@
+import { rowWindow } from '../../Files/Scripts/rowWindow';
+import { folderNodes, folderListing } from '../../Files/Scripts/folderReads.js';
 import { projectId, routeUrl, withSettingsState } from '../../../Shared/Scripts/routes.js';
 import { configureFileDrag, highlightFileDropAt, isInternalFileDrag, makeFileDraggable, makeFolderDropTarget, retargetFileDrop } from '../../Files/Scripts/drag.js';
 /** Folder navigation, selection, toolbar actions and external file drops. */
@@ -250,7 +252,6 @@ function updateSelection() {
 }
 
 function syncSelection() {
-    const byPath = new Map(visible.map(item => [item.id, item]));
     for (const row of list.querySelectorAll('.folderItem')) {
         const item = byPath.get(row.dataset.id);
         const checked = !!item?.checked;
@@ -309,7 +310,7 @@ async function pasteItems(target = directory) {
     let destinationEntries = entries;
     if (target !== directory) {
         try {
-            const {files, folders} = await request(routeUrl('uploads', {directory:target}));
+            const {files, folders} = await folderListing(target);
             destinationEntries = [...folders, ...files];
         } catch (error) { fail(error); return; }
     }
@@ -370,7 +371,7 @@ function showContext(file, x, y) {
     const chosen = selected();
     if (file) {
         if (chosen.length === 1) add('Open', FolderOpen, () => openItem(file));
-        if (chosen.length === 1 && !file.folder) add('Download', Download, () => { const link = document.createElement('a'); link.href = file.url; link.download = file.name; link.click(); });
+        if (chosen.length === 1 && !file.folder) add('Download', Download, () => { const link = document.createElement('a'); link.href = routeUrl('download', {id:file.id}); link.download = file.name; link.click(); });
         if (chosen.length === 1) add('Bookmark', Bookmark, () => addBookmark(file.id).then(() => notify('Bookmarked ' + file.name)).catch(fail));
         add('Cut', Scissors, () => { clipboard = {items:chosen.slice(), cut:true}; });
         add('Copy', Copy, () => { clipboard = {items:chosen.slice(), cut:false}; });
@@ -407,7 +408,6 @@ function itemRow(file) {
     check.value = file.id;
     check.checked = !!file.checked;
     check.setAttribute('aria-label', 'Select ' + file.name);
-    check.onchange = () => { file.checked = check.checked; selectionAnchor = file.id; syncSelection(); };
     const open = document.createElement('button');
     open.className = 'itemName';
     open.title = file.name;
@@ -424,31 +424,18 @@ function itemRow(file) {
     if (file.folder) makeFolderDropTarget(row, () => file.id);
     open.setAttribute('aria-pressed', String(!!file.checked));
     open.setAttribute('aria-description', itemDescription(file));
-    open.onclick = event => clickItem(file, event);
-    open.ondblclick = event => doubleClickItem(file, event);
-    open.onkeydown = event => {
-        if (event.key === 'Enter') { event.preventDefault(); openItem(file); }
-        else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
-            event.preventDefault();
-            const rect = open.getBoundingClientRect();
-            showContext(file, rect.left, rect.bottom);
-        }
-    };
-    row.oncontextmenu = event => { event.preventDefault(); event.stopPropagation(); showContext(file, event.clientX, event.clientY); };
-    row.onclick = event => { if (!event.target.closest('button, a, input, video, audio')) clickItem(file, event); };
-    row.ondblclick = event => { if (!event.target.closest('button, a, input, video, audio')) doubleClickItem(file, event); };
     const caption = document.createElement('span');
     caption.textContent = file.name;
-    if (file.thumbnailUrl) {
+    if (file.thumbnail) {
         const image = new Image();
         image.loading = 'lazy';
         image.draggable = false;
         image.alt = '';
-        image.src = file.thumbnailUrl;
+        image.src = routeUrl('download', {id:file.id, thumbnail:'1'});
         open.append(image);
     } else open.append(file.folder ? createElement(Folder) : fileIcon(file.name));
     open.append(caption);
-    const remove = control('Delete ' + file.name, Trash2, () => removeItems([file]));
+    const remove = control('Delete ' + file.name, Trash2, null);
     remove.className = 'itemDelete';
     const nameCell = document.createElement('div');
     nameCell.className = 'itemNameCell';
@@ -482,7 +469,7 @@ function itemRow(file) {
     if (file.folder) actions.append(createElement(ChevronRight, {class:'folderArrow'}));
     else {
         const download = document.createElement('a');
-        download.href = file.url;
+        download.href = routeUrl('download', {id:file.id});
         download.download = file.name;
         download.title = 'Download ' + file.name;
         download.setAttribute('aria-label', download.title);
@@ -529,22 +516,23 @@ function listHeader() {
     return header;
 }
 
-function render() {
+let byPath = new Map();
+const folderRows = rowWindow(list, list, item => item.id, itemRow, '.itemName');
+function render(reset = false) {
     const query = search.value.trim().toLowerCase();
     visible = entries.filter(item => (hiddenFiles || !item.name.startsWith('.')) &&
         item.name.toLowerCase().includes(query) && matchesType(item)).sort(compareItems);
     const included = new Set(visible);
     for (const item of entries) if (!included.has(item)) item.checked = false;
     if (!visible.some(item => item.id === selectionAnchor)) selectionAnchor = undefined;
-    const rows = visible.map(itemRow);
-    if (!rows.length) {
+    folderRows.render(visible, listHeader(), reset);
+    if (!visible.length) {
         const empty = document.createElement('p');
         empty.className = 'folderEmpty';
         empty.textContent = entries.length ? 'No matching items.' : 'This folder is empty.';
-        rows.push(empty);
+        list.append(empty);
     }
-    list.replaceChildren(listHeader(), ...rows);
-    updateSelection();
+    syncSelection();
 }
 
 /** Reuse shared parent columns when the user moves along or between branches. */
@@ -561,37 +549,15 @@ async function prepareColumns(id, refresh = false) {
         column.dataset.directory = parent;
         if (!previous) makeFolderDropTarget(column, () => column.dataset.directory);
         if (Number.isFinite(columnWidths[parent])) column.style.flexBasis = Math.max(120, Math.min(800, columnWidths[parent])) + 'px';
-        const active = previous?.querySelector('[aria-current]')?.dataset.pathId;
+        const active = columnLists.get(previous)?.child;
         const hiddenBranchChanged = !hiddenFiles && active !== child &&
             [active, child].some(path => path?.split('/').at(-1).startsWith('.'));
         if (previous && !refresh && !previous.dataset.error && !hiddenBranchChanged) return {column,child};
         try {
-            const nodes = await request(routeUrl('files', {operation:'get_node', id:parent}));
+            const {nodes} = await folderNodes(parent, refresh);
             const choices = nodes.filter(node => hiddenFiles || !node.text.startsWith('.') || node.id === child);
             choices.sort((a,b) => a.type.localeCompare(b.type));
-            const rows = choices.map(node => {
-                const folder = node.type !== 'file';
-                const button = control(node.text, Folder, () => folder ? visit(node.id) : openNode({...node,parent}).catch(fail));
-                button.dataset.pathId = node.id;
-                makeFileDraggable(button, () => [node.id]);
-                if (folder) makeFolderDropTarget(button, () => node.id);
-                if (!folder) button.replaceChildren(fileIcon(node.id));
-                const name = document.createElement('span');
-                name.textContent = node.text;
-                button.append(name);
-                if (folder) button.append(createElement(ChevronRight));
-                button.oncontextmenu = async event => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    const {clientX, clientY} = event;
-                    await visit(parent);
-                    if (directory !== parent) return;
-                    const item = visible.find(entry => entry.id === node.id);
-                    if (item) showContext(item, clientX, clientY);
-                };
-                return button;
-            });
-            return {column,child,rows};
+            return {column,child,choices};
         } catch (error) {
             return {column,child,error:error.message};
         }
@@ -683,29 +649,70 @@ function addColumnGrip(column) {
     column.prepend(grip);
 }
 
+function columnButton(node, parent) {
+    const folder = node.type !== 'file';
+    const button = control(node.text, Folder, () => folder ? visit(node.id) : openNode({...node,parent}).catch(fail));
+    button.dataset.pathId = node.id;
+    makeFileDraggable(button, () => [node.id]);
+    if (folder) makeFolderDropTarget(button, () => node.id);
+    if (!folder) button.replaceChildren(fileIcon(node.id));
+    const name = document.createElement('span');
+    name.textContent = node.text;
+    button.append(name);
+    if (folder) button.append(createElement(ChevronRight));
+    button.oncontextmenu = async event => {
+        event.preventDefault();
+        event.stopPropagation();
+        const {clientX, clientY} = event;
+        await visit(parent);
+        if (directory !== parent) return;
+        const item = visible.find(entry => entry.id === node.id);
+        if (item) showContext(item, clientX, clientY);
+    };
+    return button;
+}
+
+const columnLists = new WeakMap();
 function displayColumns(columns) {
-    columns.forEach(({column, child, rows, error}, index) => {
+    columns.forEach(({column, child, choices, error}, index) => {
         if (ancestors.children[index] !== column) ancestors.insertBefore(column, ancestors.children[index] ?? null);
         if (error) {
             column.dataset.error = 'true';
             column.textContent = error;
-        } else if (rows) {
-            delete column.dataset.error;
-            column.replaceChildren(columnHeader(column.dataset.directory), ...rows);
-            addColumnGrip(column);
+            columnLists.get(column)?.rows.dispose();
+            columnLists.delete(column);
+            return;
         }
-        const active = [...column.children].find(button => button.dataset.pathId === child);
-        const old = column.querySelector('[aria-current]');
-        if (old !== active) {
-            old?.removeAttribute('aria-current');
-            active?.setAttribute('aria-current','true');
-            if (active && rows) {
-                column.scrollTop = active.getBoundingClientRect().top - column.getBoundingClientRect().top
-                    + column.scrollTop - column.clientHeight / 2;
-            }
+        let state = columnLists.get(column);
+        if (!state) {
+            delete column.dataset.error;
+            const parent = column.dataset.directory;
+            const body = document.createElement('div');
+            column.replaceChildren(columnHeader(parent), body);
+            addColumnGrip(column);
+            state = {rows:rowWindow(body, column, node => node.id, node => columnButton(node, parent),
+                '[data-path-id]', (button, node) => {
+                    if (node.id === state.child) button.setAttribute('aria-current', 'true');
+                    else button.removeAttribute('aria-current');
+                })};
+            columnLists.set(column, state);
+        }
+        if (!choices && state.child === child) return;
+        state.child = child;
+        if (choices) state.choices = choices;
+        const reveal = state.choices.findIndex(node => node.id === child);
+        state.rows.render(state.choices, undefined, !!choices, reveal);
+        const active = column.querySelector('[aria-current]');
+        if (active && choices) {
+            column.scrollTop = active.getBoundingClientRect().top - column.getBoundingClientRect().top
+                + column.scrollTop - column.clientHeight / 2;
         }
     });
-    while (ancestors.children.length > columns.length) ancestors.lastElementChild.remove();
+    while (ancestors.children.length > columns.length) {
+        const column = ancestors.lastElementChild;
+        columnLists.get(column)?.rows.dispose();
+        column.remove();
+    }
     if (columns.length) browser.scrollLeft = browser.scrollWidth;
 }
 
@@ -716,7 +723,6 @@ async function renderColumns(refresh = false) {
 }
 
 function updateItemDescriptions() {
-    const byPath = new Map(entries.map(item => [item.id, item]));
     for (const row of list.querySelectorAll('.folderItem')) {
         const item = byPath.get(row.dataset.id);
         if (item) row.querySelector('.itemName').setAttribute('aria-description', itemDescription(item));
@@ -726,6 +732,7 @@ function updateItemDescriptions() {
 function setView(mode) {
     view = mode;
     browser.dataset.view = mode;
+    folderRows.measure();
     updateItemDescriptions();
     localStorage.setItem('folderView', mode);
     const button = byId('folderViewButton');
@@ -751,7 +758,7 @@ export async function showFolder(id, {current = () => true, historyIndex, refres
     }, 220);
     try {
         const [{files, folders, info}, columns] = await Promise.all([
-            request(routeUrl('uploads', {directory:id})),
+            folderListing(id, refresh),
             prepareColumns(id, refresh),
         ]);
         if (!latest()) return false;
@@ -759,13 +766,14 @@ export async function showFolder(id, {current = () => true, historyIndex, refres
         recordLocation(id, 'default', historyIndex);
         directory = id;
         entries = [...folders,...files];
+        byPath = new Map(entries.map(item => [item.id, item]));
         updateTypeOptions();
         folderInfo = info;
         folderDetails = describeFolder(info);
         show('uploader', folderDetails);
         renderFolderPath(id);
-        render();
         if (changed) list.scrollTop = 0;
+        render(true);
         if (columnsVersion === columnVersion) displayColumns(columns);
         else renderColumns(refresh);
         return true;
@@ -996,7 +1004,7 @@ export function startFolders(select, getDirectory) {
         if (search.hidden) { search.value = ''; render(); }
         else search.focus();
     });
-    search.oninput = render;
+    search.oninput = () => render();
     search.onkeydown = event => { if (event.key === 'Escape') find.click(); };
     all.append(createElement(SquareCheck, {'aria-hidden':'true'}));
     all.onclick = () => {
@@ -1005,16 +1013,32 @@ export function startFolders(select, getDirectory) {
         selectionAnchor = choose ? visible[0]?.id : undefined;
         syncSelection();
     };
+    const eventItem = event => byPath.get(event.target.closest('.folderItem')?.dataset.id);
+    const nameOrBackground = target => target.closest('.itemName') || !target.closest('button, a, input, video, audio');
+    list.onchange = event => {
+        const file = eventItem(event);
+        if (!file || !event.target.matches('.folderCheck')) return;
+        file.checked = event.target.checked;
+        selectionAnchor = file.id;
+        syncSelection();
+    };
+    list.ondblclick = event => {
+        const file = eventItem(event);
+        if (file && nameOrBackground(event.target)) doubleClickItem(file, event);
+    };
     list.onclick = event => {
+        const file = eventItem(event);
+        if (file && event.target.closest('.itemDelete')) return removeItems([file]);
+        if (file && nameOrBackground(event.target)) return clickItem(file, event);
         if (event.target !== list) return;
         visible.forEach(item => { item.checked = false; });
         selectionAnchor = undefined;
         syncSelection();
     };
     list.oncontextmenu = event => {
-        if (event.target.closest('.folderItem')) return;
         event.preventDefault();
-        showContext(null, event.clientX, event.clientY);
+        event.stopPropagation();
+        showContext(eventItem(event) ?? null, event.clientX, event.clientY);
     };
     const breadcrumbs = byId('folderName');
     dismissContextMenu(contextMenu);
@@ -1033,6 +1057,16 @@ export function startFolders(select, getDirectory) {
         showBreadcrumbContext(crumb, left, bottom);
     };
     list.addEventListener('keydown', event => {
+        const file = eventItem(event);
+        if (file && event.target.matches('.itemName')) {
+            if (event.key === 'Enter') { event.preventDefault(); openItem(file); return; }
+            if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+                event.preventDefault();
+                const rect = event.target.getBoundingClientRect();
+                showContext(file, rect.left, rect.bottom);
+                return;
+            }
+        }
         if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
             if (event.key === 'Escape') {
                 visible.forEach(item => { item.checked = false; });

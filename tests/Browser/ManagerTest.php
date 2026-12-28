@@ -35,17 +35,7 @@ final class ManagerTest extends SiteTest
         mkdir($this->folder);
         $provider = $this->terminalFixture();
         $site = $this->server(['FM_TERMINAL_URL'=>$provider], hosting:true, prefix:'manager/');
-        $env = [];
-        if ($engine === 'firefox' && PHP_OS_FAMILY === 'Darwin') {
-            $home = $this->home . '/firefox';
-            mkdir($home . '/Library/Application Support/Firefox/Profiles', 0700, true);
-            // macOS adds deny-delete ACLs when Firefox creates these folders itself.
-            mkdir($home . '/Downloads', 0700);
-            mkdir($home . '/Documents', 0700);
-            $env = ['CFFIXED_USER_HOME'=>$home, 'PLAYWRIGHT_BROWSERS_PATH'=>getenv('PLAYWRIGHT_BROWSERS_PATH')
-                ?: getenv('HOME') . '/Library/Caches/ms-playwright'];
-        }
-        $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:15000, env:$env));
+        $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:15000, env:$this->browserEnvironment($engine)));
         try {
             $browser = $driver->$engine()->launch();
             $page = $this->page = $browser->newContext(['deviceScaleFactor'=>2])->newPage();

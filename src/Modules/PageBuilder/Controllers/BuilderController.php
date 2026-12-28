@@ -9,6 +9,7 @@ final class BuilderController
 {
     public static function dispatch(): void
     {
+        session_write_close();
         $builderProject = Projects::name();
         $builderScope = $builderProject === null || ($_GET['scope'] ?? null) === 'account' ? 'account' : 'project';
         $builderContext = $builderScope === 'account' ? 'Account sandbox' : $builderProject;
