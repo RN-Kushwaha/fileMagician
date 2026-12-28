@@ -23,20 +23,27 @@ final class WorkspaceSearch
     public function search(string $term, bool $text): array
     {
         $this->validate($term);
+        $index = $text ? new SearchIndex($this->workspace->path('/'), $term) : null;
         $results = [];
-        foreach ($this->files('/') as $id) {
+        foreach ($this->files('/') as $id => $path) {
             if (!$text) {
                 if (stripos($id, $term) === false) continue;
                 $results[] = ['id'=>$id];
             } else {
-                $content = $this->readText($id);
-                if ($content === null || !str_contains($content, $term)) continue;
-                $offset = strpos($content, $term);
-                $prefix = substr($content, 0, $offset);
-                $results[] = ['id'=>$id, 'line'=>substr_count($prefix, "\n") + 1, 'matches'=>substr_count($content, $term)];
+                $stat = $this->eligible($id, $path);
+                if (!$stat) continue;
+                $hit = $index->lookup($id, $stat, static function () use ($path, $term) {
+                    $content = self::content($path);
+                    if ($content === null) return null;
+                    if (($offset = strpos($content, $term)) === false) return [];
+                    return [substr_count($content, "\n", 0, $offset) + 1, substr_count($content, $term)];
+                });
+                if (!$hit) continue;
+                $results[] = ['id'=>$id, 'line'=>$hit[0], 'matches'=>$hit[1]];
             }
             if (count($results) === self::RESULT_LIMIT) { $this->limited = true; break; }
         }
+        $index?->save();
         return ['results'=>$results,'limited'=>$this->limited];
     }
 
@@ -45,8 +52,8 @@ final class WorkspaceSearch
         $this->validate($term, $replacement);
         $files = [];
         $bytes = 0;
-        foreach ($this->files('/') as $id) {
-            $content = $this->readText($id);
+        foreach ($this->files('/') as $id => $path) {
+            $content = $this->eligible($id, $path) ? self::content($path) : null;
             if ($content === null || !str_contains($content, $term)) continue;
             $change = $this->replacement($content, $term, $replacement);
             if ($change === $content) continue;
@@ -139,13 +146,13 @@ final class WorkspaceSearch
             try {
                 $id = $this->workspace->child($directory,$entry->getFilename());
                 if ($this->ignored($id)) continue;
-                $this->workspace->path($id);
+                $path = $this->workspace->path($id);
             } catch (RuntimeException $error) {
                 if (!in_array($error->getCode(),[400,403,404,413],true)) throw $error;
                 continue;
             }
             if ($entry->isDir()) yield from $this->files($id);
-            elseif ($entry->isFile()) yield $id;
+            elseif ($entry->isFile()) yield $id => $path;
             if ($this->limited) return;
         }
     }
@@ -154,14 +161,25 @@ final class WorkspaceSearch
     {
         if ($this->ignored($id)) return null;
         $path = $this->workspace->file($id);
+        return $this->eligible($id, $path) ? self::content($path) : null;
+    }
+
+    private function eligible(string $id, string $path): ?array
+    {
         try { Workspace::textData($id, ''); }
         catch (RuntimeException $error) {
             if ($error->getCode() === 415) return null;
             throw $error;
         }
-        $size = filesize($path);
-        if ($size === false || $size > self::FILE_BYTES || $this->bytes + $size > self::SEARCH_BYTES) return null;
-        $this->bytes += $size;
+        $stat = @stat($path);
+        if (!$stat || !is_readable($path) || $stat['size'] > self::FILE_BYTES
+            || $this->bytes + $stat['size'] > self::SEARCH_BYTES) return null;
+        $this->bytes += $stat['size'];
+        return $stat;
+    }
+
+    private static function content(string $path): ?string
+    {
         $content = file_get_contents($path, false, null, 0, self::FILE_BYTES + 1);
         return $content !== false && strlen($content) <= self::FILE_BYTES
             && !str_contains($content,"\0") && preg_match('//u',$content) === 1 ? $content : null;

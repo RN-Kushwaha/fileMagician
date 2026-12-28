@@ -23,6 +23,6 @@ final class UploadController
             return $uploads->receive($_POST['directory'] ?? $_GET['directory'] ?? '/', $_FILES['files'] ?? [],
                 !empty($_POST['stage']) || Projects::mode() === 'live',
                 ImageEdits::sceneUpload($_FILES['imageScene'] ?? null));
-        });
+        }, $_SERVER['REQUEST_METHOD'] === 'GET');
     }
 }

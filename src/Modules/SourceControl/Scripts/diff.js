@@ -1,103 +1,75 @@
-// Keep long identical regions as slices of the input. Only split the changed
-// region into individual lines if its alignment fits the comparison budget.
-function lineCount(text) {
-    let lines = text.length && !text.endsWith('\n') ? 1 : 0;
-    for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) lines++;
-    return lines;
+import { diffPages, lineDiff } from './diffModel.js';
+import workerUrl from 'virtual:entry-url/diff-worker';
+
+export { lineDiff, diffPages };
+
+export function backgroundDiff(before, after) {
+    return before.length + after.length >= 131072 && typeof Worker !== 'undefined';
 }
 
-export function lineDiff(before, after) {
-    if (before === after) return before ? [{type:' ', text:before}] : [];
-    const groups = [];
-    function append(type, text) {
-        if (!text) return;
-        const last = groups.at(-1);
-        if (last?.type === type) last.text += text;
-        else groups.push({type, text});
-    }
-    let prefix = 0;
-    while (prefix < Math.min(before.length, after.length) && before.charCodeAt(prefix) === after.charCodeAt(prefix)) prefix++;
-    const start = prefix ? before.lastIndexOf('\n', prefix - 1) + 1 : 0;
-    let leftEnd = before.length, rightEnd = after.length;
-    while (leftEnd > start && rightEnd > start && before.charCodeAt(leftEnd - 1) === after.charCodeAt(rightEnd - 1)) {
-        leftEnd--;
-        rightEnd--;
-    }
-    // A shared suffix can start midway through different lines.
-    if ((leftEnd > 0 && before[leftEnd - 1] !== '\n') || (rightEnd > 0 && after[rightEnd - 1] !== '\n')) {
-        const newline = before.indexOf('\n', leftEnd);
-        const skip = (newline < 0 ? before.length : newline + 1) - leftEnd;
-        leftEnd += skip;
-        rightEnd += skip;
-    }
-
-    append(' ', before.slice(0, start));
-    const oldText = before.slice(start, leftEnd), newText = after.slice(start, rightEnd);
-    const height = lineCount(oldText), width = lineCount(newText);
-    if (height && width && (height + 1) * (width + 1) <= 1000000 && Math.max(height, width) <= 20000) {
-        const split = text => text.match(/[^\n]*\n|[^\n]+$/g);
-        const left = split(oldText), right = split(newText);
-        const stride = width + 1;
-        const lengths = new Uint32Array((height + 1) * stride);
-        for (let i = height - 1; i >= 0; i--) {
-            for (let j = width - 1; j >= 0; j--) {
-                const k = i * stride + j;
-                lengths[k] = left[i] === right[j] ? lengths[k+stride+1] + 1
-                    : Math.max(lengths[k+stride], lengths[k+1]);
-            }
-        }
-        let i = 0, j = 0;
-        while (i < height || j < width) {
-            const k = i * stride + j;
-            if (i < height && j < width && left[i] === right[j]) {
-                append(' ', left[i++]);
-                j++;
-            } else if (j === width || (i < height && lengths[k+stride] >= lengths[k+1])) {
-                append('-', left[i++]);
-            } else append('+', right[j++]);
-        }
-    } else {
-        append('-', oldText);
-        append('+', newText);
-    }
-    append(' ', before.slice(leftEnd));
-    return groups;
+// Serialize large jobs so a multi-file review never starts one worker per file.
+let queue = Promise.resolve(), worker, idle;
+function stopWorker() {
+    worker?.terminate();
+    worker = null;
 }
-
-// Bound both line count and text length on screen, including minified files
-// with a single very long line. Keep offsets so pages can be opened directly.
-export function diffPages(groups) {
-    const pages = [];
-    let firstChange = -1, chars = 0, lines = 0;
-    for (const {type, text} of groups) {
-        let offset = 0;
-        let newline = text.indexOf('\n');
-        while (offset < text.length) {
-            if (!chars) pages.push([]);
-            const start = offset;
-            let limit = Math.min(text.length, offset + 65536 - chars);
-            // Keep UTF-16 surrogate pairs together when splitting a long line.
-            if (limit < text.length && text.charCodeAt(limit) >= 0xdc00 && text.charCodeAt(limit) <= 0xdfff) {
-                if (limit - offset === 1) { chars = lines = 0; continue; }
-                limit--;
+export function compareLarge(before, after, paginate, current) {
+    const job = queue.then(async () => {
+        if (!current()) return;
+        clearTimeout(idle);
+        let timeout;
+        try {
+            worker ??= new Worker(workerUrl, {type:'module'});
+            const result = await new Promise((resolve, reject) => {
+                timeout = setTimeout(reject, 12000);
+                worker.onerror = worker.onmessageerror = reject;
+                worker.onmessage = event => resolve(event.data);
+                worker.postMessage({before, after, paginate});
+            });
+            if (!current()) return;
+            // The worker returns offsets. Reuse the editor's strings instead of copying them back.
+            const ranges = paginate ? result.ranges : result;
+            for (const part of ranges) {
+                const source = part.type === '+' ? after : before;
+                part.text = source.slice(part.start, part.end);
             }
-            while (newline >= 0 && newline < limit) {
-                const end = newline + 1;
-                newline = text.indexOf('\n', end);
-                if (++lines === 400) { limit = end; break; }
+            if (paginate) for (const page of result.pages) {
+                for (const part of page) part.text = ranges[part.group].text;
             }
-            offset = limit;
-            if (type !== ' ' && firstChange < 0) firstChange = pages.length - 1;
-            pages.at(-1).push({type, text, start, end:offset});
-            chars += offset - start;
-            if (chars >= 65536 || lines >= 400) chars = lines = 0;
+            return result;
+        } catch {
+            stopWorker();
+            if (!current()) return;
+            const groups = lineDiff(before, after);
+            return paginate ? diffPages(groups) : groups;
+        } finally {
+            clearTimeout(timeout);
+            if (worker) {
+                worker.onerror = worker.onmessageerror = worker.onmessage = null;
+                idle = setTimeout(stopWorker, 15000);
+            }
         }
-    }
-    return {pages, firstChange:Math.max(firstChange, 0)};
+    });
+    queue = job.then(() => {}, () => {});
+    return job;
 }
 
 export function renderDiff(container, before, after) {
-    const {pages, firstChange} = diffPages(lineDiff(before, after));
+    if (backgroundDiff(before, after)) {
+        const pending = document.createElement('span');
+        pending.setAttribute('role','status');
+        pending.textContent = 'Comparing…';
+        container.append(pending);
+        compareLarge(before, after, true, () => pending.parentNode === container).then(result => {
+            if (!result || pending.parentNode !== container) return;
+            const fragment = document.createDocumentFragment();
+            displayPages(fragment, result);
+            pending.replaceWith(fragment);
+        });
+    } else displayPages(container, diffPages(lineDiff(before, after)));
+}
+
+function displayPages(container, {pages, firstChange}) {
     if (!pages.length) {
         container.append(Object.assign(document.createElement('p'), {textContent:'Empty file.'}));
         return;

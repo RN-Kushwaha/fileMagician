@@ -2,7 +2,7 @@
 // Keep row offsets for virtual rendering, even for files with hundreds of thousands of lines.
 import { byId } from '../../../Shared/Scripts/api.js';
 import { showPanel } from '../../../Shared/Scripts/panels.js';
-import { lineDiff } from './diff.js';
+import { backgroundDiff, compareLarge, lineDiff } from './diff.js';
 
 const panel = byId('splitDiff');
 const grip = byId('diffGrip');
@@ -105,7 +105,7 @@ function addLine(side, text, number, kind) {
 }
 
 const renderedDiffs = new WeakMap();
-export function drawSplit(before, after, controls = {}) {
+export async function drawSplit(before, after, controls = {}) {
     const left = controls.left || byId('diffLeft'), right = controls.right || byId('diffRight');
     const previous = controls.previous || byId('diffPrevious'), next = controls.next || byId('diffNext');
     const status = controls.status || byId('diffPosition');
@@ -118,7 +118,15 @@ export function drawSplit(before, after, controls = {}) {
         status.textContent = 'Text preview limit is 1 MiB per version.';
         return;
     }
-    const blocks = pairedBlocks(lineDiff(before,after));
+    let groups;
+    if (backgroundDiff(before, after)) {
+        const cancel = () => renderedDiffs.delete(left);
+        renderedDiffs.set(left, cancel);
+        status.textContent = 'Comparing…';
+        groups = await compareLarge(before, after, false, () => renderedDiffs.get(left) === cancel);
+        if (!groups || renderedDiffs.get(left) !== cancel) return;
+    } else groups = lineDiff(before,after);
+    const blocks = pairedBlocks(groups);
     const start = {index:0, a:0, b:0, left:1, right:1, row:0};
     const checkpoints = [{...start}], end = {...start};
     walk(blocks, end, null, state => checkpoints.push(state));
@@ -198,6 +206,8 @@ export function showDiff(title, label, content, choices, trigger, compareToEdito
 }
 
 panel.addEventListener('close', () => {
+    renderedDiffs.get(left)?.();
+    renderedDiffs.delete(left);
     target.onchange = previous.onclick = next.onclick = null;
     target.replaceChildren();
     left.replaceChildren();

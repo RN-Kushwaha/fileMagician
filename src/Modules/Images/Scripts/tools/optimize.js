@@ -6,6 +6,8 @@ import { showPanel, hidePanel } from '../../../../Shared/Scripts/panels.js';
 import { byId, notify } from '../../../../Shared/Scripts/api.js';
 import { downloadCopy, saveCopy } from '../../../../Shared/Scripts/shared.js';
 
+const cleanups = new WeakMap();
+
 export function enableOptimization(id, originalSize, snapshot) {
     const dialog = byId('optimizer');
     const format = byId('exportFormat');
@@ -14,12 +16,20 @@ export function enableOptimization(id, originalSize, snapshot) {
     const status = byId('exportSize');
     const save = byId('exportCopy');
     const download = byId('exportDownload');
-    let source, blob, name;
-    let version = 0;
-    function encode() {
-        const request = ++version;
+    cleanups.get(dialog)?.();
+    let source, blob, name, frame, encoding = false, version = 0;
+    // Keep one source and at most one encode in flight during slider drags.
+    function schedule() {
+        version++;
+        blob = null;
         save.disabled = download.disabled = true;
         quality.disabled = format.value === 'png';
+        if (!encoding && !frame) frame = requestAnimationFrame(encode);
+    }
+    function encode() {
+        frame = 0;
+        if (!source) return;
+        const request = version;
         if (!width.checkValidity()) {
             status.textContent = 'Use a width between 1 and ' + source.width + ' px.';
             return;
@@ -36,8 +46,14 @@ export function enableOptimization(id, originalSize, snapshot) {
         ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
         status.textContent = 'Encoding…';
         const mime = 'image/' + format.value;
+        const dimensions = canvas.width + ' × ' + canvas.height;
+        encoding = true;
         canvas.toBlob(result => {
-            if (request !== version) return;
+            encoding = false;
+            if (request !== version) {
+                if (source) schedule();
+                return;
+            }
             if (!result || result.type !== mime) {
                 status.textContent = 'This format is unavailable. Try PNG or JPEG.';
                 return;
@@ -45,10 +61,12 @@ export function enableOptimization(id, originalSize, snapshot) {
             blob = result;
             name = id.split('/').pop().replace(/\.[^.]+$/, '') + '-optimized.' + format.value;
             const size = n => (n / 1024).toFixed(1) + ' KiB';
-            status.textContent = canvas.width + ' × ' + canvas.height + ' · '
+            status.textContent = dimensions + ' · '
                 + (originalSize === null ? '' : size(originalSize) + ' → ') + size(blob.size);
             save.disabled = download.disabled = false;
         }, mime, quality.valueAsNumber / 100);
+        // toBlob takes a snapshot before returning.
+        canvas.width = canvas.height = 0;
     }
     const trigger = byId('optimize');
     trigger.onclick = () => {
@@ -57,11 +75,23 @@ export function enableOptimization(id, originalSize, snapshot) {
         width.value = width.max = source.width;
         showPanel(dialog, trigger);
         width.focus();
-        encode();
+        schedule();
     };
     dialog.querySelector('form').onsubmit = event => event.preventDefault();
-    dialog.addEventListener('close', () => { version++; source = blob = null; });
-    dialog.oninput = encode;
+    function release() {
+        version++;
+        cancelAnimationFrame(frame);
+        frame = 0;
+        if (source) source.width = source.height = 0;
+        source = blob = null;
+    }
+    dialog.addEventListener('closing', release);
+    cleanups.set(dialog, () => {
+        if (dialog.hasAttribute('open')) hidePanel(dialog);
+        dialog.removeEventListener('closing', release);
+        release();
+    });
+    dialog.oninput = schedule;
     download.onclick = () => downloadCopy(name, blob);
     save.onclick = async () => {
         save.disabled = true;

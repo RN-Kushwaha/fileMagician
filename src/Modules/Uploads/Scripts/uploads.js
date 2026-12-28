@@ -9,7 +9,7 @@ import {
     FileArchive, ArchiveRestore, Link2, ChevronDown, Search, Download, ChevronRight, EllipsisVertical, ListChecks, Scissors, ClipboardPaste, Bookmark, FolderOpen, SquareCheck
 } from 'lucide';
 import { decide } from '../../../Shared/Scripts/panels.js';
-import { askName, refreshTree } from '../../Files/Scripts/tree.ts';
+import { askName, refreshTree, seedBranch } from '../../Files/Scripts/tree.ts';
 import { byId, csrf, fail, fileEvents, metadata, metadataDates, mutate, notify, numericPermission, placeRefreshButton, request, setStatusDetails, show, statusSeparator } from '../../../Shared/Scripts/api.js';
 import { showSkeleton } from '../../../Shared/Scripts/loading.js';
 import { dismissContextMenu } from '../../../Shared/Scripts/overlay-motion.js';
@@ -757,11 +757,13 @@ export async function showFolder(id, {current = () => true, historyIndex, refres
         if (latest() && initial && !list.childNodes.length) finish = showSkeleton(list,'Loading files',5);
     }, 220);
     try {
-        const [{files, folders, info}, columns] = await Promise.all([
+        const [result, columns] = await Promise.all([
             folderListing(id, refresh),
             prepareColumns(id, refresh),
         ]);
         if (!latest()) return false;
+        const {files, folders, info} = result;
+        seedBranch(id, result);
         if (changed) { search.value = ''; selectionAnchor = undefined; typeFilter = 'all'; }
         recordLocation(id, 'default', historyIndex);
         directory = id;

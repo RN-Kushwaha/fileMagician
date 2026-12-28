@@ -1,5 +1,5 @@
 import { rowWindow } from './rowWindow';
-import { folderNodes, invalidateFolders } from './folderReads.js';
+import { folderNodes, invalidateFolders, listingNodes } from './folderReads.js';
 import { projectId } from '../../../Shared/Scripts/routes.js';
 import { makeFileDraggable, makeFolderDropTarget } from './drag.js';
 /**
@@ -54,6 +54,9 @@ function isShown(entry: Entry): boolean {
 }
 
 async function load(id: string, generation: number, restoreExpanded = true) {
+    // Let the file pane start a matching detail read in this turn.
+    await Promise.resolve();
+    if (generation !== version) return;
     const result = await folderNodes(id);
     if (generation !== version) return;
     if (id === '/') {
@@ -62,13 +65,24 @@ async function load(id: string, generation: number, restoreExpanded = true) {
         nodes.set('/', {id: '/', text: result.name, type: 'default', parent: '/'});
     }
     const entries: Entry[] = result.nodes;
-    entries.sort((a, b) => a.type.localeCompare(b.type) || collator.compare(a.text, b.text));
-    children.set(id, entries);
-    for (const entry of entries) nodes.set(entry.id, {...entry, parent: id});
+    storeBranch(id, entries);
     // Expand all has its own bounded traversal. Do not recursively fetch the same branches.
     if (!restoreExpanded) return;
     await Promise.all(entries.filter(e => e.type !== 'file' && expanded.has(e.id))
         .map(e => requestLoad(e.id, generation)));
+}
+
+function storeBranch(id: string, entries: Entry[]) {
+    entries.sort((a, b) => a.type.localeCompare(b.type) || collator.compare(a.text, b.text));
+    children.set(id, entries);
+    for (const entry of entries) nodes.set(entry.id, {...entry, parent: id});
+}
+
+// Navigation from the file pane may finish before the tree ever requests this branch.
+export function seedBranch(id: string, listing: Parameters<typeof listingNodes>[0]) {
+    if (id !== '/' && nodes.has(id) && !children.has(id) && !pendingLoads.has(id)) {
+        storeBranch(id, listingNodes(listing).nodes as Entry[]);
+    }
 }
 
 /** Share concurrent branch requests and keep an explicit refresh free to start a new generation. */

@@ -91,11 +91,13 @@ function workspace(): Workspace
     return $workspace ??= Workspace::configured();
 }
 
-function respond(callable $action): never
+function respond(callable $action, bool $folder = false): never
 {
     header('Content-Type: application/json; charset=utf-8');
     try {
-        echo json_encode($action(), JSON_THROW_ON_ERROR);
+        $json = json_encode($action(), JSON_THROW_ON_ERROR);
+        if ($folder) \FileMagician\Core\Http\FolderResponse::send($json);
+        else echo $json;
     } catch (Throwable $error) {
         $status = $error instanceof RuntimeException && in_array($error->getCode(), [400, 401, 403, 404, 409, 410, 413, 415, 428, 429, 503, 507], true)
             ? $error->getCode() : 500;

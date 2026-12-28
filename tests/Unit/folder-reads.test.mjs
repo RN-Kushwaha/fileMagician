@@ -29,6 +29,13 @@ calls.shift().resolve([{text:'Root', children:[{id:'a'}, {id:'b'}]}]);
 assert.equal((await root).nodes[0].id, 'a');
 
 const data = {folders:[], files:[{id:'dir/item', metadata:{sizeByte:9}}]};
+const detail = folderListing('dir');
+const tree = folderNodes('dir');
+assert.equal(calls.length, 1);
+assert.equal(calls[0].url, 'files?operation=get_node&id=dir&details=1');
+calls.shift().resolve(data);
+assert.equal((await tree).nodes[0].text, 'item');
+assert.equal((await detail).files[0].size, 9);
 const old = folderListing('dir');
 const fresh = folderListing('dir', true);
 assert.equal(calls.length, 2);

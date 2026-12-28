@@ -20,6 +20,15 @@ for (const name of ['css/style.css', 'js/manager.js', 'js/image.js', 'js/page-bu
 }
 assert.throws(() => checkAssetBudgets(bundle, {...sizes, 'css/second.css': 1}), /one compiled stylesheet/);
 assert.throws(() => checkAssetBudgets(bundle, {...sizes, 'js/preview.js': 5350000}), /Packaged JS/);
+const gzipSizes = Object.fromEntries(Object.keys(sizes).map(name => [name, 1000]));
+checkAssetBudgets(bundle, sizes, gzipSizes);
+assert.throws(() => checkAssetBudgets(bundle, sizes, {...gzipSizes,'js/manager.js':135000}), /gzip exceeds asset budget/);
+assert.throws(() => checkAssetBudgets(bundle, sizes, {}), /Missing gzip measurement/);
+const many = Array.from({length:29}, (_, i) => 'js/tiny-' + i + '.js');
+const tiny = Object.fromEntries(many.map(name => [name, 1]));
+const chunks = Object.fromEntries(many.map(name => [name, {}]));
+assert.throws(() => checkAssetBudgets({...bundle,...chunks,'js/manager.js':{imports:many}},
+    {...sizes, ...tiny,'js/manager.js':1000}), /requests exceeds asset budget/);
 delete sizes['js/shared.js'];
 assert.throws(() => checkAssetBudgets(bundle, sizes), /Missing production asset/);
 

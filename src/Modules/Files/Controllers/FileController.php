@@ -13,6 +13,7 @@ use FileMagician\Modules\Files\Services\PublishBatch;
 use FileMagician\Modules\Files\Services\WorkspaceSearch;
 use FileMagician\Modules\Images\Repositories\ImageEdits;
 use FileMagician\Modules\Images\Services\Images;
+use FileMagician\Modules\Uploads\Services\Uploads;
 use RuntimeException;
 use Throwable;
 
@@ -57,9 +58,17 @@ final class FileController
             }
             if (in_array($operation, ['get_node', 'get_content'], true)) {
                 $id = $_GET['id'] ?? '/';
-                $result = $operation === 'get_content' ? $fs->content($id) : $fs->listing($id === '#' ? '/' : $id, $id === '#');
+                $root = $id === '#' && ($_GET['literal'] ?? '') !== '1';
+                if ($operation === 'get_node' && ($_GET['details'] ?? '') === '1') {
+                    $directory = $root ? '/' : $id;
+                    $listing = (new Uploads($fs))->listing($directory, true);
+                    if ($directory === '/') $listing['name'] = basename($fs->path('/'));
+                    $activity->track('browse', $directory);
+                    return $listing;
+                }
+                $result = $operation === 'get_content' ? $fs->content($id) : $fs->listing($root ? '/' : $id, $root);
                 if ($operation === 'get_content') $activity->track(isset($result['info']) ? 'open' : 'browse', $id);
-                else $activity->track('list', $id === '#' ? '/' : $id);
+                else $activity->track('list', $root ? '/' : $id);
                 return $result;
             }
 
@@ -98,6 +107,6 @@ final class FileController
             elseif ($action === 'extract') $activity->track($action, $fs->child($_POST['directory'] ?? '/', $id));
             else $activity->track($action, $id, $result['id'] ?? '');
             return $result;
-        });
+        }, ($_GET['operation'] ?? $_GET['action'] ?? '') === 'get_node');
     }
 }

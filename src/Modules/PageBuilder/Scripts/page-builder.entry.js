@@ -69,7 +69,7 @@ let localReady = false;
 let revision;
 let hasStored = false;
 let busy = false;
-let previewTimer;
+let previewTimer, readyPreview;
 let nextCanvasFocus;
 let previewScroll = 0;
 let previewAnchor = null;
@@ -296,6 +296,7 @@ function renderPreview() {
         `);
     }
     clearTimeout(previewTimer);
+    previewTimer = readyPreview = undefined;
     const view = regionEdit ? {...page,contentOnly:true,blocks:activeBlocks()} : page;
     preview.srcdoc = (!regionEdit && sourcePreview(site,page,workspaceMedia,previewTheme.value))
         || pageHtml({...view,site,theme:site.theme,motion:site.motion,previewTheme:previewTheme.value},workspaceMedia,false,false,site.files?.[stylePath]);
@@ -351,6 +352,7 @@ preview.onload = () => {
         };
     }
     if (sourceOnly()) return;
+    readyPreview = doc;
     for (const button of body.querySelectorAll('[data-edit-brand]')) {
         button.onclick = event => {
             event.stopPropagation();
@@ -419,6 +421,7 @@ preview.onload = () => {
         },
         edit(index,key,element) {
             clearTimeout(previewTimer);
+            previewTimer = undefined;
             const block = activeBlocks()[index];
             const field = inlineField(block,key);
             if (!field) return null;
@@ -543,7 +546,35 @@ function redraw() {
     renderPreview();
 }
 
-function updatePreview() {
+// Reuse the bound field only when the edit cannot affect the surrounding markup.
+function patchField(block, key) {
+    if (!block || previewTimer || !readyPreview || readyPreview !== preview.contentDocument
+        || sourceOnly() || regionEdit || block.html != null || activeBlocks()[selected] !== block
+        || !['hero','splitHero','columns','heading','text','image','quote'].includes(block.type)
+        || !['heading','text','eyebrow','caption','secondHeading','secondText'].includes(key)) return false;
+    if ((key === 'heading' || key === 'secondHeading') && readyPreview.querySelector('[data-site-search-index]')) return false;
+    const section = readyPreview.querySelector('main')?.children[selected];
+    const field = section?.querySelector('[data-field="' + key + '"]');
+    if (!field || field.hasAttribute('data-icon-offset') || field.isContentEditable) return false;
+    const value = block[key];
+    if (field.hasAttribute('data-multiline')) {
+        const lines = value.split('\n');
+        const fragment = readyPreview.createDocumentFragment();
+        lines.forEach((line, index) => {
+            if (index) fragment.append(readyPreview.createElement('br'));
+            fragment.append(line);
+        });
+        field.replaceChildren(fragment);
+    } else field.textContent = value;
+    return true;
+}
+
+function updatePreview(block, key) {
+    if (patchField(block, key)) {
+        if (inspectorPanel === 'Publish') publishing.syncMetrics();
+        syncStatus();
+        return;
+    }
     clearTimeout(previewTimer);
     previewTimer = setTimeout(() => {
         renderPreview();

@@ -50,8 +50,13 @@ export async function raster(source) {
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
-    canvas.getContext('2d').drawImage(image, 0, 0);
-    return imageFromPng(canvas.toDataURL());
+    try {
+        canvas.getContext('2d').drawImage(image, 0, 0);
+        return imageFromPng(canvas.toDataURL());
+    } finally {
+        canvas.width = canvas.height = 0;
+        image.removeAttribute('src');
+    }
 }
 
 async function imageFromPng(src) {

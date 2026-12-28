@@ -30,8 +30,22 @@ export function mountInspector({ model, activeBlocks, blockLabel, clearPage, cop
         stats:ChartBar};
     function refreshOutline() {
         if (model.inspectorPanel === 'Motion') syncMotion();
-        outline.replaceChildren(...activeBlocks().map((block, index) => {
+        const items = activeBlocks();
+        while (outline.children.length > items.length) outline.lastElementChild.remove();
+        items.forEach((block, index) => {
+            const existing = outline.children[index];
+            if (existing?.dataset.type === block.type) {
+                const button = existing.firstElementChild;
+                const title = blockLabel(block);
+                if (button.title !== title) {
+                    button.title = title;
+                    button.lastElementChild.textContent = title;
+                }
+                button.setAttribute('aria-pressed', String(index === model.selected));
+                return;
+            }
             const row = document.createElement('li');
+            row.dataset.type = block.type;
             const button = document.createElement('button');
             button.type = 'button';
             const label = document.createElement('span');
@@ -48,8 +62,9 @@ export function mountInspector({ model, activeBlocks, blockLabel, clearPage, cop
             button.ondragstart = event => startDrag(event, {index});
             row.append(button);
             row.dataset.index = index;
-            return row;
-        }));
+            if (existing) existing.replaceWith(row);
+            else outline.append(row);
+        });
     }
 
     function inspect() {
@@ -128,7 +143,7 @@ export function mountInspector({ model, activeBlocks, blockLabel, clearPage, cop
                 block[key] = input.value;
                 if (key === 'heading') refreshOutline();
                 if (key !== 'align') syncSource(true);
-                updatePreview();
+                updatePreview(block, key);
             };
             label.append(caption, input);
             settings.append(label);

@@ -294,18 +294,19 @@ function restoreLocation(entry) {
     });
 }
 
-startTree(select, refreshPanel).then(() => {
+// recordLocation normalizes the URL as soon as the first folder opens.
+const initialReview = reviewFromUrl();
+const initialPanel = new URLSearchParams(location.search).get('panel');
+const treeReady = startTree(select, refreshPanel);
+const initialLocation = workspaceItemFromUrl() ? treeReady.then(() => restoreLocation()) : restoreLocation();
+Promise.all([treeReady, initialLocation]).then(async () => {
     window.addEventListener('popstate', event => {
         const review = reviewFromUrl();
         if (review) { refreshSource.restoreReview(review); return; }
         restoreLocation(event.state?.workspace).catch(fail);
     });
     // A reload can reopen the published path even when the previous tab was a draft.
-    const panel = new URLSearchParams(location.search).get('panel');
-    const review = reviewFromUrl();
-    return restoreLocation().then(async () => {
-        const control = {source:'sidebarSource', bookmarks:'sidebarBookmarks', terminal:'consoleButton'};
-        if (review) { await refreshSource.restoreReview(review); return; }
-        if (Object.hasOwn(control, panel)) byId(control[panel]).click();
-    });
+    const control = {source:'sidebarSource', bookmarks:'sidebarBookmarks', terminal:'consoleButton'};
+    if (initialReview) { await refreshSource.restoreReview(initialReview); return; }
+    if (Object.hasOwn(control, initialPanel)) byId(control[initialPanel]).click();
 }).catch(fail);

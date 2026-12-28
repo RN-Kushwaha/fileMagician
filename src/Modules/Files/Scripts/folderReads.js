@@ -31,16 +31,34 @@ function read(url, refresh) {
 export function invalidateFolders() { pending.clear(); }
 fileEvents.addEventListener('pathchange', invalidateFolders);
 
+function nodeUrl(id, details = false) {
+    // A literal top-level # must remain distinct from the root sentinel.
+    const params = {operation:'get_node', id:id === '/' ? '#' : id};
+    if (id === '#') params.literal = '1';
+    if (details) params.details = '1';
+    return routeUrl('files', params);
+}
+
+export function listingNodes(result) {
+    const nodes = [...result.folders, ...result.files].map(item => ({
+        id:item.id, text:item.name ?? item.id.split('/').at(-1),
+        type:item.folder ? 'default' : 'file', children:!!item.folder,
+    }));
+    return {name:result.name, nodes};
+}
+
 export async function folderNodes(id, refresh = false) {
-    const result = await read(routeUrl('files', {operation:'get_node', id:id === '/' ? '#' : id}), refresh);
+    const listing = pending.get(nodeUrl(id, true));
+    if (listing && !refresh) return listingNodes(await listing);
+    const result = await read(nodeUrl(id), refresh);
     // The tree and ancestor columns use different sort orders.
     return id === '/' ? {name:result[0].text, nodes:result[0].children.slice()} : {nodes:result.slice()};
 }
 
 export async function folderListing(id, refresh = false) {
-    const result = await read(routeUrl('uploads', {directory:id, compact:'1'}), refresh);
+    const result = await read(nodeUrl(id, true), refresh);
     return {
-        info:result.info,
+        name:result.name, info:result.info,
         folders:result.folders.map(item => ({...item})),
         files:result.files.map(item => ({...item, name:item.id.split('/').at(-1), size:item.metadata.sizeByte})),
     };

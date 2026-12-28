@@ -559,7 +559,19 @@ byId('saveProject').onclick = () => task(async () => {
     status();
     notify(copy.staged ? 'Staged ' + copy.name + ' in the Publish queue.' : 'Saved ' + copy.name);
 });
-byId('download').onclick = () => snapshot().toBlob(blob => downloadCopy(base + '.png',blob));
+function snapshotBlob() {
+    const output = snapshot();
+    try { return new Promise(resolve => output.toBlob(resolve, 'image/png')); }
+    finally { output.width = output.height = 0; }
+}
+byId('download').onclick = async () => {
+    const name = base + '.png';
+    try {
+        const blob = await snapshotBlob();
+        if (!blob) throw new Error('PNG could not be encoded.');
+        downloadCopy(name, blob);
+    } catch (error) { fail(error); }
+};
 byId('exportSvg').onclick = () => {
     const svg = canvas.toSVG({suppressPreamble:true,width:String(width),height:String(height),viewBox:{x:0,y:0,width,height}});
     downloadCopy(base + '.svg',new Blob([clipSvg(svg, cropMasks)],{type:'image/svg+xml'}));
@@ -698,7 +710,7 @@ saveCanvasForm.onsubmit = async event => {
     let wrote = false;
     await task(async () => {
         try {
-            const blob = await new Promise(resolve => snapshot().toBlob(resolve, 'image/png'));
+            const blob = await snapshotBlob();
             if (!blob || blob.size > 16777216) throw new Error('PNG could not be saved within the 16 MiB limit.');
             const copy = await saveCopy(folder, name, blob, savedScene());
             saveCanvasFields.filename.value = copy.name;
@@ -738,7 +750,10 @@ saveImage.onclick = () => {
         return;
     }
     task(async () => {
-        const img = snapshot().toDataURL(mime,0.95);
+        const output = snapshot();
+        let img;
+        try { img = output.toDataURL(mime,0.95); }
+        finally { output.width = output.height = 0; }
         const body = new FormData();
         body.set('id', id);
         body.set('img', img);

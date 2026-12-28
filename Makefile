@@ -44,3 +44,4 @@ test-terminal: $(PHPUNIT)
 
 test-assets:
 	@node tests/Unit/asset-build.test.mjs
+	@node tests/Unit/diff-worker.test.mjs

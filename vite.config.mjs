@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { globSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { readFile, writeFile } from 'node:fs/promises';
 import { checkAssetBudgets } from './tools/asset-budgets.mjs';
 import { defineConfig, parseAst } from 'vite';
@@ -110,7 +111,7 @@ export default defineConfig({
         async writeBundle({dir}, bundle) {
             // Package exactly the files produced by this build, excluding stale files and local additions.
             const assets = {};
-            const sizes = {};
+            const sizes = {}, gzipSizes = {};
             const development = new Set(Object.values(bundle)
                 .filter(item => item.type === 'chunk' && item.isEntry && item.facadeModuleId?.endsWith('.dev.entry.js'))
                 .map(item => item.fileName));
@@ -131,9 +132,10 @@ export default defineConfig({
                 }
                 const bytes = await readFile(resolve(dir,name));
                 sizes[name] = bytes.length;
+                gzipSizes[name] = gzipSync(bytes).length;
                 assets[name] = createHash('sha256').update(bytes).digest('hex');
             }
-            checkAssetBudgets(bundle, sizes);
+            checkAssetBudgets(bundle, sizes, gzipSizes);
             await writeFile(resolve(dir,'.build.json'),JSON.stringify(assets));
         },
     }, {

@@ -30,13 +30,21 @@ Authenticated JavaScript uses [request()](src/Shared/Scripts/api.js) for JSON re
 
 ## Runtime performance
 
-The manager requests `compact=1` on folder listings. Files include their workspace ID, size, permissions, timestamps and a thumbnail flag when supported. The browser derives display names and scoped download URLs as needed. The default response still includes full metadata and URLs. Tree reads check only file types. Detailed listings use one non-following stat snapshot per entry. Image inspection and downloads resolve the authorized file separately.
+The manager requests `get_node` with `details=1` when it opens a folder. The response supplies both the file list and the Explorer tree from one scan. A root listing includes the workspace display name. Tree-only expansion still uses the lightweight node list. The root sentinel is `#`, with `literal=1` reserved for an actual folder named `#`. Files include their workspace ID, size, permissions, timestamps and a thumbnail flag when supported. The browser derives display names and scoped download URLs as needed. The uploads endpoint retains its full and compact responses. Tree reads check only file types. Detailed listings use one non-following stat snapshot per entry. Image inspection and downloads resolve the authorized file separately.
 
 The [folder reader](src/Modules/Files/Scripts/folderReads.js) shares identical requests only while they are in flight and runs at most six at once. Refreshes and path changes invalidate pending lookups. The explorer, folder views and ancestor columns reuse keyed elements. Above 200 entries, [rowWindow](src/Modules/Files/Scripts/rowWindow.ts) renders the visible rows with a ten-row buffer. Selection and sorting operate on the full data. Workspace search, backup and the notes editor load on first use.
+
+[Workspace search](src/Modules/Files/Services/WorkspaceSearch.php) walks the current workspace, reapplies ignore rules and counts bytes on every query. Its [private index](src/Modules/Files/Services/SearchIndex.php) stores file fingerprints, the first matching line and match counts for repeated literal text queries. It retains no source text, raw query or file names. There are 16 replaceable slots of up to 512 KiB each. New, modified and same-second files are scanned again. Replacement previews and staging always read the current content and staging verifies the reviewed revision.
+
+Large text comparisons use a module worker above 128 Ki combined UTF-16 code units. It returns offsets into the original strings, runs one job at a time and shuts down after 15 idle seconds. A worker failure falls back to the same bounded comparison on the main thread.
+
+Page Builder patches supported plain text fields in the current preview and reuses outline rows. Structural changes, custom source, embedded icons and headings that affect site search use the full renderer. The image optimizer coalesces input changes, permits one encode at a time and releases temporary canvas backing stores after use.
 
 Thumbnail requests check access and inspect the source before looking up a preview. The cache uses the resolved path, content digest and output format. Private state holds up to 256 slots of 32 KiB each (8 MiB total, excluding temporary writes). A collision, damaged record or change to the source causes regeneration. The cache is disposable and never stores the original file as a fallback.
 
 Read-only pages release the PHP session lock after authentication. Session expiry and revocation are checked on each request, while repeated reads within the same second skip redundant SQLite updates. Workspace locks still protect filesystem reads, writes and recovery. Schema version 3 adds a partial index for error logs in the manager’s optional private SQLite database.
+
+The build checks raw and gzip sizes and static request counts in [asset budgets](tools/asset-budgets.mjs). The [HTTP](tests/Feature/RuntimePerformanceTest.php) and [browser](tests/Browser/RuntimeBudgetTest.php) suites bound transfer size, directory reads, iframe reloads and temporary canvas allocations using fixed fixtures. These limits avoid depending on the speed of the test machine.
 
 ## Staging and releases
 

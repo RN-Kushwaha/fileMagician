@@ -90,7 +90,8 @@ final class DateTimeTest extends SiteTest
             $page->waitForSelector('#sourceRecords .checkpointRow small');
             self::assertMatchesRegularExpression('~\\d{2}/\\d{2}/\\d{4} \\d{2}:\\d{2}:\\d{2} [ap]m~i', $page->locator('#sourceRecords .checkpointRow small')->first()->textContent());
             $server = $page->waitForPopup(fn() => $page->click('#sidebarServer'));
-            $server->locator('#serverTime')->waitFor();
+            // The server renders a fallback timestamp before the saved preferences are applied.
+            $server->locator('#serverTime[data-date-time]')->waitFor();
             self::assertMatchesRegularExpression('~^\\d{2}/\\d{2}/\\d{4} \\d{2}:\\d{2}:\\d{2} [ap]m Asia/Kolkata$~i', $server->locator('#serverTime')->textContent());
             $server->locator('[data-system-view=history]')->click();
             $server->locator('#activityResults .activityRecord .activityTimestamp small')->first()->waitFor();
