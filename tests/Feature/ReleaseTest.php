@@ -77,6 +77,24 @@ final class ReleaseTest extends SiteTest
         }
     }
 
+    public function testPackagedTemplatesWorkWithoutNativeInflate(): void
+    {
+        $this->unpack();
+        $ini = $this->home . '/php.ini';
+        file_put_contents($ini,"disable_functions=gzinflate\n");
+        $router = $this->home . '/no-inflate.php';
+        file_put_contents($router, <<<'PHP'
+            <?php
+            if (function_exists('gzinflate')) throw new RuntimeException('Expected fallback decoder.');
+            return false;
+            PHP);
+        $client = $this->server(['PHPRC'=>$ini],router:$router);
+        $home = $client->login($this->password);
+        self::assertStringContainsString('id="imageEditor"',$home);
+        self::assertStringContainsString('id="builderPageWorkspace"',$client->request('?route=builder'));
+        self::assertStringContainsString('id="libraryAdd"',$client->request('?route=imageNew'));
+    }
+
     public function testThirdPartyNoticesOnlyInRelease(): void
     {
         self::assertDirectoryDoesNotExist(self::PROJECT . '/public/assets/licenses');
@@ -103,6 +121,8 @@ final class ReleaseTest extends SiteTest
         self::assertStringContainsString('public, max-age=31536000, immutable', file_get_contents($assets . '.htaccess'));
         self::assertStringNotContainsString('immutable', file_get_contents($app . '.htaccess'));
         self::assertSame(['style.css'], array_map('basename', glob($assets . 'css/*')));
+        self::assertFileExists(self::PROJECT . '/public/assets/js/not-found.js');
+        self::assertFileDoesNotExist($assets . 'js/not-found.js');
         self::assertDirectoryDoesNotExist($app . 'images');
         self::assertFileEquals(self::PROJECT . '/public/images/logo.png', $assets . 'img/logo.png');
         self::assertCount(4, glob($assets . 'img/*'));
@@ -132,7 +152,7 @@ final class ReleaseTest extends SiteTest
         self::assertStringContainsString('no-store', $client->headers['cache-control']);
         self::assertFileEquals(self::PROJECT . '/public/favicon.ico', $app . 'favicon.ico');
         self::assertSame([
-            'ace-code.js','ace-loader.js','ace-php.js','ace-web.js','ace.js','activity.js','api.js','appearance.js','assistant.js','builder-preview.js','builder-runtime.js','clipboard.js','database-workspace.js','design-library.js','diff.js','download.js','editor-preferences.js','editorSidebars.js','ext-prompt.js','formReceiver.js','icons.js','image.js','keybindings.js','loading.js','mail.js','manager.js','not-found.js','office-worker.js','page-builder.js','panels.js','preferences.js','project-notes.js','releases.js','screen.js','settings.js','shared.js','sidebar-width.js','sidebarResize.js','system.js','systemView.js','toast.js',
+            'ace-code.js','ace-loader.js','ace-php.js','ace-web.js','ace.js','activity.js','api.js','appearance.js','assistant.js','builder-preview.js','builder-runtime.js','clipboard.js','database-workspace.js','design-library.js','diff.js','download.js','editor-preferences.js','editorSidebars.js','ext-prompt.js','formReceiver.js','icons.js','image.js','keybindings.js','loading.js','mail.js','manager.js','office-worker.js','page-builder.js','panels.js','preferences.js','project-notes.js','releases.js','screen.js','settings.js','shared.js','sidebar-width.js','sidebarResize.js','system.js','systemView.js','toast.js',
             'worker-css.js','worker-html.js','worker-javascript.js','worker-json.js','worker-php.js','worker-xml.js','worker-yaml.js','workspace-picker.js',
         ], array_map('basename', glob($assets . 'js/*')));
         foreach (['css/style.css','js/manager.js','js/page-builder.js','js/ace-loader.js',

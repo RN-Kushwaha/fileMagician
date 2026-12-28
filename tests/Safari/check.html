@@ -35,10 +35,10 @@ try {
     const editor = app.contentWindow.ace.edit(pane);
     if (editor.getValue() !== 'initial') throw new Error('Unexpected text');
     editor.setValue('Safari save');
-    editor.execCommand('save');
+    find('#saveTab').click();
     await wait('#msg .toast:last-child .toastMessage', box => box.textContent === 'File saved.');
     find('#settingsHandler').click();
-    await wait('#workspacePage', frame => frame.contentDocument?.querySelector('#settings[data-ready=true]'));
+    await wait('#settingsDrawer #settings[data-ready=true]');
     find('#sidebarExplorer').click();
     find('[data-path="example.png"]').click();
     await wait('#imageEditor img', image => image.naturalWidth === 230);
@@ -54,8 +54,10 @@ try {
     find('#rotate').click();
     await wait('#metadata #details', el => el.textContent.includes('36 × 230'));
     find('[data-library="text"]').click();
+    find('#libraryAdd').click();
     find('#caption').value = 'Safari';
     find('#addText').click();
+    find('[data-inspector="export"]').click();
     find('#saveProject').click();
     await wait('#msg .toast:last-child .toastMessage', el => el.textContent.includes('example.fm.json'));
     find('#saveImage').click();

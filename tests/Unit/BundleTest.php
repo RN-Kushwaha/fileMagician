@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 /** Exercise dependency discovery without registering or executing fixture classes. */
 use Composer\Autoload\ClassLoader;
+use FileMagician\Core\Http\Markup;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../tools/bundle.php';
@@ -101,11 +102,155 @@ final class BundleTest extends TestCase
         (new BundleClasses($this->loader, [$this->root]))->files('<?php new \Fixture\A();');
     }
 
+    public function testPhpCompactionPreservesTokenBoundariesAndOutput(): void
+    {
+        $source = <<<'PHP'
+            <?php declare(strict_types=1);
+            namespace {
+                $value = 2;
+                $a = $value + ++$value - --$value;
+                $b = 1 . 2 . '3' . 4.5;
+                $s = "  spaces  $value  ";
+                $raw = <<<'RAW'
+                    Keep    this
+                    RAW;
+                echo __LINE__, $raw, $s;
+                ?> <pre>  Preserve    markup </pre> <?= $value ?> <?php
+            }
+            PHP;
+        $result = BundlePhp::compact($source);
+        self::assertLessThan(strlen($source),strlen($result));
+        self::assertSame($result,BundlePhp::compact($result));
+        $tokens = static function (string $php): array {
+            $result = [];
+            foreach (PhpToken::tokenize($php,TOKEN_PARSE) as $token) {
+                if ($token->id !== T_WHITESPACE) $result[] = [$token->id,$token->text,$token->line];
+            }
+            return $result;
+        };
+        self::assertSame($tokens($source),$tokens($result));
+    }
+
+    public function testOnlyExplicitStandaloneDevelopmentGuardsArePruned(): void
+    {
+        $source = <<<'PHP'
+            <?php
+            $literal = "if (!\defined('FM_PACKAGED')) { keep(); }";
+            if (!\defined('FM_PACKAGED')) { if ($x) { development(); } }
+            if (!\defined('FM_PACKAGED')) { first(); } else { second(); }
+            if (!\defined('FM_PACKAGED') || $condition) { conditional(); }
+            if (!defined('FM_PACKAGED')) { namespacedCall(); }
+            PHP;
+        $result = BundlePhp::withoutDevelopmentBlocks($source);
+        self::assertStringNotContainsString('development();',$result);
+        foreach (['keep','first','second','conditional','namespacedCall'] as $call) {
+            self::assertStringContainsString($call . '();',$result);
+        }
+    }
+
+    public function testOnlyOrdinaryLocalVariablesAreShortened(): void
+    {
+        $source = <<<'PHP'
+            <?php
+            $globalValue = 'untouched';
+            final class LocalFixture {
+                public static $longValue = 3;
+                public function sum(int $argument, int $a): string {
+                    $longValue = $argument + $a + self::$longValue;
+                    $b = 2;
+                    return "$longValue:$b:" . $this->other(longValue: $longValue);
+                }
+                private function other(int $longValue): int { return $longValue; }
+            }
+            echo (new LocalFixture())->sum(a: 4, argument: 5);
+            PHP;
+        $result = BundleLocals::shorten($source);
+        self::assertLessThan(strlen($source),strlen($result));
+        self::assertSame($result,BundleLocals::shorten($result));
+        foreach (['$globalValue','int $argument','self::$longValue','int $longValue','longValue:'] as $part) {
+            self::assertStringContainsString($part,$result);
+        }
+        $file = $this->root . '/fixture.php';
+        file_put_contents($file,$result);
+        ob_start();
+        try {
+            require $file;
+            self::assertSame('12:2:12',ob_get_contents());
+        } finally {
+            ob_end_clean();
+        }
+    }
+
+    public function testNamesVisibleAtRuntimeArePreserved(): void
+    {
+        $php = <<<'PHP'
+            <?php
+            function one() { $secretValue = 1; return compact('secretValue'); }
+            function two($name) { $longVariable = 1; return $$name; }
+            function three() { global $longName; return $longName; }
+            function four() { $outerValue = 1; return fn() => $outerValue; }
+            function five() { $outerValue = 1; return function () use ($outerValue) { return $outerValue; }; }
+            function six() { $localValue = 1; return get_defined_vars(); }
+            function seven($data) { extract($data); return $longName; }
+            function eight($func) { $privateValue = 1; return $func('privateValue'); }
+            PHP;
+        self::assertSame($php,BundleLocals::shorten($php));
+    }
+
+    public function testLargeStaticMarkupRoundTripsWithoutExecutingItsContent(): void
+    {
+        $html = str_repeat('<div title="é">Hello $name &amp; goodbye.</div>',100);
+        $compiled = bundleTemplateFragment($html);
+        self::assertLessThan(strlen($html),strlen($compiled));
+        self::assertSame('<p>tiny</p>',bundleTemplateFragment('<p>tiny</p>'));
+        $file = $this->root . '/view.php';
+        file_put_contents($file,$compiled);
+        ob_start();
+        try {
+            require $file;
+            self::assertSame($html,ob_get_contents());
+        } finally {
+            ob_end_clean();
+        }
+    }
+
+    public function testStaticMarkupLimitsAndFallbackDecoder(): void
+    {
+        $large = str_repeat('x',Markup::LIMIT + 1);
+        self::assertSame($large,bundleTemplateFragment($large));
+        $schema = str_repeat('a',512) . '__FORM_SCHEMA__';
+        self::assertSame($schema,bundleTemplateFragment($schema));
+
+        // Exercise the complete byte alphabet, overlapping runs and large distances.
+        $plain = str_repeat(implode('',array_map(chr(...),range(0,255))),4);
+        $plain .= str_repeat('z',20000) . $plain;
+        $deflated = deflate_add(deflate_init(ZLIB_ENCODING_RAW,['strategy'=>ZLIB_FIXED]),$plain,ZLIB_FINISH);
+        self::assertSame($plain,Markup::inflateFixed($deflated,strlen($plain)));
+        foreach (['',"\x00",substr($deflated,0,-1)] as $invalid) {
+            try {
+                Markup::inflateFixed($invalid,strlen($plain));
+                self::fail('Expected invalid or truncated template data to be rejected');
+            } catch (RuntimeException $exception) {
+                self::assertStringContainsString('template',$exception->getMessage());
+            }
+        }
+        $this->expectException(RuntimeException::class);
+        Markup::inflateFixed($deflated,100);
+    }
+
     public function testEntryPointsLinkOnlyTheirOwnDependencies(): void
     {
         $bundle = new Bundle();
         $app = $bundle->compile();
         $managerInputs = $bundle->inputs();
+        self::assertContains('src/Core/Http/Markup.php',$managerInputs);
+        self::assertStringContainsString('Markup::decode(',$app);
+        self::assertNotContains('src/Modules/Assistant/Services/LocalTasks.php',$managerInputs);
+        self::assertNotContains('src/Shared/Views/notFound.php',$managerInputs);
+        self::assertStringNotContainsString('LocalTasks',$app);
+        self::assertStringNotContainsString('FILEMAGICIAN_DEV_TASKS',$app);
+        self::assertStringNotContainsString('id="aiTasks"',$app);
+        self::assertStringNotContainsString('notFoundBack',$app);
         $receiver = $bundle->receiver();
         foreach (['Receiver/index', 'Receiver/Worker', 'Controllers/SubmissionController',
             'Services/FieldValidator', 'Services/SubmissionService'] as $module) {
@@ -114,6 +259,7 @@ final class BundleTest extends TestCase
             self::assertNotContains($path, $managerInputs);
         }
         self::assertSame($receiver,$bundle->receiver());
+        self::assertNotContains('src/Core/Http/Markup.php',$bundle->inputs());
         self::assertSame(1,substr_count($receiver,'__FORM_SCHEMA__'));
         self::assertStringContainsString('class ProviderEvents',$receiver);
         self::assertStringNotContainsString('class ProviderEvents',$app);
@@ -128,6 +274,7 @@ final class BundleTest extends TestCase
         self::assertContains('src/Modules/Mail/Providers/Transport.php',$bundle->inputs());
         self::assertNotContains('src/Modules/Mail/Repositories/TemplateStore.php',$bundle->inputs());
         foreach ([$app,$receiver] as $php) {
+            self::assertSame($php,BundlePhp::compact($php));
             self::assertSame(1,substr_count($php,'class FormStorage'));
             self::assertSame(1,substr_count($php,'class SmtpAttempt'));
             self::assertSame(1,substr_count($php,'class SMTP '));

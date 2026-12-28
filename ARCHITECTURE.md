@@ -36,7 +36,7 @@ A provider can return only plain explanations or numbered edits. The server maps
 
 ## Browser assets
 
-[Vite](vite.config.mjs) discovers `Scripts/*.entry.js` in modules and Shared. An entry called `example.entry.js` becomes `js/example.js`. Entry names must be unique. Put internal helpers in ordinary imported files. Group larger features by responsibility within `Scripts/`, as in [Page Builder](src/Modules/PageBuilder/Scripts/).
+[Vite](vite.config.mjs) discovers `Scripts/*.entry.js` in modules and Shared. An entry called `example.entry.js` becomes `js/example.js`. Use `example.dev.entry.js` for a development-only page. Vite still builds its local script, excludes it from the release inventory and rejects production chunks that import it. Entry names must be unique. Put internal helpers in ordinary imported files. Group larger features by responsibility within `Scripts/`, as in [Page Builder](src/Modules/PageBuilder/Scripts/).
 
 Vite discovers `src/Modules/*/Styles/index.scss` at build time and inserts those entries into the [shared stylesheet](src/Shared/Styles/style.scss). Each module loads its own partials with Sass `@use` in the desired order. For example, the [image studio entry](src/Modules/Images/Styles/index.scss) loads `_canvas.scss` before `_toolbar.scss`. Modules without styles can omit the directory.
 
@@ -51,6 +51,14 @@ The receiver has no manager route. [The build tool](tools/form-receiver.php) lin
 ## Standalone builds and verification
 
 [ModuleFiles](src/Core/Routing/ModuleFiles.php) enumerates trusted routes and components in a stable order. The development server uses Composer. The [PHP bundler](tools/bundle.php) expands the same declarations and literal view includes, resolves reachable classes through Composer and links each entry point independently. Runtime includes, autoloading and eval are excluded from the packaged programs.
+
+For manager-only development features, wrap the relevant statements in `if (!\defined('FM_PACKAGED')) { … }`. The [build helper](tools/bundle-php.php) recognizes that exact PHP condition without an `else` or `elseif` in scripts, controllers and views before expanding includes and discovering classes. This keeps the development 404 view and local task runner out of the manager. The standalone form receiver has no `FM_PACKAGED` constant and skips this step.
+
+Both entry points use the same build steps.
+
+1. [Template processing](tools/template-markup.php) removes structural gaps and retains separators between inline elements. It protects raw text, preformatted content, SVG and quoted attributes. For static HTML fragments of 512 bytes to 32 KiB, the builder tries a single fixed-Huffman DEFLATE block. It uses the encoded result only when the entire replacement is smaller and both decoders reproduce the original bytes. Only bundles with compressed fragments include the [decoder](src/Core/Http/Markup.php). The selected view decodes its own fragments with native zlib or a bounded PHP fallback. Executable PHP and the receiver schema stay outside these payloads.
+2. After expanding includes, [local variable shortening](tools/bundle-locals.php) uses PHP-Parser to identify function and method scopes. It preserves named arguments, parameter names, properties, globals and special variables. It skips scopes with nested functions, dynamic calls, variable variables or symbol-table operations such as `compact()`. Application code and templates at global scope keep their shared names.
+3. The [PHP whitespace pass](tools/bundle-php.php) runs after linking. The build tokenizes the result again and checks every non-whitespace token’s type, bytes and line number against the input to that pass. A mismatch stops the build.
 
 Run `npm run release` to type-check and build the browser assets, compile PHP and produce the ZIP and checksum. Vite writes a local asset inventory with hashes. The [packager](tools/release.php) verifies generated files against that inventory. The inventory stays out of the ZIP. The editable media library remains outside versioned browser assets.
 

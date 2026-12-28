@@ -80,8 +80,8 @@ if ($route === 'imageNew') {
     unset($_GET['image']);
 }
 if (!is_string($route) || !isset($routes[$route])) {
-    if (defined('FM_PRETTY_AUTH_ROUTES') && !defined('FM_PACKAGED')) {
-        require __DIR__ . '/../../Shared/Views/notFound.php';
+    if (!\defined('FM_PACKAGED')) {
+        if (defined('FM_PRETTY_AUTH_ROUTES')) require __DIR__ . '/../../Shared/Views/notFound.php';
     }
     httpResCode(404);
     exit;

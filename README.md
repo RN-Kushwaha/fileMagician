@@ -22,13 +22,13 @@ The code prevents a visitor from claiming a fresh installation. It expires after
 
 ### Build a release
 
-On a build machine with Make, Node.js 22.12+ with npm, PHP, and Composer 2, run one command from the checkout.
+On a build machine with Make, Node.js 22.12+ with npm, PHP with zlib, and Composer 2, run one command from the checkout.
 
 ```sh
 make release
 ```
 
-This installs the locked PHP and frontend dependencies, checks TypeScript, compiles the browser assets and produces **`dist/fileMagician.zip`** and **`dist/fileMagician.zip.sha256`**. Only upload the ZIP. The [PHP bundler](tools/bundle.php) combines the classes, handlers, templates and recovery command into one `index.php`. PHP strips comments and compresses whitespace while preserving strings and rendered HTML. The [release builder](tools/release.php) checks the generated PHP syntax and packages the following files.
+This installs the locked PHP and frontend dependencies, checks TypeScript, compiles the browser assets and produces **`dist/fileMagician.zip`** and **`dist/fileMagician.zip.sha256`**. Only upload the ZIP. The [PHP bundler](tools/bundle.php) combines the classes, handlers, templates and recovery command into one `index.php`. The manager and exported form receiver share a [PHP minifier](tools/bundle-php.php). It shortens eligible local variables, removes redundant whitespace and compresses large static HTML fragments when that saves space. PHP executes the application directly. The packaged template decoder works with or without zlib. The [release builder](tools/release.php) checks the generated PHP syntax and packages the following files.
 
 ```text
 fileMagician.zip

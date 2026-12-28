@@ -1,0 +1,64 @@
+<?php
+declare(strict_types=1);
+
+use PhpParser\Node;
+use PhpParser\NodeFinder;
+use PhpParser\ParserFactory;
+
+/** Rename only local variables in closed, statically understood function scopes. */
+final class BundleLocals
+{
+    private const NAMES = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    private const RESERVED = ['this','GLOBALS','_SERVER','_GET','_POST','_FILES','_COOKIE','_SESSION',
+        '_REQUEST','_ENV','argc','argv','http_response_header','php_errormsg'];
+
+    public static function shorten(string $php): string
+    {
+        $parser = (new ParserFactory())->createForHostVersion();
+        $tree = $parser->parse($php);
+        $finder = new NodeFinder();
+        // An imported alias may hide a call to a symbol-table function.
+        if ($finder->findFirst($tree, static fn(Node $node) =>
+            ($node instanceof Node\Stmt\Use_ || $node instanceof Node\Stmt\GroupUse || $node instanceof Node\UseItem)
+            && $node->type === Node\Stmt\Use_::TYPE_FUNCTION)) return $php;
+
+        $tokens = $parser->getTokens();
+        foreach ($finder->find($tree, static fn(Node $node) =>
+            $node instanceof Node\Stmt\Function_ || $node instanceof Node\Stmt\ClassMethod) as $scope) {
+            if (!$scope->stmts || $finder->findFirst($scope->stmts,self::unsafe(...))) continue;
+
+            $reserved = array_fill_keys(self::RESERVED,true);
+            foreach ($scope->params as $param) $reserved[$param->var->name] = true;
+            $locals = [];
+            foreach ($finder->findInstanceOf($scope->stmts,Node\Expr\Variable::class) as $var) {
+                $name = $var->name;
+                if (isset($reserved[$name])) continue;
+                $token = $tokens[$var->getStartTokenPos()];
+                if ($token->id !== T_VARIABLE || $token->text !== '$' . $name) continue 2;
+                if (strlen($name) === 1) $reserved[$name] = true;
+                else $locals[$name][] = $token;
+            }
+
+            $names = array_diff(str_split(self::NAMES),array_keys($reserved));
+            uasort($locals,static fn($a,$b)=>count($b)<=>count($a));
+            foreach ($locals as $uses) {
+                if (!$names) break;
+                $short = '$' . array_shift($names);
+                foreach ($uses as $token) $token->text = $short;
+            }
+        }
+        array_pop($tokens); // PHP-Parser appends a synthetic end-of-file token.
+        return implode('',array_column($tokens,'text'));
+    }
+
+    private static function unsafe(Node $node): bool
+    {
+        if ($node instanceof Node\Expr\FuncCall) {
+            return !$node->name instanceof Node\Name
+                || in_array(strtolower($node->name->getLast()),['compact','extract','get_defined_vars'],true);
+        }
+        return $node instanceof Node\FunctionLike || $node instanceof Node\Stmt\ClassLike
+            || $node instanceof Node\Stmt\Global_ || $node instanceof Node\Expr\Include_
+            || $node instanceof Node\Expr\Eval_ || ($node instanceof Node\Expr\Variable && !is_string($node->name));
+    }
+}

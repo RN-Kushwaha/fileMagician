@@ -55,11 +55,13 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                     <div id="aiReview"></div>
                 </section>
                 <section id="aiResult" hidden tabindex="-1" aria-label="Assistant response"></section>
+                <?php if (!\defined('FM_PACKAGED')) { ?>
                 <section id="aiTasks" hidden>
                     <h2>Local checks</h2>
                     <p>These commands are configured on your computer. They can run staging code with your account’s permissions and network access. Review the code first.</p>
                     <div id="aiCommands"></div><pre id="aiOutput" tabindex="0"></pre>
                 </section>
+                <?php } ?>
                 <section>
                     <h2>Request history</h2>
                     <p>The last 20 requests, excerpts and responses are private to this workspace. Removing the workspace deletes them. Proposals expire after 24 hours.</p>

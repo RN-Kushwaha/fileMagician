@@ -36,6 +36,15 @@ HTML;
         self::assertSame($expected, implode('', array_column($tokens, 'text')));
     }
 
+    public function testCompactsOptionsAndPhpIndentationWithoutJoiningInlineText(): void
+    {
+        $source = "<select> <option>One</option> <option>Two</option> </select><?php if (true): ?>\n    <b>A</b> <i>B</i><?php endif ?>";
+        $tokens = PhpToken::tokenize($source);
+        compactTemplateMarkup($tokens);
+        self::assertSame("<select><option>One</option><option>Two</option></select><?php if (true): ?>\n <b>A</b> <i>B</i><?php endif ?>",
+            implode('',array_column($tokens,'text')));
+    }
+
     public function testLeavesMarkupWithGeneratedTagNamesAlone(): void
     {
         $source = '<<?= $tag ?>><div   hidden>';

@@ -7,7 +7,6 @@ use FileMagician\Core\Storage\StageLocation;
 use FileMagician\Modules\Assistant\Repositories\AssistantStore;
 use FileMagician\Modules\Assistant\Services\Assistant;
 use FileMagician\Modules\Assistant\Services\Context;
-use FileMagician\Modules\Assistant\Services\LocalTasks;
 use RuntimeException;
 
 final class AssistantController
@@ -76,8 +75,13 @@ final class AssistantController
         if (in_array($action,['configure','remove','task'],true) && $confirm !== StageLocation::id()) {
             throw new RuntimeException('Confirm the selected workspace.',400);
         }
+        $tasks = [];
+        if (!\defined('FM_PACKAGED')) {
+            if ($action === 'task') return \FileMagician\Modules\Assistant\Services\LocalTasks::run($id);
+            if ($action === 'status') $tasks = \FileMagician\Modules\Assistant\Services\LocalTasks::available();
+        }
         return match ($action) {
-            'status'=>['settings'=>$store->settings(),'history'=>$store->history(),'tasks'=>LocalTasks::available()],
+            'status'=>['settings'=>$store->settings(),'history'=>$store->history(),'tasks'=>$tasks],
             'configure','remove'=>$store->configure(self::field('version'),self::field('provider'),
                 trim(self::field('model')),trim(self::field('key')),$action==='remove'),
             'browse'=>(new Context())->browse(workspace(),self::field('folder')),
@@ -85,7 +89,7 @@ final class AssistantController
             'details'=>$store->get($id),
             'apply'=>$confirm === $id ? $assistant->apply(workspace(),$id,self::items('approved'))
                 : throw new RuntimeException('Confirm the selected proposal.',400),
-            'task'=>LocalTasks::run($id),
+            'task'=>throw new RuntimeException('Local task unavailable.',403),
             default=>throw new RuntimeException('Unknown assistant action.',400),
         };
     }

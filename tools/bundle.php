@@ -5,6 +5,8 @@ use Composer\InstalledVersions;
 use FileMagician\Core\Routing\ModuleFiles;
 
 require_once __DIR__ . '/template-markup.php';
+require_once __DIR__ . '/bundle-php.php';
+require_once __DIR__ . '/bundle-locals.php';
 
 /**
  * Link the PHP entry point and its static includes without a runtime loader.
@@ -19,6 +21,7 @@ final class Bundle
     private readonly BundleClasses $classes;
     private readonly string $mailer;
     private array $inputs = [];
+    private bool $manager;
 
     public function __construct(private readonly bool $compactMarkup = true)
     {
@@ -77,8 +80,9 @@ final class Bundle
             foreach ($sources as $path) $result .= $this->inline(substr($path, strlen(getcwd()) + 1));
             return $result;
         }
-        $source = $this->source($file);
-        $tokens = PhpToken::tokenize('<?php ' . $source);
+        $source = '<?php ' . $this->source($file);
+        if ($this->manager) $source = BundlePhp::withoutDevelopmentBlocks($source);
+        $tokens = PhpToken::tokenize($source);
         if ($this->compactMarkup) compactTemplateMarkup($tokens);
         $output = '';
         $inPhp = true;
@@ -108,7 +112,8 @@ final class Bundle
                 if ($path !== 'src/autoload.php') $output .= $this->inline($path, $global);
                 continue;
             }
-            $output .= $token->text;
+            $output .= $this->compactMarkup && $token->is(T_INLINE_HTML)
+                ? bundleTemplateFragment($token->text) : $token->text;
         }
         // Resume PHP after template output so the caller can continue dispatch.
         return $output . ($inPhp ? ' ' : '<?php ');
@@ -116,6 +121,7 @@ final class Bundle
 
     public function compile(): string
     {
+        $this->manager = true;
         $this->inputs = $this->imports = $this->constants = [];
         $entry = $this->inline('public/index.php');
         return $this->link('namespace {' . implode('', $this->imports) . $entry . '}',
@@ -124,6 +130,7 @@ final class Bundle
 
     public function receiver(): string
     {
+        $this->manager = false;
         $this->inputs = [];
         $program = $this->link($this->namespaced($this->inline('src/Modules/Forms/Receiver/index.php', false)));
         if (substr_count($program, '__FORM_SCHEMA__') !== 1) throw new RuntimeException('Expected a single receiver schema placeholder.');
@@ -150,14 +157,14 @@ final class Bundle
             return '<?php ' . $body;
         };
         foreach ($this->classes->files($program . $entry, $load) as $file) {
-            $program .= $this->namespaced($sources[$file]);
+            $program .= $this->shorten($this->namespaced($sources[$file]));
         }
-        $program .= $entry;
-        foreach (PhpToken::tokenize($program, TOKEN_PARSE) as $token) {
-            if ($token->is([T_REQUIRE,T_REQUIRE_ONCE,T_INCLUDE,T_INCLUDE_ONCE,T_EVAL,T_COMMENT,T_DOC_COMMENT])) {
-                throw new RuntimeException('Unresolved dependency or comment in release.');
-            }
-        }
-        return $program;
+        return BundlePhp::compact($program . $this->shorten($entry));
+    }
+
+    // Bound parser memory to one fully expanded module at a time.
+    private function shorten(string $body): string
+    {
+        return substr(BundleLocals::shorten('<?php ' . $body), 6);
     }
 }

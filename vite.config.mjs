@@ -14,7 +14,7 @@ import { languages, snippets } from './src/Modules/Editor/Scripts/languages.js';
 // Entry filenames are public URLs. Discovery is limited to trusted source directories.
 const entries = new Map([['style','src/Shared/Styles/style.scss']]);
 for (const path of globSync(['src/Shared/Scripts/*.entry.js','src/Modules/*/Scripts/*.entry.js']).sort()) {
-    const name = path.split(/[\\/]/).pop().slice(0, -'.entry.js'.length);
+    const name = path.split(/[\\/]/).pop().replace(/(?:\.dev)?\.entry\.js$/, '');
     if (!/^[a-z][a-z0-9-]*$/.test(name) || entries.has(name)) throw new Error('Invalid or duplicate entry ' + name);
     entries.set(name,path);
 }
@@ -88,7 +88,15 @@ export default defineConfig({
         async writeBundle({dir}, bundle) {
             // Package exactly the files produced by this build, excluding stale files and local additions.
             const assets = {};
+            const development = new Set(Object.values(bundle)
+                .filter(item => item.type === 'chunk' && item.isEntry && item.facadeModuleId?.endsWith('.dev.entry.js'))
+                .map(item => item.fileName));
             for (const name of Object.keys(bundle).sort()) {
+                if (development.has(name)) continue;
+                const item = bundle[name];
+                if (item.type === 'chunk' && [...item.imports, ...item.dynamicImports].some(path => development.has(path))) {
+                    throw new Error('Production chunk imports a development entry: ' + name);
+                }
                 const bytes = await readFile(resolve(dir,name));
                 assets[name] = createHash('sha256').update(bytes).digest('hex');
             }

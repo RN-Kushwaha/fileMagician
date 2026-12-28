@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+use FileMagician\Core\Http\Markup;
+
 /** Compact literal application markup while keeping PHP and whitespace-sensitive content intact. */
 function compactTemplateMarkup(array $tokens): void
 {
@@ -25,7 +27,7 @@ function compactTemplateMarkup(array $tokens): void
     .*? (?: </\k<raw> [\x09\x0a\x0c\x0d\x20]* > | \z )
 | (?<tag><(?<closing>/)?(?<name>[a-z][a-z0-9:-]*)
     (?=[\s\x00/>]) (?:"[^"]*"|'[^']*'|[^"'<>])* >)
-| (?<gap>(?<=>)[\x09\x0a\x0c\x0d\x20]+(?=</?(?<next>[a-z][a-z0-9:-]*)(?=[\s\x00/>])))
+| (?<gap>(?<=>)[\x09\x0a\x0c\x0d\x20]+(?=<(?<next>/?[a-z][a-z0-9:-]*)(?=[\s\x00/>])))
 | (?<text>[^<\x00]+)
 ~isx
 REGEX;
@@ -33,6 +35,7 @@ REGEX;
     // Retain text and indentation inside foreign markup and containers that can show it verbatim.
     $preserve = ['pre', 'listing', 'code', 'samp', 'kbd', 'svg', 'math', 'template'];
     $structural = ['html', 'head', 'body', 'main', 'section', 'article', 'aside',
+        'header', 'footer', 'nav', 'form', 'fieldset', 'details', 'summary',
         'div', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'ul', 'ol', 'dl'];
     $protected = [];
     $previous = '';
@@ -40,7 +43,7 @@ REGEX;
         $original = $match[0];
         $inside = $protected !== [];
         $left = $previous;
-        $previous = strtolower($match['name'] ?? '');
+        $previous = ($match['closing'] ?? '') . strtolower($match['name'] ?? '');
         if (!empty($match['name'])) {
             $name = strtolower($match['name']);
             $closing = $match['closing'] === '/';
@@ -64,11 +67,16 @@ REGEX;
                 }, $original);
         }
 
-        if (!$inside && !empty($match['gap']) && in_array($left, $structural, true)
-            && in_array(strtolower($match['next']), $structural, true)) return '';
+        if (!$inside && !empty($match['gap'])) {
+            $right = strtolower($match['next']);
+            if (in_array(ltrim($left,'/'),$structural,true) && in_array(ltrim($right,'/'),$structural,true)) return '';
+            if (in_array($left,['select','optgroup','/option','/optgroup'],true)
+                && in_array($right,['option','optgroup','/optgroup','/select'],true)) return '';
+        }
 
-        // Keep one space where indentation could separate inline elements.
-        if (!$inside && (!empty($match['text']) || !empty($match['gap'])) && strpbrk($original, "\r\n") !== false
+        // PHP consumes the newline after a closing tag. The remaining indentation
+        // can separate inline content, so keep one space at these boundaries.
+        if (!$inside && (!empty($match['text']) || (!empty($match['gap']) && strpbrk($original,"\r\n") !== false))
             && strspn($original, " \t\r\n\f") === strlen($original)) {
             return ' ';
         }
@@ -78,4 +86,24 @@ REGEX;
 
     $parts = explode("\0", $result);
     foreach (array_keys($fragments) as $offset => $index) $tokens[$index]->text = $parts[$offset];
+}
+
+/** Emit only static HTML data. PHP expressions and schema placeholders stay outside the payload. */
+function bundleTemplateFragment(string $html): string
+{
+    $size = strlen($html);
+    if ($size < 512 || $size > Markup::LIMIT || str_contains($html,'__FORM_SCHEMA__')) return $html;
+    $stream = deflate_init(ZLIB_ENCODING_RAW,['level'=>9,'strategy'=>ZLIB_FIXED]);
+    $data = deflate_add($stream,$html,ZLIB_FINISH);
+    if ($data === false || $data === '') throw new RuntimeException('Cannot compress template.');
+    // zlib may choose stored blocks or split incompressible inputs. Leave those as literal HTML.
+    if ((ord($data[0]) & 7) !== 3) return $html;
+
+    $encoded = base64_encode($data);
+    $expression = '<?=\\' . Markup::class . "::decode('$encoded',$size)?>";
+    if (strlen($expression) >= $size) return $html;
+    if (Markup::decode($encoded,$size) !== $html || Markup::inflateFixed($data,$size) !== $html) {
+        throw new RuntimeException('Template compression changed the output.');
+    }
+    return $expression;
 }
