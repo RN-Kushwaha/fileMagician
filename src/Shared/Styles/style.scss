@@ -1,6 +1,5 @@
 // Vite compiles this entry point to assets/css/style.css for every page.
 // Each feature owns its styles alongside its templates and browser code.
-@use '@xterm/xterm/css/xterm.css';
 @use 'appearance';
 @use 'base';
 @use 'panels';
@@ -11,3 +10,4 @@
 @use 'motion';
 @use 'toast';
 @use 'toolbars';
+@use 'listTable';

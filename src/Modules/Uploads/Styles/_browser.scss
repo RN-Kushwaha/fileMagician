@@ -63,7 +63,7 @@
     .itemName { width: 100%; flex-direction: column; padding: 8px 4px 2px; }
     .itemName :is(svg,img) { width: 44px; height: 44px; }
     .itemName span { max-width: 100%; }
-    .itemDelete, a, .folderArrow, .mediaPreviewTrigger { position: absolute; top: 0; right: 0; }
+    :is(.itemDelete, .folderArrow, .mediaPreviewTrigger), a { position: absolute; top: 0; right: 0; }
     a, .folderArrow { top: 26px; }
     .mediaPreviewTrigger { left: 0; top: 22px; width: 26px; }
     audio, video { max-width: 100%; }

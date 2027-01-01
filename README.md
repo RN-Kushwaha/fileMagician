@@ -56,17 +56,25 @@ Edit the documented modules under `src/` and rebuild. The web server serves the 
 
 ### Preview the release locally
 
-Run `make preview` from the checkout. It runs `make release`, verifies the ZIP checksum and serves a fresh extraction at [http://127.0.0.1:8080/](http://127.0.0.1:8080/). For another port, use `FM_PREVIEW_PORT=8081 make preview` or set the port to `0` and open the address PHP prints.
+Run `make preview` from the checkout. It runs `make release`, verifies the ZIP checksum and serves a fresh extraction at [http://localhost:8080/](http://localhost:8080/). For another port, use `FM_PREVIEW_PORT=8081 make preview` or set the port to `0` and open the address PHP prints.
 
 1. Open the preview to generate a setup code. Copy the contents of `setup-code-*.txt` from the private directory printed in the terminal and create a test account.
 2. Sign in, create a text file and use **Review & Publish** to verify a save. The preview captures mail locally and ignores existing fileMagician account, workspace and storage settings.
 3. Press **Ctrl+C** to stop PHP and **delete the temporary account and workspace**. The ZIP and checksum remain in `dist/`. Run `make preview` again to pick up source changes.
 
-The PHP server uses HTTP on loopback. Test HTTPS and Apache `.htaccess` rules on a configured web server.
+Preview supports clean paths such as `/mail` and `/projects`. The PHP server uses HTTP on loopback. Test HTTPS and Apache `.htaccess` rules on a configured web server.
 
 ### Publish a beta release
 
-After merging locally, run `git push origin main`. The **Publish beta release** workflow bumps the patch version from the latest beta tag (for example, `v0.1.0` to `v0.1.1`). It builds the ZIP from the pushed commit, verifies the checksum and installed footer, and publishes both files in a GitHub prerelease. If newer commits reach `main` while a run is in progress, the release may be built from the newer commit.
+Before the first signed release, generate a dedicated Ed25519 key on a trusted machine with PHP Sodium. Run this once from the checkout, with a private destination outside the repository.
+
+```sh
+php tools/create-update-key.php "$HOME/filemagician-release.seed"
+```
+
+Set the printed public key as the GitHub Actions **variable** `FM_UPDATE_PUBLIC_KEY`. Store the contents of the new file as the Actions **secret** `FM_UPDATE_SIGNING_SEED`. Keep an encrypted offline copy, restrict changes to the workflow and release branch, and never put the seed in a build, server configuration or commit. Use the same key for future releases. Changing it requires a manual trust transition for installed copies. The workflow stops if either value is missing or they do not match.
+
+After merging locally, run `git push origin main`. The **Publish beta release** workflow bumps the patch version from the latest beta tag (for example, `v0.1.0` to `v0.1.1`). It builds and tests the ZIP, then signs it in a separate step and publishes `fileMagician.zip`, `fileMagician.zip.sha256` and `fileMagician.zip.sig` together. If newer commits reach `main` while a run is in progress, the release may be built from the newer commit.
 
 Each beta lists up to 50 non-merge commit subjects since the previous published beta, including direct pushes to main, with links to the commits and the full comparison. To preview the notes using local tags, run `git tag | php tools/release-notes.php v0.1.2`.
 
@@ -138,14 +146,16 @@ Drafts reference the selected files, so keep their names and locations stable. T
 
 1. Add a **Contact form** or **Newsletter signup**. In the block inspector, click or drag fields into the form. Set unique submission names, required fields, choices, text lengths and numeric limits. **Show field when** makes a field depend on a checkbox, radio group or dropdown. You can also enable **Newsletter signup** in a shared footer.
 2. Choose **Send submissions to → PHP inbox on my host** and set the success message. **External URL** remains available for existing services. An empty external URL disables submission. Preview never sends data.
-3. Export the site ZIP and upload the whole site, including `forms.php`, to a PHP 8.1+ host. Keep the site in a separate folder from the fileMagician application. The handler needs permission to create a private folder beside the web root. It requires no database, shell or external service. Test a real submission after deployment.
+3. Export the site ZIP and upload the whole site, including `forms.php`, to a PHP 8.1+ host with `pdo_sqlite`. Keep the site in a separate folder from the fileMagician application. The handler needs permission to create a private folder beside the web root. SQLite runs inside PHP without a separate database server. Test a real submission after deployment.
 4. Open **Page Builder → Form inbox** in fileMagician on that host. The deployed folder must be inside the workspace and the configured public document root. Enter its workspace-relative path or leave it blank for the workspace root. Use the deployment guide if the editor runs on a separate subdomain. Read, mark or delete submissions there. **Download newsletter emails (CSV)** includes unique addresses from the first required, always-visible email field of each retained newsletter signup across all pages. Contact emails are excluded. This historical export includes unverified signups. For verified lists, configure [newsletter consent and subscribers](DEPLOY.md#newsletter-consent-and-subscribers) and export active subscribers from Mail.
 
-Submissions use private files by default. Choose **Use SQLite** in Form inbox before accepting submissions if the host supports PDO SQLite. The inbox key follows the absolute deployment folder. Redeploying to the same path keeps the inbox. Use **Download backup** and **Restore backup** to move submissions to a new deployment. Use **Mail** to [configure delivery and backups](DEPLOY.md#configure-mail-for-an-exported-site), [design templates and test form actions](DEPLOY.md#design-email-and-configure-form-actions), or [manage conversations and mailboxes](DEPLOY.md#conversations-and-connected-mailboxes). Deleting a draft does not delete submissions. The handler accepts up to 128 KiB per request, eight submissions per minute per client address, 120 per minute per site and 5,000 stored submissions per site. When full, export needed data and delete old entries to resume collection.
+Mail and forms share one private `mail.sqlite` database per deployment. Enable `pdo_sqlite` for the manager, receiver and any CLI worker. [Upgrading an existing site](DEPLOY.md#configure-mail-for-an-exported-site) starts with an empty database and leaves previous data untouched. The database key follows the absolute deployment folder. Redeploying to the same path keeps the inbox. Use **Download backup** and **Restore backup** to move submissions to a new deployment. Use **Mail** to [configure delivery and backups](DEPLOY.md#configure-mail-for-an-exported-site), [design templates and test form actions](DEPLOY.md#design-email-and-configure-form-actions), or [manage conversations and mailboxes](DEPLOY.md#conversations-and-connected-mailboxes). Deleting a draft does not delete submissions. The handler accepts up to 128 KiB per request, eight submissions per minute per client address, 120 per minute per site and 5,000 stored submissions per site. When full, export needed data and delete old entries to resume collection.
 
 ### Staging and releases
 
-Open **Projects → Staging & releases** or use the project menu in Explorer. Review the source snapshot, disk estimate and exclusions before creating an isolated copy. Edit it with its own history, checkpoints and Trash. Compare against the base and live files, review conflicts, then confirm a file release. Release history supports file rollback and recovery from interrupted publishing.
+In **Projects**, choose **Staging & releases** next to a writable project or use its project menu in Explorer. The Projects sidebar shows the active project, its access mode and its staging copies. Choose a copy to see its changes. Release history belongs to the selected project. On installations with a default workspace, you can also open its releases from the Projects sidebar without saving a project first.
+
+Review the source snapshot, disk estimate and exclusions before creating an isolated copy. Edit it with its own history, checkpoints and Trash. Compare against the base and live files, review conflicts, then confirm a file release. Release history supports file rollback and recovery from interrupted publishing.
 
 [Host setup and recovery](DEPLOY.md#staging-and-releases) covers private storage, protected preview URLs and optional directory switching for static sites. Copying a folder does not isolate databases, jobs or external services.
 
@@ -165,11 +175,24 @@ See [provider setup and privacy](DEPLOY.md#ai-assisted-staging), [local checks](
 
 ### Database, server, and terminal
 
-- Manage MySQL and MariaDB connection profiles in the optional **Database** workspace. Test, search, pin, edit, and remove saved connections. See [database setup](DEPLOY.md#optional-database-workspace) for host requirements.
+See the [database gap analysis and delivery status](DATABASE_ROADMAP.md) for differences between engines and remaining work.
+
+- Manage MySQL, MariaDB, PostgreSQL and SQLite connection profiles in the optional **Database** workspace. Test, search, pin, edit, and remove saved connections. See [database setup](DEPLOY.md#optional-database-workspace) for host requirements.
 - Browse tables in tabs with pagination, column sorting, and filters. Run multiple SQL statements with a separate result tab for each statement and review query activity in the console.
-- Preview SQL `INSERT`, `UPDATE`, and `DELETE` against InnoDB tables, review the pending statements together, and apply them as one transaction. Update previews show current and proposed values.
-- Inspect triggers, scheduled events, and procedures in **Objects**. View cursor declarations inside procedures, execute procedures with IN parameters, and manage scheduled events with the database account's permissions.
-- Edit object SQL bodies and compare the current and proposed definitions side by side. Apply event changes directly and use MariaDB's native replacement for trigger and procedure changes.
+- Write SQL with syntax highlighting, table and column suggestions, selection formatting and a plain-text fallback.
+- Use **+ Table** to design columns, primary keys, foreign keys, unique constraints and checks. Review the generated SQL before applying it.
+- Use **Export all pages** on a query or **Transfers** for filtered table exports, resumable CSV and JSON Lines uploads, reviewed append-only imports, multi-table data backups and SQLite recovery to a new file. [Restore requirements and transfer limits](DEPLOY.md#table-design-and-data-transfers) apply.
+- Open **Admin → Recovery** to inspect backup coverage, save a native archive or restore SQLite to a new file. With a [dedicated recovery server](DEPLOY.md#rehearse-a-native-server-restore), verify a fresh copy of a MySQL, MariaDB or PostgreSQL database before rehearsing a schema change.
+- Use **Schema → Model tables** to draft related tables, save or import an editable model and export SQL without changing the database.
+- Open **Admin** for live activity, slow-query alerts, lock information, grants and schema comparisons. Generate and download additive migration SQL. Account changes require [administrator configuration](DEPLOY.md#database-administration).
+- Use **Save query** or **Chart** to build a [query library and dashboards](DEPLOY.md#saved-queries-and-dashboards). Share live filters, set fixed schedule values, refresh cards on a timer and compare page previews with full-query database totals. Administrators can enable [scheduled reports and timing history](DEPLOY.md#optional-monitoring-and-scheduled-reads).
+- Use **Admin → Catalog** for views and cross-table search, **Health** for statistics and maintenance and **Object plans** for new views, data copies and script previews. See [recovery and native backups](DEPLOY.md#recover-into-an-empty-destination) before making changes.
+- Run grouped reports with named parameters, common table expressions, window functions and multiple joins. Page through results or request cancellation of a running editor read.
+- Build two-table queries from foreign keys or manual matches. Review the generated SQL, inspect the native query plan and open the query in a new tab.
+- Explore value distributions in a result, filter to a group and export the displayed rows as CSV or JSON. Reopen statements from history without rerunning them.
+- Preview SQL `INSERT`, `UPDATE`, and `DELETE` against InnoDB, PostgreSQL and SQLite tables, review the pending statements together, and apply them as one transaction. Update previews show current and proposed values.
+- Inspect triggers in **Objects**. MySQL, MariaDB and PostgreSQL also support procedure execution with IN parameters and cursor inspection. MySQL and MariaDB support scheduled events.
+- Edit object SQL bodies and compare the current and proposed definitions side by side. Apply supported trigger changes on MariaDB, PostgreSQL and SQLite, procedure changes on MariaDB and PostgreSQL, and event changes on MySQL and MariaDB.
 - Insert, edit, duplicate, and delete rows from the Data grid using the database account's write privileges. Row links reopen the form for a primary key.
 - Open the **Server** page to inspect PHP configuration, extensions, server time, and hosting limits. Edit supported per-directory PHP directives on compatible CGI and FastCGI hosts.
 - Use the workspace terminal for file navigation and operations. Use the optional **System** terminal for a local development shell or a configured hosting provider.
@@ -177,6 +200,7 @@ See [provider setup and privacy](DEPLOY.md#ai-assisted-staging), [local checks](
 
 ### Setup, account, and interface
 
+- On Mail lists, Projects, Release history and Server Activity, select a column heading to sort. Drag a divider to resize or double-click to fit the visible rows. With keyboard focus on the divider, use the left and right arrow keys to resize or Enter to fit. **Choose columns** shows, hides or resets optional columns. The browser remembers the layout separately for each table.
 - Deploy a release ZIP to compatible shared hosting and create the installation account through a one-time web setup. Credentials can also be managed through the PHP environment.
 - Sign in with **Remember me**, reveal the password while typing, or reset a setup-managed password with a one-time backup code or a code from a private recovery file.
 - Protect account sessions with HTTPS on hosted installs, login throttling, idle and absolute expiry, and session revocation after credential changes. File-changing requests require sign-in and CSRF checks.
@@ -206,13 +230,18 @@ To bookmark a file or folder, open its Explorer actions menu and choose **Bookma
 - **History** combines retained versions and deleted items, newest first. **Versions** and **Trash** show each kind separately. Search by path or filter by date.
 - **Compare** displays saved and current UTF-8 text up to 512 KiB side by side. **Restore** requires a free name in the original parent folder and consumes the stored copy. **Purge** permanently deletes the stored copy. Restored and purged entries leave this list.
 
-With PHP's optional `pdo_sqlite` extension, fileMagician creates a private `state/database.sqlite`, indexes existing recovery records and adds these features.
+**SQLite is optional for the editor.** New installations use `state/users.sqlite` for the sign-in email, password hash and backup code hashes when PHP has `pdo_sqlite` and both manager databases are writable. The same database stores editor preferences, bookmarks, recent files and recovery indexes. `state/system.sqlite` holds application settings, workspace and project choices, sign-in and recovery limits, sessions and logs.
+
+Without SQLite, setup saves the account and application settings as private JSON outside the web root. Set `FM_SQLITE=0` before setup to choose this mode. Existing file accounts stay in place. There is no automatic data import. **Settings → Storage** shows the active stores and lets you change the application time zone unless the server manages it.
+
+Back up the private state directory, including `storage-mode`. An installation that selected SQLite needs those databases to sign in. If storage fails, restore access to the original files and PHP extension. See [storage and recovery](DEPLOY.md#optional-activity-storage).
 
 - **Activity**, **Errors** and **Sign-ins** support search by path, operation, IP or result code and a date range. These records cover app requests. Direct hosting-panel changes and external terminal commands are outside this log.
 - **Sessions** shows recent devices and lets you sign out another session.
 - **Recent files** lists up to 100 paths. Choose **Bookmark** to keep a shortcut. Editor settings are saved across browsers when changed.
 - **Recent changes** lists up to 10 recently saved images in the current workspace. Choose **Open in Image Editor** to resume editing.
-- **Storage & account** shows usage, sets log retention and lets locally managed accounts change their credentials. Environment-managed credentials are read-only here.
+- **Settings → Storage** (`settings/storage`) shows size, reusable space, module counts and last cleanup for each database. Select **Mail & forms** and enter a site folder to inspect its independent `mail.sqlite`. Set retention, run cleanup, create private snapshots, check integrity or compact a database. See [backup and retention](DEPLOY.md#optional-activity-storage).
+- **Storage & account** shows usage, sets activity log retention and lets locally managed accounts change their credentials. Environment-managed credentials are read-only here.
 
 Without SQLite, recovery reads private metadata files directly. **Recent files** and **Bookmarks** save paths and timestamps in this browser's local storage. Clearing site data removes these lists. They do not sync across browsers, and their contents are separate from the SQLite lists. Editor preferences stay in the browser. Setup, sign-in, rate limiting, file operations, the editor and [CLI recovery](DEPLOY.md#optional-command-line-recovery) still work. To test this mode, run `FM_SQLITE=0 make dev`. Switching modes requires a new sign-in. See [private activity storage](DEPLOY.md#optional-activity-storage) for backup and retention details.
 
@@ -249,7 +278,7 @@ Checkpoints use a private local Git repository when PHP can run Git 2.29 or newe
 
 Open **Server** from the workspace sidebar for the PHP report, activity, history and account records available on your installation. The report requires sign-in and omits request headers, environment variables and settings with credential-related names. On supported CGI and FastCGI hosts, editable directives can be saved to a marked section of the application's per-directory configuration file. PHP may cache that file and the host may override a value. Compare the saved override with the effective value after the displayed cache interval. Extension installation and server-wide configuration require hosting access.
 
-**Settings** opens in a wide slide panel over the workspace or Server. The URL records the selected section, for example `?settings=appearance`, so reloading reopens the panel. Closing it removes that parameter. **Server** opens as a full page in a separate browser tab.
+**Settings** opens in a wide slide panel over the workspace or Server. At the workspace root, `settings/appearance` opens Appearance. Over an open file or another page, `?settings=appearance` keeps that page in place. Reloading reopens the panel. **Server** opens as a full page in a separate browser tab.
 
 The terminal icon opens a workspace prompt in the current folder. Run `help` to list commands. Try `pwd`, `ls`, `cd "my folder"`, `cat README.md`, `open README.md`, `mkdir notes`, `touch notes/today.md`, `cp notes/today.md notes/copy.md`, `mv notes/copy.md notes/archive.md` or `clear`. Use the arrow keys for history. The prompt calls authenticated workspace operations. Use the host's terminal or your local terminal for system commands, package installation, Git and SSH.
 
@@ -356,9 +385,22 @@ To change language support, update [the extension map](src/Modules/Editor/Script
 
 Open the installation folder directly. A single [entry point](public/index.php) dispatches requests through [the dispatcher](src/Core/Routing/dispatch.php). The bundled Apache rewrite rules enable clean paths at the domain root or in a subfolder. If rewriting is unavailable, the application automatically uses query routes. Both forms remain accepted when rewriting is enabled; the former script URLs have been retired.
 
+Page links identify the current destination in the path. For a saved project, prefix workspace pages with `project/<slug>/`, for example `project/shop/files/index.php`. A staging editor uses `project/shop/stage/<id>`. The default workspace omits the project prefix. Search terms, sort order, pagination and optional editor controls stay in the query string.
+
+The Mail and Projects sidebars open one view at a time. You can bookmark each view and use Back and Forward to revisit it. Mail keeps the selected site in `folder` and preserves unsaved fields when you switch sections within that site. Without rewriting, a link such as `mail/test` uses `?route=mail&view=test`.
+
 | Action | Relative URL | Method |
 | --- | --- | --- |
-| Open the manager | `./` | GET |
+| Open the manager | `./` or `project/<slug>` | GET |
+| Open a file or review a change | `files/<path>` or `review/<path>` | GET |
+| Open a workspace panel | `source`, `bookmarks` or `terminal` | GET |
+| Open a settings section at the workspace root | `settings/<section>` | GET |
+| Inspect server activity and history | `server/activity` or `server/history` | GET |
+| Edit a builder page | `builder/pages/<page>` or `builder/sites/<id>/pages/<page>` | GET |
+| Open an account builder project | `builder/account/sites/<id>` | GET |
+| Browse a table or its structure | `database/db/<name>/tables/<table>` or `database/db/<name>/tables/<table>/columns` | GET |
+| Open a row edit form | `database/db/<name>/tables/<table>/rows/<id>/edit` | GET |
+| Open the schema or a query tab | `database/db/<name>/schema` or `database/db/<name>/query/tabs/<number>` | GET |
 | Sign in or set up an account | `login` | GET, POST |
 | List or read files | `api/files/node/path/to/folder` or `api/files/content/path/to/file` (use `api/files/node` for the root) | GET |
 | Change files | `api/files/save_content` and other write operations | POST |
@@ -366,6 +408,18 @@ Open the installation folder directly. A single [entry point](public/index.php) 
 | Preview or download | `api/download` with the parameters returned by the listing | GET |
 | Open the image editor | `image` | GET |
 | Start a blank image canvas | `image/new` | GET |
+| Open the Mail inbox | `mail` or `mail/conversations` | GET |
+| Choose a deployed site or change mail defaults | `mail/settings` | GET |
+| Design and preview email templates | `mail/templates` | GET |
+| Create a template or use a starter | `mail/templates/new` or `mail/templates/starter-<name>` | GET |
+| Edit a saved email template | `mail/templates/edit/<id>` | GET |
+| Inspect delivery history for a submission | `mail/history/<submission>` | GET |
+| Test delivery or inspect captured messages | `mail/test` or `mail/catcher` | GET |
+| List approved projects | `projects` | GET |
+| Add or edit a project | `projects/new` or `projects/edit/<slug>` | GET, POST |
+| Staging and release history | `projects/releases/<slug>` or `projects/releases` for the default workspace | GET |
+| Open a staging workspace | `projects/releases/<slug>/workspace/<id>` or `projects/releases/workspace/<id>` | GET |
+| Open the staging assistant | `stage/<id>/assistant` | GET |
 | List changes or review a diff | `api/source` with optional `path`, `head` and file `hash` from the change list | GET |
 | Browse checkpoint history | `api/source?history=1` with optional `cursor` from the previous page | GET |
 | Compare two checkpoints or review a file diff | `api/source?from=ID&to=ID` with optional `path` | GET |
@@ -374,6 +428,8 @@ Open the installation folder directly. A single [entry point](public/index.php) 
 | Save a checkpoint | `api/source` with `head`, `message` and a JSON-encoded `files` list of selected path/hash pairs | POST |
 | Search recovery history | `api/activity?section=history` (also `versions` or `trash`) with optional `q`, `page` (zero-based), `from` and `until` (Unix seconds, exclusive end) | GET |
 | Search activity logs with SQLite | `api/activity?section=activity` with the same filters | GET |
+| Inspect storage | `api/settings?section=storage&database=system` (also `users` or `mail`, with optional workspace-relative `folder` for Mail) | GET |
+| Maintain storage | Same endpoint with an `action` of `retention`, `check`, `backup`, `compact` or `cleanup` and a CSRF token | POST |
 | Manage activity and recovery | `api/activity` with an `action` and CSRF token | POST |
 | Sign out | `logout` | POST |
 
@@ -548,6 +604,14 @@ Pick a TODO item or [open an issue](https://github.com/RN-Kushwaha/fileMagician/
 ## Support
 
 The footer displays the release version when a build is made from a clean Git checkout at an exact version tag, such as `v1.2.3`. Untagged or modified checkouts, source archives without Git metadata, and builds without Git display `Dev` and a content-derived build ID. An unpackaged checkout displays `Dev source`. The optional `FM_VERSION` environment variable supplies a version at build time. The [release builder](tools/release.php) validates the version and writes the `FM_VERSION` PHP constant into `index.php`. Changing the server environment later leaves that embedded value unchanged. The footer marks a manual version as `Unverified` unless it matches the clean checkout’s exact release tag. Hover over the version to see the build ID and verification status.
+
+Select the arrow beside the version and choose **Check for updates**. The panel shows **Checking…** while the request runs and **✓ Checked** when it succeeds. **Cached** means the server reused a result from the last two minutes. If the check fails, you can retry or browse releases on GitHub.
+
+An amber dot marks a newer release for a tagged build, including beta patches. On supported installations, choose **Install update**. Your server downloads the ZIP and signature, verifies the package, extracts the application files into private storage, backs up the current application and activates the new version. Save your work before selecting **Reload**. Automatic checks never install software. Older builds need one manual upgrade to a trusted package containing the verification key.
+
+The panel offers upgrade actions only for a confirmed newer release. On the local development server, a release tag already in the checkout’s Git history shows **Already includes**. If a development or unverified build cannot be compared, the panel shows release notes without suggesting an upgrade. For a confirmed update that needs manual installation, **Save ZIP to device** downloads a copy and leaves the server unchanged.
+
+Daily checks are on by default. When you open the workspace, the server checks GitHub if at least 24 hours have passed since the last attempt. To turn off automatic checks in this browser, clear **Settings → Updates → Check for updates daily**. You can still check manually from the footer. See [Backup and upgrade](DEPLOY.md#backup-and-upgrade) before installing a release.
 
 You can also open **Server information** and choose **Copy for bug report** to copy the application version, build ID and verification status. The copy action does not include server configuration or file paths.
 

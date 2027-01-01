@@ -25,23 +25,44 @@ function pageReturnUrl(array $query): ?string
         $drawer['stage'] = $query['stage'];
     }
     if ($route === 'assistant' && isset($drawer['stage'])) return routeUrl('assistant', $drawer);
-    if ($route === 'releases') return routeUrl('releases', $drawer);
+    if ($route === 'releases') {
+        $workspace = $query['workspace'] ?? null;
+        if (is_string($workspace) && preg_match('/^[a-f0-9]{32}$/D', $workspace)) $drawer['workspace'] = $workspace;
+        return routeUrl('releases', $drawer);
+    }
     if ($route === 'projects') {
         $params = [];
         foreach (['from', 'edit'] as $key) {
             if (Projects::validReference($query[$key] ?? null)) $params[$key] = $query[$key];
         }
+        if (($query['view'] ?? null) === 'new' && !isset($params['edit'])) $params['view'] = 'new';
         return routeUrl('projects', $params + $drawer);
     }
     if ($route === 'mail') {
         $folder = $query['folder'] ?? null;
         $params = validWorkspaceItem($folder) ? ['folder'=>$folder] : [];
+        $view = $query['view'] ?? null;
+        if ($view === 'defaults') $view = 'settings';
+        if (is_string($view) && isset(\FileMagician\Modules\Mail\Controllers\WorkspaceController::VIEWS[$view])) {
+            $params['view'] = $view;
+        }
+        $template = $query['template'] ?? null;
+        if ($view === 'templates' && is_string($template) && (validRouteId($template) || preg_match('/^(?:new|starter-[a-z0-9-]{1,80})$/D', $template))) {
+            $params['template'] = $template;
+            foreach (['panel'=>['settings','testing'], 'mode'=>['source','design','blocks'], 'preview'=>['mobile','text','rendered']] as $key=>$allowed) {
+                if (in_array($query[$key] ?? null, $allowed, true)) $params[$key] = $query[$key];
+            }
+        }
         $submission = $query['submission'] ?? null;
         if (is_string($submission) && preg_match('/^\d{10}-[a-f0-9]{24}$/D', $submission)) $params['submission'] = $submission;
         return routeUrl('mail', $params + $drawer);
     }
     if ($route === 'builder') {
         if (($query['scope'] ?? null) === 'account' || !isset($drawer['project'])) $drawer['scope'] = 'account';
+        if (validRouteId($query['site'] ?? null)) $drawer['site'] = $query['site'];
+        if (is_string($query['page'] ?? null) && preg_match('/^[a-z0-9][a-z0-9-]{0,63}$/D', $query['page'])) {
+            $drawer['page'] = $query['page'];
+        }
         return routeUrl('builder', $drawer);
     }
     if ($route === 'manager' && isset($query['review'])) {
@@ -125,45 +146,16 @@ function validateAuthBack(mixed $back): ?string
         }
         if ($matchesBase) $path = $root . implode('/', array_slice($segments, count($baseSegments)));
     }
-    $config = routeConfig();
-    $items = $root . $config['workspaceItems'] . '/';
-    $reviews = $root . $config['reviewItems'] . '/';
-    $images = $root . $config['paths']['image'] . '/';
-    $newImage = $root . $config['paths']['imageNew'];
-    if ($path !== $newImage && str_starts_with($path, $images)) {
-        $item = decodeItem(substr($path, strlen($images)));
-        if ($item === null || substr_count($query, '&') + substr_count($query, ';') > 8) return null;
-        parse_str($query, $params);
-        return pageReturnUrl(['route'=>'image', 'image'=>$item, 'settings'=>$params['settings'] ?? null, 'project'=>$params['project'] ?? null, 'stage'=>$params['stage'] ?? null]);
+    $page = [];
+    if (!in_array($path, ['', './', $root], true)) {
+        if (!str_starts_with($path, $root)) return null;
+        $page = pagePath(substr($path, strlen($root)), routeConfig());
+        if ($page === null) return null;
     }
-    if (str_starts_with($path, $reviews)) {
-        $item = decodeReviewItem(substr($path, strlen($reviews)));
-        if ($item === null || substr_count($query, '&') + substr_count($query, ';') > 8) return null;
-        parse_str($query, $params);
-        $params['route'] = 'manager';
-        $params['review'] = $item;
-        return pageReturnUrl($params);
-    }
-    if (str_starts_with($path, $items)) {
-        $item = decodeItem(substr($path, strlen($items)));
-        if ($item === null || substr_count($query, '&') + substr_count($query, ';') > 8) return null;
-        parse_str($query, $params);
-        return pageReturnUrl(['route'=>'manager', 'open'=>$item, 'settings'=>$params['settings'] ?? null, 'project'=>$params['project'] ?? null, 'stage'=>$params['stage'] ?? null]);
-    }
-    $section = str_starts_with($path, $root)
-        ? pageSectionPath(substr($path, strlen($root))) : null;
-    if ($section !== null) {
-        [$route, $key, $value] = $section;
-        $query .= '&route=' . $route . '&' . $key . '=' . $value;
-    } elseif ($path === $newImage) {
-        $query .= '&route=imageNew';
-    } elseif (in_array($path, [$root . 'image', $root . 'server', $root . 'database', $root . 'projects', $root . 'builder', $root . 'mail', $root . 'releases', $root . 'assistant'], true)) {
-        $query .= '&route=' . substr($path, strlen($root));
-    } elseif ($path !== '' && $path !== './' && $path !== $root) return null;
     $separators = substr_count($query, '&') + substr_count($query, ';');
     if ($separators > 10) return null;
     parse_str($query, $params);
+    $params = $page + $params;
     if ($separators > 8 && ($params['route'] ?? null) !== 'database') return null;
     return pageReturnUrl($params);
 }
-

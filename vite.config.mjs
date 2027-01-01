@@ -11,6 +11,7 @@ import { gzipSync } from 'node:zlib';
 import { readFile, writeFile } from 'node:fs/promises';
 import { checkAssetBudgets } from './tools/asset-budgets.mjs';
 import { defineConfig, parseAst } from 'vite';
+import { minifySync } from 'rolldown/experimental';
 import { languages, snippets, workers } from './src/Modules/Editor/Scripts/languages.js';
 
 // Entry filenames are public URLs. Discovery is limited to trusted source directories.
@@ -83,7 +84,9 @@ export default defineConfig({
                     ? 'js/fm-icons.[hash:16].js' : 'js/fm-[name].[hash:16].js',
                 hashCharacters: 'hex',
                 codeSplitting: { includeDependenciesRecursively: false, groups: [
-                    { name: 'icons', test: /[/\\]node_modules[/\\]lucide[/\\]/, entriesAware: true, entriesAwareMergeThreshold: 7000 },
+                    // Every page loads appearance. Keep its shared icons out of optional tool chunks.
+                    { name: 'appearance-icons', priority: 10, test: /[/\\]lucide[/\\].*[/\\]icons[/\\](sun|moon|palette|check|save|download|undo-2|redo-2|panel-right|eye|eye-off|folder-closed|file-text|code-xml|shield-check|mail|lock-keyhole|git-fork|arrow-right|x)\.m?js$/ },
+                    { name: 'icons', test: /[/\\]node_modules[/\\]lucide[/\\]/, entriesAware: true, entriesAwareMergeThreshold: 8000 },
                     { name: 'builder-runtime', test: /[/\\]PageBuilder[/\\]Scripts[/\\][^/\\]+[/\\](motion|media|navigation|imageStyle|siteFeatures|formDelivery|previewNavigation)\.js$/ },
                     { name: 'design-library', test: /[/\\]Images[/\\]Scripts[/\\]library[/\\](catalog|extendedIcons|iconCollections|shapeCollections|libraryStore)\.js$/ },
                     { name: 'ace-loader', test: /virtual:ace-assets|[/\\]Editor[/\\]Scripts[/\\](aceLoader|languages)\.js$/ },
@@ -135,7 +138,8 @@ export default defineConfig({
                 gzipSizes[name] = gzipSync(bytes).length;
                 assets[name] = createHash('sha256').update(bytes).digest('hex');
             }
-            checkAssetBudgets(bundle, sizes, gzipSizes);
+            const metrics = checkAssetBudgets(bundle, sizes, gzipSizes);
+            if (process.env.FM_BENCHMARK) console.log(JSON.stringify(metrics));
             await writeFile(resolve(dir,'.build.json'),JSON.stringify(assets));
         },
     }, {
@@ -149,7 +153,9 @@ export default defineConfig({
                 encoding: 'utf8', maxBuffer: 4 * 1024 * 1024,
             }));
             for (const file of inputs) this.addWatchFile(resolve(file));
-            return 'export const receiver = ' + JSON.stringify(receiver) + ', license = ' + JSON.stringify(license) + ';';
+            // The standalone PHP program is only needed when exporting a site with forms.
+            const compressed = gzipSync(receiver, {level:9}).toString('base64');
+            return 'export const receiverGzip = ' + JSON.stringify(compressed) + ', license = ' + JSON.stringify(license) + ';';
         },
     }, {
         // Reference another entry without executing it. Rolldown links its final
@@ -184,7 +190,15 @@ export default defineConfig({
                 this.emitFile({ type: 'asset', fileName: 'js/' + file, source });
                 return file;
             };
-            const core = script('ace', await aceBundle([
+            // Ace and its workers run as classic scripts. Keep global names and legal notices.
+            function classic(name, source) {
+                const {code, errors} = minifySync(name + '.js', source, {
+                    module:false, compress:{target:'es2020'}, mangle:false, codegen:{legalComments:'inline'},
+                });
+                if (errors.length) throw new Error(errors[0].message);
+                return script(name, Buffer.byteLength(code) < Buffer.byteLength(source) ? code : source);
+            }
+            const core = classic('ace', await aceBundle([
                 'ace', 'ext-language_tools', 'ext-searchbox', 'theme-eclipse', 'theme-monokai'
             ]));
             const prompt = script('ext-prompt', await readFile(aceRoot + '/ext-prompt.js'));
@@ -198,7 +212,7 @@ export default defineConfig({
             const validation = {};
             for (const mode of workers) {
                 const name = 'worker-' + mode;
-                validation[mode] = script(name, await readFile(aceRoot + '/' + name + '.js'));
+                validation[mode] = classic(name, await readFile(aceRoot + '/' + name + '.js', 'utf8'));
             }
             return 'export default ' + JSON.stringify({core, prompt, modes, workers: validation}) + ';';
         },

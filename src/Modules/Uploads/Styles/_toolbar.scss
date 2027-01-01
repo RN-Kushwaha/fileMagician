@@ -16,14 +16,14 @@
     padding-inline: 4px;
     .folderControls { flex: none; }
 }
-#folderNav { padding-inline: 3px; }
-#folderToolbar, #folderNav {
+#folderNav, #mailNav { padding-inline: 3px; }
+:is(#folderToolbar, #folderNav, #mailNav) {
     button:not(:where(.menu button)) {
         border: 0;
         border-radius: 5px;
         color: var(--muted);
         background: transparent;
-        &:hover:enabled, &[aria-pressed=true] { color: var(--accent); background: var(--wash); }
+        &:is(:hover:enabled,[aria-pressed=true]) { color: var(--accent); background: var(--wash); }
         &:disabled { opacity: .37; }
         &.danger { color: var(--danger); }
     }

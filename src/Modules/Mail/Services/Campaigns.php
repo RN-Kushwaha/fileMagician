@@ -3,19 +3,18 @@ declare(strict_types=1);
 
 namespace FileMagician\Modules\Mail\Services;
 
-use FileMagician\Modules\Forms\Repositories\FormStorage;
+use FileMagician\Modules\Forms\Repositories\SiteDatabase;
 use FileMagician\Modules\Mail\Repositories\Connections;
 use FileMagician\Modules\Mail\Repositories\TemplateStore;
 use RuntimeException;
 
 final class Campaigns
 {
-    public function __construct(private readonly string $dir) {}
+    private readonly SiteDatabase $db;
 
-    private function path(string $id): string
+    public function __construct(private readonly string $dir)
     {
-        if (!preg_match('/^[a-f0-9]{32}$/D', $id)) throw new RuntimeException('Choose a campaign.', 400);
-        return $this->dir . '/campaign-' . $id . '.state';
+        $this->db = SiteDatabase::open($dir);
     }
 
     public function preview(string $list, string $tag, string $template, string $reference): array
@@ -53,31 +52,29 @@ final class Campaigns
         if (!$count || $count > 100 || $interval < 10 || $interval > 3600 || $start <= time() || $start > time() + 31536000) {
             throw new RuntimeException('Schedule 1–100 recipients within a year, with 10–3600 seconds between messages.', 400);
         }
-        $settings = Connections::load($this->dir);
-        Connections::requireScheduler($this->dir,$settings,$preview['mode'] === 'smtp');
-        $design = (new TemplateStore($this->dir))->get($preview['template']);
-        if ($design['version'] !== $preview['version']) throw new RuntimeException('The template changed. Preview again.',409);
         $id = substr(hash('sha256', $revision . '/' . $start), 0, 32);
-        $path = $this->path($id);
-        $record = ['id'=>$id,'list'=>$preview['list'],'subject'=>$preview['subject'],'start'=>$start,'interval'=>$interval,
-            'count'=>$count,'mode'=>$preview['mode'],'from'=>$preview['from'],'publicUrl'=>$settings['publicUrl'],'state'=>'preparing','next'=>0];
-        FormStorage::locked($this->dir, 'mail.lock', function () use ($path,$record) {
-            if (is_file($path)) throw new RuntimeException('This schedule already exists.', 409);
-            if (count(glob($this->dir . '/campaign-*.state') ?: []) >= 100) {
-                $before = time() - (Connections::load($this->dir)['retention'] ?? 30) * 86400;
+        // Commit the schedule, links and jobs together. No transport runs inside this transaction.
+        $this->db->transaction(function () use ($id,$preview,$start,$interval,$count) {
+            $settings = Connections::load($this->dir);
+            Connections::requireScheduler($this->dir,$settings,$preview['mode'] === 'smtp');
+            $design = (new TemplateStore($this->dir))->get($preview['template']);
+            if ($design['version'] !== $preview['version']) throw new RuntimeException('The template changed. Preview again.',409);
+            $record = ['id'=>$id,'list'=>$preview['list'],'subject'=>$preview['subject'],'start'=>$start,'interval'=>$interval,
+                'count'=>$count,'mode'=>$preview['mode'],'from'=>$preview['from'],'publicUrl'=>$settings['publicUrl'],'state'=>'preparing','next'=>0];
+            if ($this->db->has('campaigns', $id)) throw new RuntimeException('This schedule already exists.', 409);
+            if ($this->db->count('campaigns') >= 100) {
+                $before = time() - ($settings['retention'] ?? 30) * 86400;
                 $removed = false;
                 foreach (array_reverse($this->list()) as $item) {
                     if ($item['pending'] || !in_array($item['state'],['cancelled','finished'],true) || $item['start'] >= $before) continue;
-                    $removed = unlink($this->path($item['id']));
+                    $removed = $this->db->remove('campaigns', $item['id']);
                     break;
                 }
                 if (!$removed) throw new RuntimeException('Campaign history is full. Wait for finished campaigns to reach the mail retention limit.',507);
             }
-            FormStorage::save($path, $record);
-        });
-        $queue = new DeliveryQueue($this->dir);
-        $subscribers = new Subscribers($this->dir);
-        try {
+            $this->db->put('campaigns', $id, $record);
+            $queue = new DeliveryQueue($this->dir);
+            $subscribers = new Subscribers($this->dir);
             foreach ($preview['members'] as $member=>$email) {
                 $link = $subscribers->campaignLink($member);
                 $check = EmailTemplate::render($design['template'], ['site.name'=>$link['siteName'],'site.logo'=>$link['siteLogo'],'unsubscribe_url'=>$link['url']]);
@@ -94,18 +91,15 @@ final class Campaigns
                     captureOnly:$capture, subscriber:$member, notBefore:$start, campaign:$id);
             }
             $this->change($id, 'scheduled', true);
-        } catch (\Throwable $error) {
-            $this->change($id, 'cancelled', true);
-            throw $error;
-        }
+        });
         return $id;
     }
 
     public function change(string $id, string $state, bool $preparing = false): void
     {
-        FormStorage::locked($this->dir, 'mail.lock', function () use ($id,$state,$preparing) {
-            $path = $this->path($id);
-            $record = FormStorage::read($path);
+        $this->db->transaction(function () use ($id,$state,$preparing) {
+            if (!preg_match('/^[a-f0-9]{32}$/D', $id)) throw new RuntimeException('Choose a campaign.', 400);
+            $record = $this->db->get('campaigns', $id);
             $allowed = match ($record['state'] ?? '') {
                 'preparing' => $preparing ? ['scheduled','cancelled'] : ['cancelled'],
                 'scheduled' => ['paused','cancelled'],
@@ -114,15 +108,14 @@ final class Campaigns
             };
             if (!in_array($state,$allowed,true)) throw new RuntimeException('Refresh the campaign before changing it.',409);
             $record['state'] = $state;
-            FormStorage::save($path, $record);
+            $this->db->put('campaigns', $id, $record);
         });
     }
 
     public function list(): array
     {
         $result = [];
-        foreach (glob($this->dir . '/campaign-*.state') ?: [] as $file) {
-            $record = FormStorage::read($file);
+        foreach ($this->db->records('campaigns') as $record) {
             if ($record) $result[$record['id']] = $record + ['pending'=>0,'finished'=>0];
         }
         foreach ((new DeliveryQueue($this->dir))->summary()['jobs'] as $job) {

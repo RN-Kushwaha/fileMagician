@@ -102,7 +102,7 @@ final class LoginController
             $setupCodeLocation = null;
             $credentials = null;
             $recoveryPath = null;
-            $error = 'Sign-in is disabled. Check the private account file and storage permissions.';
+            $error = 'Sign-in is disabled. Check the configured account storage, PHP extensions and private directory permissions.';
         }
 
         $passwordReset = !empty($_SESSION['passwordReset']);

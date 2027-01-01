@@ -18,14 +18,22 @@ final class Config
         'FM_RELEASE_LINK', 'FM_RELEASE_KEEP', 'FM_RELEASE_EXCLUDES',
         'FM_ROOT', 'FM_STATE',
         'FM_EMAIL', 'FM_PASSWORD_HASH', 'FM_TIMEZONE',
-        'FM_DATABASES', 'FM_SQLITE', 'FM_PROJECTS',
+        'FM_DATABASES', 'FM_SQLITE', 'FM_METADATA_INDEX', 'FM_PROJECTS',
         'FM_LIBRARY', 'FM_FORM_ROOT', 'FM_SAVE_MODE', 'FM_QUOTA_BYTES', 'FM_TERMINAL_URL',
     ];
 
     public static function get(string $key): string|false
     {
         $value = getenv($key);
-        return $value === false ? (self::load()[$key] ?? false) : $value;
+        if ($value !== false) return $value;
+        $ini = self::load();
+        if (isset($ini[$key])) return $ini[$key];
+        if ($key === 'FM_TIMEZONE') {
+            $timezone = SettingsRepository::read('config.settings')['timezone'] ?? false;
+            if (!is_string($timezone) && $timezone !== false) throw new RuntimeException('Invalid stored timezone.', 503);
+            return $timezone;
+        }
+        return false;
     }
 
     public static function load(): array

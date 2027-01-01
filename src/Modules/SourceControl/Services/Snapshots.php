@@ -74,7 +74,9 @@ final class Snapshots
 
     public function preview(array $file): string
     {
-        return implode('', iterator_to_array($this->chunks($file)));
+        $text = '';
+        foreach ($this->chunks($file) as $chunk) $text .= $chunk;
+        return $text;
     }
 
     public function export(array $file, $stream): void
@@ -89,14 +91,19 @@ final class Snapshots
         foreach ($selected as $path) {
             if (!isset($files[$path])) continue;
             $stream = $open($path);
-            $digest = hash_init('sha256');
+            // For a single chunk its content ID is already the whole-file digest.
+            $size = $files[$path]['size'];
+            $digest = $size > self::CHUNK ? hash_init('sha256') : null;
+            $read = 0;
             $chunks = [];
             try {
                 while (!feof($stream)) {
                     $bytes = fread($stream, self::CHUNK);
                     if ($bytes === false) throw new RuntimeException('Could not read file.');
                     if ($bytes === '') break;
-                    hash_update($digest, $bytes);
+                    $read += strlen($bytes);
+                    if ($read > $size || (!$digest && $read !== $size)) throw Checkpoints::conflict();
+                    if ($digest) hash_update($digest, $bytes);
                     $id = hash('sha256', $bytes);
                     $chunks[] = $id;
                     if (!is_file($this->dir . '/' . $id) && !is_file("$stage/$id")) {
@@ -106,7 +113,8 @@ final class Snapshots
             } finally {
                 fclose($stream);
             }
-            if (hash_final($digest) !== $files[$path]['hash']) throw Checkpoints::conflict();
+            $actual = $digest ? hash_final($digest) : ($chunks[0] ?? hash('sha256', ''));
+            if ($read !== $size || $actual !== $files[$path]['hash']) throw Checkpoints::conflict();
             $files[$path]['chunks'] = $chunks;
         }
         $id = bin2hex(random_bytes(16));

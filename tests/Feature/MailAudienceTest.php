@@ -53,7 +53,7 @@ final class MailAudienceTest extends SiteTest
     {
         $site = $this->server(['FM_FORM_ROOT'=>$this->workspace]);
         $site->login($this->password);
-        foreach (['list=' . str_repeat('a', 41), 'q[]=x', 'status=invalid', 'page[]=1', 'export=1'] as $filter) {
+        foreach (['list=' . str_repeat('a', 41), 'q[]=x', 'status=invalid', 'page[]=1', 'export=1', 'sort[]=email', 'sort=consent', 'direction=invalid'] as $filter) {
             $site->request(self::URL . '&' . $filter, self::IMPORT, 400);
             self::assertSame(0, json_decode($site->request(self::URL), true)['total'], $filter);
         }
@@ -77,5 +77,13 @@ final class MailAudienceTest extends SiteTest
         self::assertSame(2, $last['page']);
         self::assertCount(1, $last['records']);
         self::assertEqualsCanonicalizing($emails, array_column([...$first['records'], ...$last['records']], 'email'));
+
+        foreach (['asc'=>$emails, 'desc'=>array_reverse($emails)] as $direction => $expected) {
+            $ordered = $url . '&sort=email&direction=' . $direction;
+            $first = json_decode($site->request($ordered), true);
+            $last = json_decode($site->request($ordered . '&page=2'), true);
+            self::assertSame($expected, array_column([...$first['records'], ...$last['records']], 'email'));
+            self::assertSame($expected, array_column(json_decode($site->request($ordered . '&export=1'), true)['records'], 'email'));
+        }
     }
 }

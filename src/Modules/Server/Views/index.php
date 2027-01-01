@@ -11,7 +11,7 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
 <body class="serverInfo systemPage" data-page="server" data-system-view="<?= $escape($view) ?>"
     data-route-config="<?= $escape(json_encode(routeConfig(), JSON_THROW_ON_ERROR)) ?>"
     data-route-base="<?= $escape(appBase()) ?>" data-clean-routes="<?= cleanRoutes() ? '1' : '0' ?>"
-    data-shortcut-scope="<?= $escape(browserShortcutScope()) ?>" data-login-url="<?= $escape(authUrl()) ?>">
+    data-shortcut-scope="<?= $escape($shortcutScope) ?>" data-login-url="<?= $escape(authUrl()) ?>">
 <?php renderPagebar($page, $pageTitle, $refreshUrl); ?>
 <div class="systemLayout">
     <aside class="workspaceSidebar systemNav" id="systemSidebar" aria-label="Server sections">

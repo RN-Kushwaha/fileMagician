@@ -16,8 +16,8 @@
     footer { justify-content: space-between; border-block-start: 1px solid var(--line); }
     p:empty { display: none; }
 }
-.databaseDialogTitle { display: flex; align-items: center; gap: 7px; }
-.databaseDialogTitle svg { color: var(--accent); }
+.dbDialogTitle { display: flex; align-items: center; gap: 7px; }
+.dbDialogTitle svg { color: var(--accent); }
 .dbUrlImport {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -27,8 +27,8 @@
     input { width: 100%; min-height: 32px; padding: 4px 8px; border-radius: 6px; font-size: 13px; }
     input[aria-invalid=true] { border-color: var(--danger); }
 }
-.databaseConnectionDetails { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 10px; }
-.databaseConnectionFields {
+.dbConnectionDetails { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 10px; }
+.dbFields {
     min-width: 0;
     display: grid;
     align-content: start;
@@ -40,11 +40,11 @@
     border-radius: 6px;
     legend { padding: 0 4px; font-size: 12px; color: var(--muted); }
     label { display: grid; gap: 4px; grid-column: span 2; min-width: 0; font-size: 12px; color: var(--muted); }
-    .databaseConnectionHost { grid-column: span 3; }
-    .databaseConnectionHost + label { grid-column: span 1; }
+    .dbConnectionHost { grid-column: span 3; }
+    .dbConnectionHost + label { grid-column: span 1; }
     input { width: 100%; min-height: 32px; padding: 4px 8px; border-radius: 6px; font-size: 13px; }
 }
 .databaseCredentials :is(label, p) { grid-column: span 4; }
 @media (max-width: 490px) {
-    .databaseConnectionDetails { grid-template-columns: 1fr; }
+    .dbConnectionDetails { grid-template-columns: 1fr; }
 }

@@ -19,7 +19,7 @@ final class MailAudienceBrowserTest extends SiteTest
             $page->locator('#inputPassword')->fill($this->password);
             $page->click('[name=signin]');
             $page->goto($site->url . '?route=mail&folder=scratch');
-            $page->waitForSelector('#mailAudience');
+            $page->waitForSelector('#mailInbox:visible');
             $page->evaluate(<<<'JS'
                 () => {
                     const send = window.fetch;
@@ -37,8 +37,11 @@ final class MailAudienceBrowserTest extends SiteTest
                     };
                 }
                 JS);
-            $page->click('#mailAudience > summary');
+            $page->click('[data-mail-view=subscribers]');
+            self::assertSame($site->url . '?route=mail&view=subscribers&folder=scratch', $page->url());
             $page->waitForSelector('#audienceStatus:has-text("0 subscribers")');
+            $page->waitForSelector('#audienceTable th:has-text("Email")');
+            $page->click('#audienceAdd');
             $page->locator('#audienceImport [name=list]')->fill('news');
             $page->evaluate(<<<'JS'
                 () => {
@@ -50,9 +53,9 @@ final class MailAudienceBrowserTest extends SiteTest
                 }
                 JS);
             $page->waitForSelector('#audienceStatus:has-text("Imported 1 pending")');
-            $page->click('#audienceRows summary');
-            $page->locator('#audienceRows input')->fill('+weekly');
             $page->click('#audienceRows button');
+            $page->locator('#audienceDetails input')->fill('+weekly');
+            $page->click('#audienceDetails button');
             $page->waitForSelector('#audienceStatus:has-text("Subscriber saved")');
             $csv = $page->evaluate(<<<'JS'
                 async () => {
@@ -76,6 +79,41 @@ final class MailAudienceBrowserTest extends SiteTest
             $read = ['GET', 'same-origin', true, true];
             $write = ['POST', 'same-origin', true, true];
             self::assertSame([$read, $write, $write, $read, $read], $page->evaluate('() => window.audienceRequests'));
+            $page->click('#audienceSearch [type=reset]');
+            $page->waitForSelector('#audienceRows td:has-text("+weekly")');
+            $page->click('#audienceTable th button:text-is("Email")');
+            $page->waitForSelector('#audienceTable th[aria-sort=ascending]:has-text("Email")');
+            $page->locator('#audienceSearch [name=status]')->selectOption('active');
+            $page->waitForSelector('#audienceRows td:has-text("No matching subscribers")');
+            $page->locator('#audienceSearch [name=status]')->selectOption('pending');
+            $page->waitForSelector('#audienceRows td:has-text("reader@example.test")');
+            $grip = $page->locator('#audienceTable [aria-label="Resize List column"]');
+            $width = $grip->evaluate('el => el.parentElement.offsetWidth');
+            $grip->press('ArrowRight');
+            self::assertGreaterThan($width, $grip->evaluate('el => el.parentElement.offsetWidth'));
+            $page->click('#audienceSearch [aria-label="Choose columns"]');
+            self::assertTrue($page->locator('dialog[open]')->evaluate(<<<'JS'
+                panel => {
+                    const box = panel.getBoundingClientRect();
+                    const close = panel.querySelector('[aria-label=Close]').getBoundingClientRect();
+                    return box.top >= 8 && box.left >= 8 && box.bottom <= innerHeight - 8
+                        && box.right <= innerWidth - 8 && box.right - close.right < 20;
+                }
+                JS));
+            $page->locator('dialog[open]')->press('Escape');
+            $page->waitForSelector('#audienceSearch [aria-label="Choose columns"]:focus');
+            $page->click('#audienceSearch [aria-label="Choose columns"]');
+            $page->click('dialog[open] label:has-text("Tags") input');
+            $page->click('dialog[open] button[aria-label="Close"]');
+            self::assertSame(0, $page->locator('#audienceRows td:visible:has-text("+weekly")')->count());
+            $page->goto($page->url());
+            $page->waitForSelector('#audienceRows td:has-text("reader@example.test")');
+            self::assertSame(0, $page->locator('#audienceTable th:visible:has-text("Tags")')->count());
+            self::assertGreaterThan($width, $grip->evaluate('el => el.parentElement.offsetWidth'));
+            $page->click('#audienceSearch [aria-label="Choose columns"]');
+            $page->click('button:has-text("Reset columns")');
+            $page->waitForSelector('#audienceRows td:has-text("+weekly")');
+            self::assertSame($width, $grip->evaluate('el => el.parentElement.offsetWidth'));
             self::assertSame([], $page->pageErrors());
             $browser->close();
         } finally { $driver->close(); }

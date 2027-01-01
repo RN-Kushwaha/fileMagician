@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace FileMagician\Modules\Files\Services;
 
+use FileMagician\Core\Storage\MetadataIndex;
 use RuntimeException;
 
 /** Bounded, literal search. Paths are still resolved by Workspace on every read. */
@@ -20,25 +21,30 @@ final class WorkspaceSearch
 
     public function __construct(private readonly Workspace $workspace) {}
 
-    public function search(string $term, bool $text): array
+    public function search(string $term, bool $text, bool $fresh = false): array
     {
         $this->validate($term);
-        $index = $text ? new SearchIndex($this->workspace->path('/'), $term) : null;
+        $index = null;
+        if ($text && !$fresh) {
+            $root = $this->workspace->path('/');
+            $index = MetadataIndex::open($root, "search\0$term") ?? new SearchIndex($root, $term);
+        }
         $results = [];
-        foreach ($this->files('/') as $id => [$path, $stat]) {
+        foreach ($this->files('/', $index) as $id => [$path, $stat]) {
             if (!$text) {
                 if (stripos($id, $term) === false) continue;
                 $results[] = ['id'=>$id];
             } else {
                 $stat = $this->eligible($id, $path, $stat);
                 if (!$stat) continue;
-                $hit = $index->lookup($id, $stat, static function () use ($path, $term, $stat) {
+                $scan = static function () use ($path, $term, $stat) {
                     $content = self::read($path, $stat['size']);
                     if ($content === null) return null;
                     if (($offset = strpos($content, $term)) === false) return [];
                     if (!self::isText($content)) return null;
                     return [substr_count($content, "\n", 0, $offset) + 1, substr_count($content, $term)];
-                });
+                };
+                $hit = $index ? $index->lookup($id, $stat, $scan) : $scan();
                 if (!$hit) continue;
                 $results[] = ['id'=>$id, 'line'=>$hit[0], 'matches'=>$hit[1]];
             }
@@ -91,6 +97,11 @@ final class WorkspaceSearch
 
     private function validate(string $term, string $replacement = ''): void
     {
+        // Each operation re-evaluates inherited ignore files and its own scan budget.
+        clearstatcache(true);
+        $this->ignores = [];
+        $this->seen = $this->bytes = 0;
+        $this->limited = false;
         if ($term === '' || strlen($term) > 200 || strlen($replacement) > 2000
             || preg_match('//u',$term) !== 1 || preg_match('//u',$replacement) !== 1
             || str_contains($term . $replacement,"\0")) throw new RuntimeException('Enter a valid search term or replacement.',400);
@@ -140,16 +151,37 @@ final class WorkspaceSearch
         return false;
     }
 
-    private function files(string $directory): iterable
+    private function files(string $directory, SearchIndex|MetadataIndex|null $index = null, ?array $folder = null): iterable
     {
+        // A directory stamp proves membership only. Never use it to skip text
+        // content, nested folders, unknown entries or changes to ignore rules.
+        $leaf = null;
+        $before = $this->seen;
+        if ($index && $folder && is_readable($this->workspace->path($directory))) {
+            $leaf = "leaf\0" . implode(',', Workspace::TEXT) . "\0" . $directory;
+            $cached = $index->lookup($leaf, $folder, static fn() => null);
+            if (isset($cached['nonTextFiles'])) {
+                $this->seen += $cached['nonTextFiles'];
+                if ($this->seen > self::SCAN_LIMIT) $this->limited = true;
+                return;
+            }
+        }
         foreach ($this->workspace->scanChildren($directory) as $entry) {
             if (++$this->seen > self::SCAN_LIMIT || $this->bytes >= self::SEARCH_BYTES) { $this->limited = true; return; }
-            if (!$entry) continue;
+            if (!$entry) { $leaf = null; continue; }
             [$id, $path, $stat] = $entry;
+            $isDirectory = ($stat['mode'] & 0170000) === 0040000;
+            if ($leaf !== null && ($isDirectory || Workspace::supportsText($id))) $leaf = null;
             if ($this->ignored($id)) continue;
-            if (($stat['mode'] & 0170000) === 0040000) yield from $this->files($id);
+            if ($isDirectory) yield from $this->files($id, $index, $stat);
             else yield $id => [$path, $stat];
-            if ($this->limited) return;
+            // A skipped file may still leave room for smaller files later in the walk.
+            if ($this->seen > self::SCAN_LIMIT) return;
+        }
+        // Record a count only after an uninterrupted, complete listing. Charge
+        // it on every hit so cached and fresh scans stop at the same entry.
+        if ($leaf !== null) {
+            $index->lookup($leaf, $folder, fn() => ['nonTextFiles'=>$this->seen - $before]);
         }
     }
 
@@ -165,8 +197,11 @@ final class WorkspaceSearch
     {
         if (!Workspace::supportsText($id)) return null;
         $stat ??= @lstat($path);
-        if (!$stat || !is_readable($path) || $stat['size'] > self::FILE_BYTES
-            || $this->bytes + $stat['size'] > self::SEARCH_BYTES) return null;
+        if (!$stat || !is_readable($path) || $stat['size'] > self::FILE_BYTES) return null;
+        if ($this->bytes + $stat['size'] > self::SEARCH_BYTES) {
+            $this->limited = true;
+            return null;
+        }
         $this->bytes += $stat['size'];
         return $stat;
     }

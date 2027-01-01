@@ -103,7 +103,8 @@ final class ProjectNotesTest extends SiteTest
         foreach ([$alphaUrl, $betaUrl] as $projectUrl) {
             self::assertSame('Shared notebook', json_decode($site->request($projectUrl . '&scope=account'), true)['text']);
         }
-        $projects = json_decode(file_get_contents($this->home . '/state/projects.json'), true, flags:JSON_THROW_ON_ERROR);
+        $projects = json_decode((new PDO('sqlite:' . $this->home . '/state/system.sqlite'))
+            ->query("SELECT value FROM settings WHERE name='config.projects'")->fetchColumn(), true, flags:JSON_THROW_ON_ERROR);
         $alphaId = array_search($alpha, array_map(static fn(array $project): string => $project['slug'], $projects), true);
         self::assertIsString($alphaId);
         $filename = 'notes-' . $alphaId . '.txt';

@@ -2,7 +2,7 @@ import { loadAce } from '../../../Editor/Scripts/aceLoader.js';
 import { byId } from '../../../../Shared/Scripts/api.js';
 import { decide } from '../../../../Shared/Scripts/panels.js';
 import { mountProjectSource } from './projectSource.js';
-import { mountSourceResize } from './sourceResize.js';
+import { mountSourceResize } from '../../../../Shared/Scripts/sourceResize.js';
 import { blockContent } from '../layouts/layout.js';
 import { cleanSource, sourceLimit } from './sourceHtml.js';
 import { layoutFileSource, writeLayoutFile } from '../export/projectFiles.js';
@@ -18,7 +18,7 @@ export function mountSourceEditor({selectedBlock, preferBlock, label, remember, 
     const explorer = byId('builderProjectExplorer');
     const wrap = byId('builderSourceWrap');
     const parts = byId('builderHeaderSourcePart');
-    const resizeSource = mountSourceResize(split,panel,panel.parentElement,'--builder-source-size',.5,[260,220],matchMedia('(max-width: 760px)'));
+    const resizeSource = mountSourceResize(split,panel,panel.parentElement,'--builder-source-size',.5,[260,220]);
     const resizeFiles = mountSourceResize(fileSplit,explorer,explorer.parentElement,'--builder-file-width',.32,[104,145]);
     let editor;
     let block;

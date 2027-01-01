@@ -1,7 +1,7 @@
 <?php
 if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
 ?>
-<div class="databaseWorkbenchBar">
+<div class="dbWorkbenchBar">
     <h1 class="visuallyHidden" id="dbTitle">Database</h1>
     <nav class="dbTabbar" id="dbTabbar" aria-label="Database workbench" hidden>
         <div id="dbTabs" role="tablist" aria-label="Open tables, queries and diagrams"></div>

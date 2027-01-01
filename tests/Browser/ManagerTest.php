@@ -43,6 +43,7 @@ final class ManagerTest extends SiteTest
             $page->setViewportSize(390, 844)->goto($site->url);
             $directory = $page->locator('code.loginPath')->first()->textContent();
             self::assertStringStartsWith(realpath($this->home) . '/filemagician-', $directory);
+            $this->seedUpdateCache($directory);
             $codes = glob($directory . '/setup-code-*.txt');
             self::assertCount(1, $codes);
             [$code] = $codes;

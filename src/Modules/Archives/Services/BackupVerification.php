@@ -12,27 +12,29 @@ use ZipArchive;
 /** Test a ZIP restore in a disposable private directory on the state filesystem. */
 final class BackupVerification
 {
-    public function __construct(private readonly Workspace $workspace) {}
+    public function __construct(private readonly Workspace $workspace, private readonly ArchiveTransfer $transfer = new ArchiveTransfer()) {}
 
-    public function restore(array $upload): array
+    public static function upload(array $upload): string
     {
         if (!class_exists(ZipArchive::class)) throw new RuntimeException('ZIP support is disabled on the server.',415);
         $file = $upload['tmp_name'] ?? null;
         if (($upload['error'] ?? null) !== UPLOAD_ERR_OK || !is_string($file) || !is_uploaded_file($file)) {
             throw new RuntimeException('Choose a ZIP backup to verify.',400);
         }
-        if (filesize($file) > 50000000) throw new RuntimeException('Backup exceeds 50 MB.',413);
-        $zip = new ZipArchive();
-        if ($zip->open($file,ZipArchive::RDONLY | ZipArchive::CHECKCONS) !== true) {
-            throw new RuntimeException('The ZIP backup is invalid.',400);
-        }
+        if (filesize($file) > ArchiveTransfer::ZIP_BYTES) throw new RuntimeException('Backup exceeds 50 MB.',413);
+        return $file;
+    }
+
+    public function restore(array $upload): array
+    {
+        $zip = $this->transfer->openZip(self::upload($upload), verify:true);
         $directory = $this->workspace->storage->stage();
         $bytes = $files = 0;
         try {
-            if ($zip->numFiles > 5000) throw new RuntimeException('Backup contains too many entries.',413);
             $this->workspace->storage->reserve(0);
             if (!mkdir($directory,0700)) throw new RuntimeException('Could not open a private test folder.');
             for ($index = 0; $index < $zip->numFiles; $index++) {
+                $this->transfer->check();
                 $entry = $zip->statIndex($index);
                 if (!$entry) throw new RuntimeException('Could not read backup entry.',400);
                 $name = $entry['name'];
@@ -54,7 +56,7 @@ final class BackupVerification
                 if (str_ends_with($name,'/')) continue;
                 $size = $entry['size'];
                 $bytes += $size;
-                if ($bytes > 256 * 1024 * 1024) throw new RuntimeException('Restored data exceeds 256 MiB.',413);
+                if ($size < 0 || $bytes > ArchiveTransfer::BYTES) throw new RuntimeException('Restored data exceeds 256 MiB.',413);
                 $this->workspace->storage->reserve($size);
                 $input = $zip->getStreamIndex($index);
                 if (!$input) throw new RuntimeException('Could not read a backup entry.',400);
@@ -62,7 +64,8 @@ final class BackupVerification
                     $output = @fopen($target,'xb');
                     if (!$output) throw new RuntimeException('Backup contains conflicting paths.',400);
                     try {
-                        if (stream_copy_to_stream($input,$output,$size + 1) !== $size) throw new RuntimeException('Backup entry is incomplete.',400);
+                        $this->transfer->copy($input, $output, $size);
+                        if (!fflush($output)) throw new RuntimeException('Could not flush restored entry.', 507);
                     } finally { fclose($output); }
                 } finally { fclose($input); }
                 if (hash_file('crc32b',$target) !== sprintf('%08x',$entry['crc'])) {

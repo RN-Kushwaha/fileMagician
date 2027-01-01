@@ -1,5 +1,5 @@
 import { rowWindow } from '../../Files/Scripts/rowWindow';
-import { folderNodes, folderListing } from '../../Files/Scripts/folderReads.js';
+import { folderNodes, folderListing, parentOf } from '../../Files/Scripts/folderReads.js';
 import { projectId, routeUrl, withSettingsState } from '../../../Shared/Scripts/routes.js';
 import { configureFileDrag, highlightFileDropAt, isInternalFileDrag, makeFileDraggable, makeFolderDropTarget, retargetFileDrop } from '../../Files/Scripts/drag.js';
 /** Folder navigation, selection, toolbar actions and external file drops. */
@@ -9,7 +9,7 @@ import {
     FileArchive, ArchiveRestore, Link2, ChevronDown, Search, Download, ChevronRight, EllipsisVertical, ListChecks, Scissors, ClipboardPaste, Bookmark, FolderOpen, SquareCheck
 } from 'lucide';
 import { decide } from '../../../Shared/Scripts/panels.js';
-import { askName, refreshTree, seedBranch } from '../../Files/Scripts/tree.ts';
+import { askName, fileChange, refreshChanges, refreshTree, seedBranch } from '../../Files/Scripts/tree.ts';
 import { byId, csrf, fail, fileEvents, metadata, metadataDates, mutate, notify, numericPermission, placeRefreshButton, request, setStatusDetails, show, statusSeparator } from '../../../Shared/Scripts/api.js';
 import { showSkeleton } from '../../../Shared/Scripts/loading.js';
 import { dismissContextMenu } from '../../../Shared/Scripts/overlay-motion.js';
@@ -122,7 +122,7 @@ function addListGrip(cell, key, label) {
 let columnWidths;
 try { columnWidths = JSON.parse(localStorage.getItem('folderColumnWidths') || '{}'); } catch { columnWidths = {}; }
 if (!columnWidths || typeof columnWidths !== 'object' || Array.isArray(columnWidths)) columnWidths = {};
-export const parentOf = id => id.slice(0, Math.max(0,id.lastIndexOf('/'))) || '/';
+export { parentOf };
 const selected = () => visible.filter(file => file.checked);
 
 function control(label, icon, action) {
@@ -245,7 +245,7 @@ function updateSelection() {
     all.setAttribute('aria-pressed', count > 0 && count === visible.length ? 'true' : 'false');
     all.title = count > 0 && count === visible.length ? 'Clear selection' : 'Select all';
     all.setAttribute('aria-label', all.title);
-    all.disabled = !visible.length;
+    all.disabled = !visible.length || list.hasAttribute('data-loading');
     for (const id of ['duplicateItem','renameItem','permissions']) byId(id).disabled = count !== 1;
     for (const id of ['deleteSelected','moveItems','compress']) byId(id).disabled = !count;
     byId('extract').disabled = !count || chosen.some(item => item.folder || !/\.(zip|tar|tgz|tar\.gz)$/i.test(item.name));
@@ -521,18 +521,21 @@ function listHeader() {
 
 let byPath = new Map();
 const folderRows = rowWindow(list, list, item => item.id, itemRow, '.itemName');
-function render(reset = false) {
+function render(reset = false, focus) {
     const query = search.value.trim().toLowerCase();
     visible = entries.filter(item => (hiddenFiles || !item.name.startsWith('.')) &&
         item.name.toLowerCase().includes(query) && matchesType(item)).sort(compareItems);
     const included = new Set(visible);
     for (const item of entries) if (!included.has(item)) item.checked = false;
     if (!visible.some(item => item.id === selectionAnchor)) selectionAnchor = undefined;
-    folderRows.render(visible, listHeader(), reset);
+    const index = focus ? visible.findIndex(item => item.id === focus) : -1;
+    folderRows.render(visible, listHeader(), reset, index);
+    if (index >= 0) list.querySelector('[data-id="' + CSS.escape(focus) + '"] .itemName')?.focus({preventScroll:true});
     if (!visible.length) {
         const empty = document.createElement('p');
         empty.className = 'folderEmpty';
-        empty.textContent = entries.length ? 'No matching items.' : 'This folder is empty.';
+        empty.textContent = list.hasAttribute('data-loading') ? 'Loading more files…'
+            : entries.length ? 'No matching items.' : 'This folder is empty.';
         list.append(empty);
     }
     syncSelection();
@@ -555,9 +558,10 @@ async function prepareColumns(id, refresh = false) {
         const active = columnLists.get(previous)?.child;
         const hiddenBranchChanged = !hiddenFiles && active !== child &&
             [active, child].some(path => path?.split('/').at(-1).startsWith('.'));
-        if (previous && !refresh && !previous.dataset.error && !hiddenBranchChanged) return {column,child};
+        const reload = refresh instanceof Set ? refresh.has(parent) : refresh;
+        if (previous && !reload && !previous.dataset.error && !hiddenBranchChanged) return {column,child};
         try {
-            const {nodes} = await folderNodes(parent, refresh);
+            const {nodes} = await folderNodes(parent, refresh === true);
             const choices = nodes.filter(node => hiddenFiles || !node.text.startsWith('.') || node.id === child);
             choices.sort((a,b) => a.type.localeCompare(b.type) || nameCollator.compare(a.text,b.text));
             return {column,child,choices};
@@ -746,11 +750,43 @@ function setView(mode) {
     renderColumns();
 }
 
-export async function showFolder(id, {current = () => true, historyIndex, refresh = false, signal} = {}) {
+export function refreshFolderChanges(parents, changes, current) {
+    if (!current() || (list.inert && !list.hasAttribute('data-loading'))) return;
+    if (parents.has(directory) || [...parents].some(parent => parentOf(parent) === directory)) {
+        return showFolder(directory, {current, refresh:true, parents, changes});
+    }
+    if (view === 'columns') return renderColumns(parents);
+}
+
+// Row listeners close over their original item. Retain that object only when
+// every displayed field still matches the new authoritative snapshot.
+function reconcileItems(items, changes) {
+    const moved = new Map();
+    const changed = new Set();
+    for (const {from,to} of changes) {
+        if (to) changed.add(to);
+        if (from && to) moved.set(to, from);
+        if (from && from === selectionAnchor) selectionAnchor = to;
+    }
+    return items.map(item => {
+        const old = byPath.get(moved.get(item.id) ?? item.id);
+        if (!old) return item;
+        if (!changed.has(item.id) && old.folder === item.folder && old.thumbnail === item.thumbnail
+            && old.metadata?.sizeByte === item.metadata?.sizeByte && old.metadata?.permission === item.metadata?.permission
+            && old.metadata?.createdAt === item.metadata?.createdAt && old.metadata?.modifiedAt === item.metadata?.modifiedAt) return old;
+        folderRows.invalidate(item.id);
+        item.checked = old.checked;
+        return item;
+    });
+}
+
+export async function showFolder(id, {current = () => true, historyIndex, refresh = false, signal, opened, parents, changes} = {}) {
     const version = ++listing;
     const columnsVersion = ++columnVersion;
     const latest = () => version === listing && current();
     const changed = id !== directory;
+    const incremental = changes && !changed && !list.hasAttribute('data-loading');
+    const focused = incremental && document.activeElement.closest('.folderItem')?.dataset.id;
     const initial = !byId('right_panel').querySelector(':scope > :not([hidden])');
     if (initial) show('uploader', id);
     list.setAttribute('aria-busy','true');
@@ -759,39 +795,74 @@ export async function showFolder(id, {current = () => true, historyIndex, refres
     const timer = setTimeout(() => {
         if (latest() && initial && !list.childNodes.length) finish = showSkeleton(list,'Loading files',5);
     }, 220);
-    try {
-        const [result, columns] = await Promise.all([
-            folderListing(id, refresh, signal),
-            prepareColumns(id, refresh),
-        ]);
-        if (!latest()) return false;
-        const {files, folders, info} = result;
-        seedBranch(id, result);
-        if (changed) { search.value = ''; selectionAnchor = undefined; typeFilter = 'all'; }
-        recordLocation(id, 'default', historyIndex);
-        directory = id;
+    let partial = false;
+    // Present the first page once, then sort the complete snapshot once. Reuse the
+    // same item objects so mounted rows, drag handlers and checked state stay in sync.
+    function display({files, folders, info}, more) {
+        if (!latest()) return;
+        const scroll = list.scrollTop;
+        const focus = partial ? document.activeElement.closest('.folderItem')?.dataset.id : focused;
+        list.toggleAttribute('data-loading', more);
+        folderInfo = info;
+        folderDetails = (more ? 'Loading more…' + statusSeparator : '') + describeFolder(info);
+        if (!partial && !incremental) {
+            if (changed) { search.value = ''; selectionAnchor = undefined; typeFilter = 'all'; }
+            recordLocation(id, 'default', historyIndex);
+            directory = id;
+            opened?.();
+            show('uploader', folderDetails);
+            renderFolderPath(id);
+            if (changed) list.scrollTop = 0;
+        }
         entries = [...folders,...files];
+        if (partial) entries = entries.map(item => byPath.get(item.id) ?? item);
+        if (incremental) entries = reconcileItems(entries, changes);
         byPath = new Map(entries.map(item => [item.id, item]));
         updateTypeOptions();
-        folderInfo = info;
-        folderDetails = describeFolder(info);
-        show('uploader', folderDetails);
-        renderFolderPath(id);
-        if (changed) list.scrollTop = 0;
-        render(true);
+        render(!partial && !incremental, focus);
+        if (incremental) list.scrollTop = scroll;
+        partial = more;
+        if (more) {
+            clearTimeout(timer);
+            finish?.();
+            list.removeAttribute('aria-busy');
+            list.inert = false;
+        }
+    }
+    try {
+        const [result, columns] = await Promise.all([
+            folderListing(id, refresh, signal, refresh ? undefined : page => display(page, true)),
+            prepareColumns(id, parents ?? refresh),
+        ]);
+        if (!latest()) return false;
+        seedBranch(id, result);
+        display(result, false);
         if (columnsVersion === columnVersion) displayColumns(columns);
-        else renderColumns(refresh);
+        else renderColumns(parents ?? refresh);
         return true;
     } catch (error) {
         if (!latest()) return false;
-        if (initial) list.textContent = 'Could not load this folder.';
+        if (partial) {
+            entries = visible = [];
+            byPath.clear();
+            folderRows.render([], undefined, true);
+            folderInfo = undefined;
+            folderDetails = 'Folder incomplete. Refresh to try again.';
+            updateSelection();
+            list.textContent = folderDetails;
+        } else if (initial) list.textContent = 'Could not load this folder.';
         throw error;
     } finally {
         clearTimeout(timer);
         finish?.();
         if (version === listing) {
+            list.removeAttribute('data-loading');
             list.removeAttribute('aria-busy');
             itemActions.forEach(element => { element.inert = false; });
+            if (focused && latest() && document.activeElement === document.body) {
+                const id = changes.find(change => change.from === focused)?.to ?? focused;
+                list.querySelector('[data-id="' + CSS.escape(id) + '"] .itemName')?.focus({preventScroll:true});
+            }
         }
     }
 }
@@ -806,15 +877,19 @@ fileEvents.addEventListener('batchrestored', refresh);
 
 async function run(tasks, success) {
     let completed = 0;
+    const changes = [];
     try {
         for (const [operation, data] of tasks) {
-            await mutate(operation, data);
+            changes.push(fileChange(operation, data, await mutate(operation, data)));
             completed++;
         }
         notify(success);
     } catch (error) {
         notify((completed ? completed + ' completed. ' : '') + error.message, true);
-    } finally { refresh(); }
+    } finally {
+        if (completed === tasks.length) await refreshChanges(changes);
+        else refresh();
+    }
     return completed;
 }
 
@@ -855,7 +930,7 @@ export function startFolders(select, getDirectory) {
             const target = relocated.to + directory.slice(relocated.from.length);
             refreshTree();
             visit(target);
-        } else refresh();
+        } else refreshChanges(moves);
     }, () => setTimeout(showDragLayer, 0));
     makeFolderDropTarget(list, () => directory);
     // Keep off-screen ancestor columns reachable while a drag is in progress.
@@ -1164,9 +1239,13 @@ function upload(files) {
             openBatch();
             return;
         }
-        if (xhr.response?.files) notify('Upload complete.');
-        else notify(xhr.response?.error || 'Upload failed.', true);
-        refresh();
+        if (Array.isArray(xhr.response?.files)) {
+            notify('Upload complete.');
+            refreshChanges(xhr.response.files.map(file => ({to:file.id})));
+        } else {
+            notify(xhr.response?.error || 'Upload failed.', true);
+            refresh();
+        }
     };
     xhr.send(form);
 }

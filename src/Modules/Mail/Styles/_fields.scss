@@ -1,28 +1,71 @@
-.mailFields {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-    gap: 12px;
-    margin-block: 12px;
+.mailWorkspace {
+    label {
+        display: grid;
+        gap: 5px;
+        align-content: start;
+        font-size: 13px;
+        font-weight: 500;
+        &:has(input[type=checkbox]) {
+            display: flex;
+            align-items: start;
+            gap: 8px;
+            input { margin-top: 2px; }
+        }
+    }
+    :is(input:not([type=checkbox],[type=color]), textarea, select) {
+        width: 100%;
+        min-height: 32px;
+        padding-block: 5px;
+        font-size: 13px;
+        font-weight: 400;
+    }
+    textarea, #emailBlocks [contenteditable] {
+        box-sizing: border-box;
+        resize: vertical;
+        background: var(--surface);
+        color: var(--ink);
+        font: inherit;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 9px;
+    }
+    input::file-selector-button { margin-inline-end: 10px; color: var(--accent); font: inherit; border: 0; background: var(--wash); padding: 5px 9px; border-radius: 5px; cursor: pointer; }
+    fieldset { margin: 0; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+    summary { cursor: pointer; font-size: 13px; color: var(--accent); font-weight: 600; }
+    details[open] summary { margin-bottom: 10px; }
 }
-
-.mailFields fieldset {
-    grid-column: 1 / -1;
-    min-width: 0;
-    border: 1px solid var(--line);
-    margin: 0;
-}
-
-.mailFields label {
+.mailFields, .mailSplit {
     display: grid;
-    gap: 4px;
     align-content: start;
+    align-items: start;
+    gap: 14px;
+    grid-template-columns: minmax(0,1fr);
+    > * { min-width: 0; }
 }
-
-.mailFields label:has(input[type=checkbox]) {
-    grid-template-columns: auto 1fr;
-    align-items: center;
+.mailFields {
+    > :is(.mailWide, h3, fieldset, div, details, label:has(input[type=checkbox])) { grid-column: 1 / -1; }
+    > :is(details,h3:not(:first-child)) { border-top: 1px solid var(--line); padding-top: 14px; }
+    > .compactToolbar { margin-block: 0; }
 }
-
-.mailFields :is(input, select, textarea) {
-    min-width: 0;
+:is(.mailSplit > section:not(#emailPreview), #mailSite, #mailSummary, #mailboxConnection, #campaignForm) {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px;
+}
+#mailSite, #mailSummary { margin-bottom: 16px; }
+#mailThreadMetadata, #mailReplay { margin-block: 16px; }
+#campaignForm .compactButton { margin-top: 8px; color: var(--accent); }
+#mailSite p, #mailSender { margin: 0; }
+#mailboxConnection, #campaignForm { max-width: 760px; }
+@container mail (min-width: 535px) {
+    .mailGrid {
+        grid-template-columns: repeat(2,minmax(0,1fr));
+    }
+}
+@container mail (min-width: 710px) {
+    #mailTest { grid-template-columns: minmax(255px,1fr) minmax(0,1.6fr); }
+}
+@container mail (min-width: 960px) {
+    .mailSplit { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }

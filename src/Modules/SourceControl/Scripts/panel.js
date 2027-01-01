@@ -177,11 +177,11 @@ export function startSourceControl(refreshWorkspace, openFile) {
         }
     }
 
-    async function loadChoices(cursor, previous = []) {
+    async function loadChoices(cursor, previous = [], page) {
         const ticket = version;
         older.disabled = true;
         try {
-            const result = await request(routeUrl('source', {history:'1', cursor}));
+            const result = page ?? await request(routeUrl('source', {history:'1', cursor}));
             if (ticket !== version) return;
             for (const select of [from,to]) {
                 const known = new Set(Array.from(select.options, option => option.value));
@@ -218,8 +218,9 @@ export function startSourceControl(refreshWorkspace, openFile) {
         }
     }
 
-    function showComparison() {
-        const previous = comparison.hidden || from.disabled ? [] : [from.selectedOptions[0], to.selectedOptions[0]];
+    function showComparison(page, pair) {
+        const previous = pair ? [pair.from, pair.to].map(id => new Option(id.slice(0,8), id))
+            : comparison.hidden || from.disabled ? [] : [from.selectedOptions[0], to.selectedOptions[0]];
         version++;
         review++;
         comparison.hidden = false;
@@ -230,7 +231,7 @@ export function startSourceControl(refreshWorkspace, openFile) {
         diff.replaceChildren();
         older.hidden = true;
         status.textContent = 'Loading checkpoints…';
-        return loadChoices('', previous);
+        return loadChoices('', previous, page);
     }
     from.onchange = to.onchange = comparePair;
     older.onclick = () => loadChoices(nextPage);
@@ -284,7 +285,8 @@ export function startSourceControl(refreshWorkspace, openFile) {
             status.textContent = result.rows.length ? 'Checkpoints, newest first' : 'No checkpoints yet.';
             if (!cursor) {
                 const compare = element('button', 'Compare checkpoints');
-                compare.onclick = showComparison;
+                // Reuse the page on screen. Explicit refresh still fetches a fresh history.
+                compare.onclick = () => showComparison(result);
                 records.append(compare);
             }
             for (const checkpoint of result.rows) {
@@ -306,14 +308,17 @@ export function startSourceControl(refreshWorkspace, openFile) {
         }
     }
 
-    function switchView(historical) {
+    function selectView(historical) {
         comparison.hidden = true;
         inHistory = historical;
         history.setAttribute('aria-pressed', String(historical));
         working.setAttribute('aria-pressed', String(!historical));
-        if (historical) return showHistory();
-        records.hidden = true;
-        return load();
+        records.hidden = !historical;
+        form.hidden = true;
+    }
+    function switchView(historical) {
+        selectView(historical);
+        return historical ? showHistory() : load();
     }
 
     async function load() {
@@ -437,21 +442,14 @@ export function startSourceControl(refreshWorkspace, openFile) {
         try {
             switchSidebar('sidebarSource');
             if (state.checkpoint) {
-                await switchView(true);
-                if (ticket !== restoreEpoch) return;
+                selectView(true);
                 await openCheckpoint(state.checkpoint);
                 if (ticket !== restoreEpoch) return;
                 await inspect({path:state.path}, {checkpoint:state.checkpoint}, state.line, ticket);
             } else if (state.from && state.to) {
-                await switchView(true);
-                if (ticket !== restoreEpoch) return;
-                await showComparison();
-                if (ticket !== restoreEpoch) return;
-                for (const [select, value] of [[from,state.from], [to,state.to]]) {
-                    if (!Array.from(select.options).some(option => option.value === value)) select.add(new Option(value.slice(0,8), value));
-                    select.value = value;
-                }
-                await comparePair();
+                selectView(true);
+                opened = '';
+                await showComparison(undefined, state);
                 if (ticket !== restoreEpoch) return;
                 await inspect({path:state.path}, {from:state.from,to:state.to}, state.line, ticket);
             } else {

@@ -13,6 +13,7 @@ final class ServerController
     {
         session_write_close();
         $indexed = Database::open() !== null;
+        $shortcutScope = browserShortcutScope();
         $views = Activity::sections($indexed);
         $view = $_SERVER['REQUEST_METHOD'] === 'POST' ? 'server' : ($_GET['view'] ?? 'server');
         if (!is_string($view) || !isset($views[$view])) $view = 'server';

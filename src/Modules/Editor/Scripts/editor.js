@@ -6,7 +6,7 @@ import { routeUrl } from '../../../Shared/Scripts/routes.js';
 import { createElement, X, Eye, CodeXml, Table2 } from 'lucide';
 import { decide } from '../../../Shared/Scripts/panels.js';
 import { showDiff } from '../../SourceControl/Scripts/split.js';
-import { askName, hasNode, refreshTree } from '../../Files/Scripts/tree.ts';
+import { askName, hasNode, refreshChanges } from '../../Files/Scripts/tree.ts';
 import { copyLinks, copyPathActions } from '../../Files/Scripts/clipboard.js';
 import { byId, fail, fileEvents, metadata, notify, request, setStatusDetails, show } from '../../../Shared/Scripts/api.js';
 import { languages } from './languages.js';
@@ -434,7 +434,7 @@ async function save(tab, review = true) {
             }
             if (review) openBatch(tab.open);
         } else {
-            if (tab.isNew) refreshTree();
+            if (tab.isNew) refreshChanges([{to:id}]);
             saved(tab,snapshot,result.revision);
             notify('File saved.');
         }

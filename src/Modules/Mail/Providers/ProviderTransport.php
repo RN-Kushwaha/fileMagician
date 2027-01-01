@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace FileMagician\Modules\Mail\Providers;
 
+use FileMagician\Modules\Mail\Services\Recipients;
 use RuntimeException;
 
 final class ProviderTransport
@@ -19,7 +20,10 @@ final class ProviderTransport
         $file = $job['attachment'] ?? [];
         if ($connection['mode'] === 'brevo') {
             $body = ['sender'=>['name'=>$connection['sender'],'email'=>$connection['from']],
-                'to'=>[['email'=>$job['to']]],'subject'=>$job['subject']];
+                'subject'=>$job['subject']];
+            foreach (Recipients::lists($job) as $field => $addresses) {
+                $body[$field] = array_map(static fn($address) => ['email'=>$address], $addresses);
+            }
             if (str_starts_with($job['action'] ?? '', 'form-')) $body['headers'] = ['Auto-Submitted'=>'auto-generated'];
             if ($job['text'] !== '') $body['textContent'] = $job['text'];
             if ($hasHtml) $body['htmlContent'] = $job['html'];
@@ -30,6 +34,8 @@ final class ProviderTransport
         $name = trim(str_replace(['<','>','"',"\\"], '', $connection['sender']));
         $from = $name === '' ? $connection['from'] : '"' . $name . '" <' . $connection['from'] . '>';
         $body = ['From'=>$from,'To'=>$job['to'],'Subject'=>$job['subject'],'MessageStream'=>'outbound'];
+        if (!empty($job['cc'])) $body['Cc'] = $job['cc'];
+        if (!empty($job['bcc'])) $body['Bcc'] = $job['bcc'];
         if (str_starts_with($job['action'] ?? '', 'form-')) $body['Headers'] = [['Name'=>'Auto-Submitted','Value'=>'auto-generated']];
         if (!empty($job['messageId'])) $body['Headers'][] = ['Name'=>'Message-ID','Value'=>$job['messageId']];
         if ($job['text'] !== '') $body['TextBody'] = $job['text'];

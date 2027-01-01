@@ -11,6 +11,9 @@ final class SettingsController
 {
     public static function dispatch(): void
     {
+        if (($_GET['section'] ?? '') === 'storage' && (isset($_GET['database']) || $_SERVER['REQUEST_METHOD'] === 'POST')) {
+            StorageController::dispatch();
+        }
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (($_GET['section'] ?? null) === 'backup') {
                 BackupCodeController::dispatch();
@@ -27,7 +30,7 @@ final class SettingsController
         $section = $_GET['section'] ?? 'editor';
         if (!is_string($section) || !isset($sections[$section])) $section = 'editor';
         $hasWorkspace = Projects::id() !== null || !Projects::managed();
-        $database = $section === 'editor' && $hasWorkspace ? Database::open() : null;
+        $database = $section === 'editor' && $hasWorkspace ? Database::open()?->users() : null;
         require __DIR__ . '/../Views/content.php';
     }
 }

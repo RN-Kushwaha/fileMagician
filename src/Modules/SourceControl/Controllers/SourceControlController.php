@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace FileMagician\Modules\SourceControl\Controllers;
 
+use FileMagician\Core\Http\PreviewResponse;
+use FileMagician\Modules\Files\Services\Workspace;
 use FileMagician\Modules\SourceControl\Services\Checkpoints;
 use RuntimeException;
 
@@ -12,7 +14,8 @@ final class SourceControlController
     {
         session_write_close();
         respond(function () {
-            $control = new Checkpoints(workspace());
+            // The result is self-contained. Release the workspace before sending large diffs.
+            $control = new Checkpoints(Workspace::configured());
             if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (isset($_POST['action'])) {
                     if ($_POST['action'] === 'revert' && is_string($_POST['head'] ?? null) &&
@@ -35,11 +38,11 @@ final class SourceControlController
                 if (!is_string($_GET['from'] ?? null) || !is_string($_GET['to'] ?? null) || !is_string($_GET['path'] ?? '')) {
                     throw new RuntimeException('Choose two checkpoints to compare.', 400);
                 }
-                return $control->compare($_GET['from'], $_GET['to'], $_GET['path'] ?? null);
+                return self::preview($control->compare($_GET['from'], $_GET['to'], $_GET['path'] ?? null));
             }
             if (isset($_GET['checkpoint'])) {
                 if (!is_string($_GET['checkpoint']) || !is_string($_GET['path'] ?? '')) throw new RuntimeException('Invalid checkpoint request.',400);
-                return $control->historical($_GET['checkpoint'],$_GET['path'] ?? null);
+                return self::preview($control->historical($_GET['checkpoint'],$_GET['path'] ?? null));
             }
             if (isset($_GET['history'])) {
                 if (!is_string($_GET['cursor'] ?? '')) throw new RuntimeException('Invalid history cursor.',400);
@@ -49,7 +52,12 @@ final class SourceControlController
             foreach (['path','head','hash'] as $key) {
                 if (!is_string($_GET[$key] ?? null)) throw new RuntimeException('Invalid diff request.', 400);
             }
-            return $control->diff($_GET['path'], $_GET['head'], $_GET['hash']);
-        });
+            return self::preview($control->diff($_GET['path'], $_GET['head'], $_GET['hash']));
+        }, $_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['path']));
+    }
+
+    private static function preview(array $data): array|PreviewResponse
+    {
+        return isset($data['previous']) ? new PreviewResponse($data, ['previous','current']) : $data;
     }
 }

@@ -14,13 +14,12 @@ use RuntimeException;
 /** Handle the mail view of the authenticated form inbox. */
 final class MailController
 {
-    public static function handle(FormSite $form): array
+    public static function handle(FormSite $form, string $root): array
     {
         $site = $form->path;
         $dir = $form->directory;
         $queue = new DeliveryQueue($dir);
         $settings = Connections::load($dir);
-        $root = workspace()->path('/');
         $parent = '';
         if ($root !== $site) {
             try {
@@ -34,6 +33,7 @@ final class MailController
             if (!is_string($_GET['message'])) throw new RuntimeException('Choose a captured message.', 400);
             $job = $queue->get($_GET['message'], true);
             if ($job['state'] !== 'captured') throw new RuntimeException('Choose a captured message.', 404);
+            unset($job['bcc']);
             return ['message'=>$job];
         }
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {

@@ -4,8 +4,10 @@ declare(strict_types=1);
 namespace FileMagician\Modules\Mail\Controllers;
 
 use FileMagician\Core\Configuration\Projects;
+use FileMagician\Core\Storage\State;
+use FileMagician\Modules\Files\Services\Workspace;
 use FileMagician\Modules\Forms\Repositories\FormEntries;
-use FileMagician\Modules\Forms\Repositories\FormStorage;
+use FileMagician\Modules\Forms\Repositories\SiteDatabase;
 use FileMagician\Modules\Forms\Services\InboxBackup;
 use FileMagician\Modules\Mail\DTOs\FormSite;
 use RuntimeException;
@@ -26,13 +28,19 @@ final class InboxController
                 'campaigns' => CampaignController::handle(...),
                 'audience' => AudienceController::handle(...),
                 'templates' => TemplateController::handle(...),
-                'mail' => MailController::handle(...),
+                'mail' => null,
                 default => throw new RuntimeException('Unknown inbox view.', 400),
             };
             $folder = $_GET['folder'] ?? '';
             if (!is_string($folder)) throw new RuntimeException('Choose a site folder.', 400);
             if (Projects::mode() === 'local') define('FM_MAIL_FORCE_CAPTURE', true);
-            return $handle(new FormSite(workspace()->path($folder), $view === ''));
+            // Preserve inbox request ordering without blocking workspace edits during SMTP or IMAP.
+            $inboxLock = State::lock('inbox.lock', $_SERVER['REQUEST_METHOD'] === 'POST');
+            $workspace = Workspace::configured(readOnly: true);
+            $root = $workspace->path('/');
+            $form = new FormSite($workspace->path($folder), $view === '');
+            unset($workspace);
+            return $handle === null ? MailController::handle($form, $root) : $handle($form);
         });
     }
 
@@ -40,9 +48,7 @@ final class InboxController
     {
         $dir = $form->directory;
         if (($_GET['list'] ?? '') === 'backup' && $_SERVER['REQUEST_METHOD'] === 'GET') {
-            $download = static fn() => InboxBackup::download(new FormEntries($dir));
-            if (is_dir($dir)) FormStorage::locked($dir, 'limits', $download);
-            else $download();
+            InboxBackup::download(new FormEntries($dir));
             exit;
         }
         $writable = Projects::mode() !== 'readonly';
@@ -51,10 +57,7 @@ final class InboxController
             $notice = '';
             if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $action = $_POST['action'] ?? '';
-                if ($action === 'enableSqlite') {
-                    $entries->enableSqlite();
-                    $notice = 'SQLite storage is active.';
-                } elseif ($action === 'restore') {
+                if ($action === 'restore') {
                     $result = InboxBackup::restore($entries, $_FILES['backup'] ?? []);
                     $notice = 'Restored ' . $result['added'] . ' submissions. Kept ' . $result['skipped'] . ' matching entries.';
                 } else {
@@ -62,17 +65,11 @@ final class InboxController
                         throw new RuntimeException('Invalid submission or action.', 400);
                     }
                     $entries->change($_POST['id'], $action);
-                    if ($action === 'delete') {
-                        $path = $dir . '/mail-thread-' . FormEntries::reference($_POST['id']) . '.state';
-                        if (is_file($path) && !unlink($path)) throw new RuntimeException('Could not remove conversation metadata.', 503);
-                    }
                 }
             }
-            $ids = $entries->ids(($_GET['filter'] ?? '') === 'unread' && ($_GET['list'] ?? '') !== 'signups');
             if (($_GET['list'] ?? '') === 'signups') {
                 $emails = [];
-                foreach ($ids as $id) {
-                    $entry = $entries->read($id);
+                foreach ($entries->records() as ['entry'=>$entry]) {
                     if (($entry['kind'] ?? '') !== 'newsletter' || empty($entry['signupField'])) continue;
                     foreach ($entry['answers'] as $answer) {
                         if ($answer['name'] === $entry['signupField'] && filter_var($answer['value'], FILTER_VALIDATE_EMAIL)) {
@@ -82,20 +79,18 @@ final class InboxController
                 }
                 return ['emails'=>array_values($emails)];
             }
+            $unread = ($_GET['filter'] ?? '') === 'unread';
+            $total = $entries->total($unread);
             $size = 20;
-            $pages = max(1, (int)ceil(count($ids) / $size));
+            $pages = max(1, (int)ceil($total / $size));
             $page = min($pages, max(1, (int)($_GET['page'] ?? 1)));
             $items = [];
-            foreach (array_slice($ids, ($page - 1) * $size, $size) as $id) {
-                $entry = $entries->read($id);
-                if (!$entry) continue;
+            foreach ($entries->records($unread, $size, ($page - 1) * $size) as ['id'=>$id, 'entry'=>$entry]) {
                 $items[] = ['id'=>$id, 'read'=>str_ends_with($id, '-read')] + $entry;
             }
-            $canEnableSqlite = $writable && $entries->backend() === 'files' && FormEntries::sqliteAvailable() && $entries->ids() === [];
-            return ['items'=>$items,'page'=>$page,'pages'=>$pages,'total'=>count($ids),'writable'=>$writable,
-                'storage'=>$entries->backend(),'canEnableSqlite'=>$canEnableSqlite,'notice'=>$notice];
+            return ['items'=>$items,'page'=>$page,'pages'=>$pages,'total'=>$total,'writable'=>$writable,
+                'storage'=>'sqlite','canEnableSqlite'=>false,'notice'=>$notice];
         };
-        return is_dir($dir) || $_SERVER['REQUEST_METHOD'] === 'POST'
-            ? FormStorage::locked($dir, 'limits', $operation) : $operation();
+        return SiteDatabase::open($dir)->transaction($operation, write:$_SERVER['REQUEST_METHOD'] === 'POST');
     }
 }

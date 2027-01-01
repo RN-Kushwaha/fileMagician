@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace FileMagician\Modules\Files\Services;
 
+use FileMagician\Core\Storage\MetadataIndex;
 use FileMagician\Core\Storage\State;
 use FileMagician\Core\Storage\Storage;
 
@@ -36,11 +37,8 @@ final class SearchIndex
 
     public function lookup(string $id, array $stat, callable $scan): ?array
     {
-        // A same-second rewrite can leave all of PHP's stat fields unchanged.
-        if (max($stat['ctime'], $stat['mtime']) >= $this->started) return $scan();
-        // Binary fields and a compact key keep 5,000 negative matches inside one slot.
-        $key = base64_encode(hash('sha256', pack('J6', $stat['dev'], $stat['ino'], $stat['size'],
-            $stat['ctime'], $stat['mtime'], $stat['mode']) . $id, true));
+        $key = MetadataIndex::fingerprint($id, $stat, $this->started);
+        if ($key === null) return $scan();
         $result = $this->previous[$key] ?? $scan();
         if ($result !== null) $this->current[$key] = $result;
         return $result;

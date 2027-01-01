@@ -77,7 +77,15 @@ final class BundleSymbols
         foreach ($blocks as $i => $block) {
             if (!isset($aliasFunctions[$i])) continue;
             $tokens = PhpToken::tokenize('<?php ' . $block);
-            foreach ($tokens as $token) {
+            foreach ($tokens as $pos => $token) {
+                // Methods and class constants default to public. Properties and
+                // promoted constructor arguments still need their modifiers.
+                if ($token->id === T_PUBLIC && $tokens[$pos+1]->id === T_WHITESPACE
+                    && ($tokens[$pos+2]->is([T_FUNCTION,T_CONST])
+                        || ($tokens[$pos+2]->id === T_STATIC && $tokens[$pos+4]->id === T_FUNCTION))) {
+                    $token->text = '';
+                    continue;
+                }
                 if (!$token->is([T_NAME_QUALIFIED,T_NAME_FULLY_QUALIFIED])) continue;
                 $path = ltrim($token->text, '\\');
                 if (!str_contains($path, '\\')) continue;
@@ -126,7 +134,7 @@ final class BundleAliases extends NameResolver
 
     public function apply(Stmt\Namespace_ $namespace, array $tokens, array $functions, bool $aliasFunctions): void
     {
-        $imports = $reserved = $prefixes = [];
+        $imports = $singleImports = $reserved = $prefixes = [];
         foreach ($namespace->stmts as $stmt) {
             if ($stmt instanceof Stmt\GroupUse) return;
             if (!$stmt instanceof Stmt\Use_) continue;
@@ -135,6 +143,7 @@ final class BundleAliases extends NameResolver
                 if ($stmt->type === Stmt\Use_::TYPE_FUNCTION) $functions[$alias] = true;
                 if ($stmt->type === Stmt\Use_::TYPE_NORMAL && !$item->alias) {
                     $imports[$item->name->toString()] = $item;
+                    if (count($stmt->uses) === 1) $singleImports[$item->name->toString()] = $stmt;
                 }
             }
         }
@@ -151,6 +160,13 @@ final class BundleAliases extends NameResolver
         foreach ($this->classes as $class => $positions) {
             $import = $imports[$class] ?? null;
             if ($import && isset($prefixes[strtolower($import->getAlias()->toString())])) continue;
+            // Spelling the full path once is cheaper than importing it for one use.
+            if (count($positions) === 1 && isset($singleImports[$class])) {
+                $stmt = $singleImports[$class];
+                for ($i = $stmt->getStartTokenPos(); $i <= $stmt->getEndTokenPos(); ++$i) $tokens[$i]->text = '';
+                $tokens[$positions[0]]->text = '\\' . $class;
+                continue;
+            }
             $cost = $import ? strlen(' as A') : strlen("use $class as A;");
             $saved = -$cost;
             foreach ($positions as $pos) $saved += strlen($tokens[$pos]->text) - 1;

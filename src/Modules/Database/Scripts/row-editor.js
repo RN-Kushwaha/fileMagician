@@ -1,3 +1,5 @@
+import { chunkData } from './database-tools.js';
+import { textEditor, binaryEditor, references } from './rich-values.js';
 import { byId } from '../../../Shared/Scripts/api.js';
 import { hidePanel, showPanel } from '../../../Shared/Scripts/panels.js';
 import { cancelExit } from '../../../Shared/Scripts/overlay-motion.js';
@@ -41,7 +43,7 @@ export function startRowEditor(request, cancel, saved, stage) {
 
     function renderField(column, index, action, bulk, draft, cell) {
         const row = element('div');
-        row.className = 'databaseRowField';
+        row.className = 'dbRowField';
         const id = 'dbRowValue' + index;
         const label = element('label', column.name);
         if (cell) label.classList.add('visuallyHidden');
@@ -87,9 +89,11 @@ export function startRowEditor(request, cancel, saved, stage) {
         row.append(mode);
         if (!column.binary) row.append(input);
         else row.append(element('span', 'Binary value'));
+        const binary = !cell && !bulk && column.binary ? binaryEditor(row,mode,column,active,request) : null;
+        if (!cell && !bulk && !column.binary) textEditor(row,input,column);
         const change = () => mode.disabled || (mode.value === 'keep' && !draft) ? undefined
-            : {name:column.name, mode:mode.value, ...(mode.value === 'value' ? {value:input.value} : {})};
-        return {row, change};
+            : {name:column.name, mode:mode.value, ...(mode.value === 'value' ? {value:input.value} : mode.value==='binary'?{value:binary?.()}:{})};
+        return {row, change, name:column.name,input:column.binary?null:input};
     }
 
     async function show(tab, action, id, batch, cell) {
@@ -144,6 +148,9 @@ export function startRowEditor(request, cancel, saved, stage) {
                 const drafts = cell && !batch ? tab.cellDraft?.get(id)?.changes : null;
                 const inputs = columns.map((column, index) => renderField(column, index, action, batch, drafts?.get(column.name), cell));
                 fields.append(...inputs.map(({row}) => row));
+                if (!batch && !cell) references(session,request,inputs).catch(error=>{
+                    if (!signal.aborted && !session.saving) status.textContent = 'Lookup unavailable · '+error.message;
+                });
                 session.changes = () => inputs.flatMap(({change}) => change?.() ?? []);
                 if (cell) {
                     const bottom = dialog.getBoundingClientRect().bottom;
@@ -201,7 +208,26 @@ export function startRowEditor(request, cancel, saved, stage) {
                 dismiss();
                 return;
             }
-            await request('rowWrite', {...session.target, changes:JSON.stringify(changes)});
+            const files = changes.filter(change=>change.value instanceof File);
+            if (files.length>1) throw new Error('Save one large binary replacement at a time.');
+            if (files.length) {
+                const [{name:column,value:file}] = files;
+                const {connection} = session.target;
+                const {transfer} = await request('startUpload',{connection,size:file.size});
+                try {
+                    let offset = 0;
+                    while (offset<file.size) {
+                        const chunk = await chunkData(file.slice(offset,offset+524288));
+                        offset = (await request('uploadChunk',{connection,transfer,offset,chunk})).offset;
+                        status.textContent = 'Uploading · '+Math.round(offset/file.size*100)+'%';
+                    }
+                    status.textContent = 'Saving row…';
+                    await request('writeBlob',{...session.target,transfer,column,changes:JSON.stringify(changes.filter(c=>c!==files[0]))});
+                } catch (error) {
+                    request('cancelTransfer',{connection,transfer}).catch(()=>{ /* Expires automatically. */ });
+                    throw error;
+                }
+            } else await request('rowWrite', {...session.target, changes:JSON.stringify(changes)});
             const same = active === session;
             if (same) dismiss();
             saved(session.tab, session.action, same, session.target.batch !== undefined);

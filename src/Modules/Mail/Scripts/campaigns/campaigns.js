@@ -1,12 +1,28 @@
+import { Send } from 'lucide';
+import { emptyList, listEditor, statusBadge } from '../listEditor.js';
+import { dateTimeLabel } from '../../../../Shared/Scripts/datetime.js';
+import { localTable, tableRow } from '../../../../Shared/Scripts/listTable.js';
 import { byId, request } from '../../../../Shared/Scripts/api.js';
 import { routeUrl } from '../../../../Shared/Scripts/routes.js';
 
 export function mountCampaigns() {
-    const panel = byId('mailCampaigns');
     const form = byId('campaignForm');
     const field = key => form.elements.namedItem(key);
     const status = byId('campaignStatus');
     const review = byId('campaignReview');
+    const previewButton = byId('campaignPreview');
+    function options(key,label,entries,target) {
+        const select = field(key);
+        const current = select.value;
+        select.replaceChildren(new Option(label,''),...entries.map(([id,name]) => new Option(name,id)));
+        if (entries.some(([id]) => id === current)) select.value = current;
+        const setup = byId(target);
+        setup.hidden = !!entries.length;
+        select.disabled = !entries.length;
+        previewButton.disabled = field('template').disabled || field('reference').disabled;
+    }
+    byId('campaignTemplates').onclick = () => document.querySelector('[data-mail-view=templates]').click();
+    byId('campaignConnections').onclick = () => document.querySelector('[data-mail-view=connections]').click();
     let folder, revision, serial = 0;
     const url = () => routeUrl('formInbox',{view:'campaigns',folder});
     const reset = () => {
@@ -16,10 +32,21 @@ export function mountCampaigns() {
         revision = '';
     };
 
+    const host = byId('campaignRows');
+    const empty = emptyList(Send,'No campaigns yet','Choose a newsletter template and an audience, then review recipients before scheduling.');
+    const editor = listEditor(host,byId('campaignEditor'),byId('campaignNew'),empty,() => {
+        reset();
+        form.reset();
+        status.textContent = '';
+    });
+    const display = localTable({host,label:'Campaigns',filter:['state','statuses'],
+        columns:[['Subject','subject',170,110],['List','list',95,70],['Mode','mode',90],['Status','state',105,90],
+            ['Start','start',185,100],['Recipients','count',110],['Pending','pending',96],['Actions',null,155]],
+        render:row,empty});
+
     function row(item) {
-        const li = document.createElement('li');
-        li.textContent = [item.subject,item.list,item.mode,item.state,new Date(item.start * 1000).toLocaleString(),
-            item.count + ' recipients',item.pending + ' pending'].join(' · ');
+        const actions = document.createElement('div');
+        actions.className = 'toolbar';
         if (['scheduled','paused','preparing'].includes(item.state)) {
             const control = (label,state) => {
                 const button = document.createElement('button');
@@ -29,31 +56,34 @@ export function mountCampaigns() {
                     if (state === 'cancelled' && !confirm('Cancel all remaining messages for this campaign?')) return;
                     void update({action:'change',id:item.id,state});
                 };
-                li.append(' ',button);
+                actions.append(button);
             };
             if (item.state === 'scheduled') control('Pause','paused');
             if (item.state === 'paused') control('Resume','scheduled');
             control('Cancel','cancelled');
         }
-        return li;
+        return tableRow(item.subject,item.list,item.mode,statusBadge(item.state),dateTimeLabel(document.createElement('time'),item.start),
+            item.count,item.pending,actions);
     }
 
     async function update(data) {
         const path = folder;
         reset();
+        if (!data) status.textContent = 'Loading campaigns…';
         try {
             const notice = data ? (await request(url(),data)).notice : '';
             if (path !== folder) return;
             const {items,templates} = await request(url());
             if (path !== folder) return;
-            byId('campaignRows').replaceChildren(...items.map(row));
-            field('template').replaceChildren(new Option('Choose template',''),...templates.map(item => new Option(item.name,item.id)));
-            status.textContent = notice || (items.length ? '' : 'No campaigns.');
+            display(items);
+            if (data?.action === 'schedule') editor.close();
+            options('template','Choose template',templates.map(item => [item.id,item.name]),'campaignTemplates');
+            status.textContent = notice;
         } catch (error) { if (path === folder) status.textContent = error.message; }
     }
 
     form.oninput = event => { if (event.target !== field('confirm')) reset(); };
-    byId('campaignPreview').onclick = async () => {
+    previewButton.onclick = async () => {
         reset();
         const current = serial;
         status.textContent = 'Checking eligibility…';
@@ -68,6 +98,7 @@ export function mountCampaigns() {
             byId('campaignRecipients').textContent = preview.members.join(', ');
             review.disabled = review.hidden = false;
             status.textContent = '';
+            review.scrollIntoView({block:'nearest'});
         } catch (error) { if (current === serial) status.textContent = error.message; }
     };
     form.onsubmit = event => {
@@ -77,18 +108,17 @@ export function mountCampaigns() {
         data.start = Math.floor(new Date(data.start).getTime() / 1000);
         void update({action:'schedule',...data,revision});
     };
-    panel.ontoggle = () => { if (panel.open) void update(); };
-    byId('campaignReload').onclick = () => update();
     return (path,settings) => {
         reset();
-        panel.hidden = !settings.writable;
         if (folder !== path) {
             form.reset();
-            byId('campaignRows').replaceChildren();
+            display([]);
         }
         folder = path;
-        field('reference').replaceChildren(new Option('Choose connection',''),...Object.entries(settings.connections)
-            .filter(([,item]) => ['capture','smtp'].includes(item.mode)).map(([id,item]) => new Option(item.name,id)));
-        if (panel.open && !panel.hidden) void update();
+        editor.allow(settings.writable);
+        field('template').disabled = true;
+        options('reference','Choose connection',Object.entries(settings.connections)
+            .filter(([,item]) => ['capture','smtp'].includes(item.mode)).map(([id,item]) => [id,item.name]),'campaignConnections');
+        void update();
     };
 }

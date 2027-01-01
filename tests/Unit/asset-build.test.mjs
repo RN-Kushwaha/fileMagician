@@ -8,8 +8,8 @@ import config from '../../vite.config.mjs';
 // A shared dependency counts once. Deferred modules count only toward the total.
 const sizes = {
     'css/style.css': 185000, 'js/appearance.js': 2000, 'js/sidebar-width.js': 1000,
-    'js/shared.js': 30000, 'js/manager.js': 202000, 'js/preview.js': 600000,
-    'js/page-builder.js': 627000, 'js/image.js': 627000,
+    'js/shared.js': 18000, 'js/manager.js': 184000, 'js/preview.js': 600000,
+    'js/page-builder.js': 639000, 'js/image.js': 639000,
 };
 const bundle = Object.fromEntries(Object.keys(sizes).map(name => [name, {}]));
 bundle['js/appearance.js'].imports = ['js/shared.js'];
@@ -21,10 +21,13 @@ for (const name of ['css/style.css', 'js/manager.js', 'js/image.js', 'js/page-bu
 assert.throws(() => checkAssetBudgets(bundle, {...sizes, 'css/second.css': 1}), /one compiled stylesheet/);
 assert.throws(() => checkAssetBudgets(bundle, {...sizes, 'js/preview.js': 5350000}), /Packaged JS/);
 const gzipSizes = Object.fromEntries(Object.keys(sizes).map(name => [name, 1000]));
-checkAssetBudgets(bundle, sizes, gzipSizes);
+const metrics = checkAssetBudgets(bundle, sizes, gzipSizes);
+assert.deepEqual(metrics.manager, {js:205000, requests:4, gzip:5000});
+assert.equal(metrics.packaged, Object.entries(sizes).reduce((sum,[name,n]) => sum + (name.endsWith('.js') ? n : 0),0));
 assert.throws(() => checkAssetBudgets(bundle, sizes, {...gzipSizes,'js/manager.js':135000}), /gzip exceeds asset budget/);
 assert.throws(() => checkAssetBudgets(bundle, sizes, {}), /Missing gzip measurement/);
-const many = Array.from({length:29}, (_, i) => 'js/tiny-' + i + '.js');
+// 24 tiny dependencies, appearance, its shared module, the sidebar and the entry.
+const many = Array.from({length:24}, (_, i) => 'js/tiny-' + i + '.js');
 const tiny = Object.fromEntries(many.map(name => [name, 1]));
 const chunks = Object.fromEntries(many.map(name => [name, {}]));
 assert.throws(() => checkAssetBudgets({...bundle,...chunks,'js/manager.js':{imports:many}},

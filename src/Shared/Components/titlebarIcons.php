@@ -7,6 +7,15 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
 function titlebarIcon(string $name): string
 {
     $shape = match ($name) {
+        'copy' => '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1"/>',
+        'plus' => '<path d="M5 12h14M12 5v14"/>',
+        'chevron-right' => '<path d="m9 18 6-6-6-6"/>',
+        'check' => '<path d="m5 12 4 4L19 6"/>',
+        'x' => '<path d="M18 6 6 18M6 6l12 12"/>',
+        'edit' => '<path d="M4 20l4-1L20 7l-3-3L5 16zM14 7l3 3"/>',
+        'trash' => '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
+        'monitor' => '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M8 21h8"/>',
+        'eye' => '<path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/>',
         'panel-left' => '<rect width="18" height="18" x="3" y="3" rx="2" /><path d="M9 3v18" />',
         'folder-tree' => '<path d="M20 10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2.5a1 1 0 0 1-.8-.4l-.9-1.2A1 1 0 0 0 15 3h-2a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z" /><path d="M20 21a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1h-2.9a1 1 0 0 1-.88-.55l-.42-.85a1 1 0 0 0-.92-.6H13a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z" /><path d="M3 5a2 2 0 0 0 2 2h3" /><path d="M3 3v13a2 2 0 0 0 2 2h3" />',
         'git-branch' => '<path d="M15 6a9 9 0 0 0-9 9V3" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" />',

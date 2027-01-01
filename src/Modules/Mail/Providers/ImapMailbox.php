@@ -3,14 +3,19 @@ declare(strict_types=1);
 
 namespace FileMagician\Modules\Mail\Providers;
 
-use FileMagician\Modules\Forms\Repositories\FormStorage;
+use FileMagician\Modules\Forms\Repositories\SiteDatabase;
 use FileMagician\Modules\Mail\Repositories\Connections;
 use FileMagician\Modules\Mail\Services\Threads;
 use RuntimeException;
 
 final class ImapMailbox
 {
-    public function __construct(private readonly string $dir) {}
+    private readonly SiteDatabase $db;
+
+    public function __construct(private readonly string $dir)
+    {
+        $this->db = SiteDatabase::open($dir);
+    }
 
     public function list(): array
     {
@@ -23,7 +28,7 @@ final class ImapMailbox
 
     private function connections(): array
     {
-        return FormStorage::read($this->dir . '/mailboxes.state') ?? [];
+        return $this->db->get('settings', 'mailboxes') ?? [];
     }
 
     public function save(array $input): void
@@ -46,7 +51,7 @@ final class ImapMailbox
             || preg_match('/[\x00-\x1f\x7f]/', $user . $password) || $port === false) {
             throw new RuntimeException('Check the mailbox name, reference, public hostname and TLS port.', 400);
         }
-        FormStorage::locked($this->dir, 'mailboxes.lock', function () use ($id,$name,$host,$port,$user,$password,$keyword,$label,$scheduled) {
+        $this->db->transaction(function () use ($id,$name,$host,$port,$user,$password,$keyword,$label,$scheduled) {
             $all = $this->connections();
             if (!isset($all[$id]) && count($all) >= 12) throw new RuntimeException('This site has reached its mailbox limit.', 409);
             $match = isset($all[$id]) && $all[$id]['host'] === strtolower($host) && $all[$id]['port'] === $port;
@@ -55,16 +60,16 @@ final class ImapMailbox
             if ($username === '' || $secret === '') throw new RuntimeException('Enter the mailbox username and password.', 400);
             $all[$id] = ['name'=>$name,'host'=>strtolower($host),'port'=>$port,'username'=>$username,'password'=>$secret,
                 'keyword'=>trim($keyword),'label'=>trim($label),'scheduled'=>$scheduled,'revision'=>bin2hex(random_bytes(12))];
-            FormStorage::save($this->dir . '/mailboxes.state', $all);
+            $this->db->put('settings', 'mailboxes', $all);
         });
     }
 
     public function remove(string $id): void
     {
-        FormStorage::locked($this->dir, 'mailboxes.lock', function () use ($id) {
+        $this->db->transaction(function () use ($id) {
             $all = $this->connections();
             unset($all[$id]);
-            FormStorage::save($this->dir . '/mailboxes.state', $all);
+            $this->db->put('settings', 'mailboxes', $all);
         });
     }
 
@@ -180,14 +185,14 @@ final class ImapMailbox
                 ? $account['label'] : '';
             $messages[] = ['uid'=>$uid,'unread'=>in_array($uid,$unseen,true),'label'=>$label] + $headers;
         }
-        return FormStorage::locked($this->dir, 'mailboxes.lock', function () use ($id,$folder,$revision,$validity,$messages) {
+        return $this->db->transaction(function () use ($id,$folder,$revision,$validity,$messages) {
             $all = $this->connections();
             if (($all[$id]['revision'] ?? null) !== $revision) throw new RuntimeException('Mailbox changed during refresh.',409);
             $snapshot = ['at'=>time(),'validity'=>$validity,'items'=>(new Threads($this->dir))->associate($messages,$id)];
             if (strcasecmp($folder,'INBOX') === 0) {
                 $all[$id]['snapshot'] = $snapshot;
                 $all[$id]['nextSync'] = time() + 300;
-                FormStorage::save($this->dir . '/mailboxes.state',$all);
+                $this->db->put('settings', 'mailboxes', $all);
             }
             return $snapshot;
         });
@@ -196,15 +201,15 @@ final class ImapMailbox
     // Reserve one due account per pass. A crashed worker leaves a bounded delay, never a permanent lock.
     public function syncDue(): void
     {
-        if (Connections::local() || !is_file($this->dir . '/mailboxes.state')) return;
-        $due = FormStorage::locked($this->dir,'mailboxes.lock',function () {
+        if (Connections::local() || !$this->db->has('settings', 'mailboxes')) return;
+        $due = $this->db->transaction(function () {
             $all = $this->connections();
             $due = array_filter($all,static fn($item) => !empty($item['scheduled']) && ($item['nextSync'] ?? 0) <= time());
             if (!$due) return null;
             uasort($due,static fn($a,$b) => ($a['nextSync'] ?? 0) <=> ($b['nextSync'] ?? 0));
             $id = array_key_first($due);
             $all[$id]['nextSync'] = time() + 300;
-            FormStorage::save($this->dir . '/mailboxes.state',$all);
+            $this->db->put('settings', 'mailboxes', $all);
             return [$id,$all[$id]['revision']];
         });
         if ($due) $this->refresh($due[0],'INBOX',$due[1]);
@@ -241,6 +246,76 @@ final class ImapMailbox
         return $fields;
     }
 
+    /** Extract one readable body, without loading external resources or copying attachments. */
+    public static function bodyText(string $raw, int $depth = 0): string
+    {
+        if ($depth > 4 || strlen($raw) > 524288) return '';
+        $parts = preg_split('/\r?\n\r?\n/', $raw, 2);
+        if (count($parts) !== 2) return '';
+        [$headers,$body] = $parts;
+        $headers = preg_replace('/\r?\n[ \t]+/', ' ', $headers);
+        if (preg_match('/^Content-Disposition:\h*attachment/im', $headers)) return '';
+        preg_match('/^Content-Type:\h*([^\r\n]+)/im', $headers, $type);
+        $content = $type[1] ?? 'text/plain';
+        $mime = strtolower(trim(explode(';', $content, 2)[0]));
+        if (str_starts_with($mime,'multipart/')) {
+            if (!preg_match('/;\h*boundary\h*=\h*(?:"([^"]{1,70})"|([^;\s]{1,70}))/i', $content, $boundary)) return '';
+            $delimiter = preg_quote($boundary[1] ?: $boundary[2], '/');
+            $parts = preg_split('/^--' . $delimiter . '(?:--)?\h*\r?$/m', $body, 34);
+            foreach (array_slice($parts,1,-1) as $part) {
+                $text = self::bodyText(ltrim($part,"\r\n"), $depth + 1);
+                if ($text !== '') return $text;
+            }
+            return '';
+        }
+        if (!in_array($mime,['text/plain','text/html'],true)) return '';
+        preg_match('/^Content-Transfer-Encoding:\h*(\S+)/im', $headers, $encoding);
+        $text = match (strtolower($encoding[1] ?? '')) {
+            'base64' => base64_decode($body,true),
+            'quoted-printable' => quoted_printable_decode($body),
+            '','7bit','8bit' => $body,
+            default => false,
+        };
+        if ($text === false || !preg_match('//u',$text)) return '';
+        if ($mime === 'text/html') {
+            $text = preg_replace('~<(style|script)\b[^>]*>.*?</\1>~is', '', $text) ?? '';
+            $text = preg_replace('~<(?:br\b[^>]*|/p|/div|/li)>~i', "\n", $text);
+            $text = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        }
+        return trim($text);
+    }
+
+    /** Only move a specific UID. Never expunge other messages or guess a destination. */
+    public function trash(string $id, string $folder, string $uid, string $revision, string $validity): void
+    {
+        if (!preg_match('/^[1-9][0-9]{0,9}$/D',$uid) || !self::validFolder($folder) || $validity === '') {
+            throw new RuntimeException('Refresh the mailbox and choose a message.',400);
+        }
+        [$curl,$url] = $this->open($id,$revision);
+        $trash = [];
+        foreach (explode("\n",self::request($curl,$url,'LIST "" "*"')) as $line) {
+            if (!preg_match('/^\* LIST \(([^)]*)\)/i',$line,$parts)) continue;
+            $name = self::folderNames(trim($line))[0] ?? '';
+            if ($name !== '' && in_array('\trash', explode(' ',strtolower($parts[1])),true)) $trash[] = $name;
+        }
+        if (count($trash) !== 1 || strcasecmp($folder,$trash[0]) === 0) {
+            throw new RuntimeException('No distinct Trash folder was identified. Move the message in your email provider.',409);
+        }
+        [$url] = self::mailboxUrl($curl,$url,$folder,$validity);
+        self::request($curl,$url,'UID MOVE ' . $uid . ' "' . $trash[0] . '"');
+        if (in_array($uid,self::uids(self::request($curl,$url,'UID SEARCH UID ' . $uid)),true)) {
+            throw new RuntimeException('Move was not confirmed. Refresh the mailbox.',409);
+        }
+        if (strcasecmp($folder,'INBOX') !== 0) return;
+        $this->db->transaction(function () use ($id,$revision,$validity,$uid) {
+            $all = $this->connections();
+            if (($all[$id]['revision'] ?? null) !== $revision || ($all[$id]['snapshot']['validity'] ?? null) !== $validity) return;
+            $items = $all[$id]['snapshot']['items'];
+            $all[$id]['snapshot']['items'] = array_values(array_filter($items,static fn($item) => $item['uid'] !== $uid));
+            $this->db->put('settings', 'mailboxes', $all);
+        });
+    }
+
     public function message(string $id, string $folder, string $uid, string $revision, string $validity, ?bool $read = null): array
     {
         if (!preg_match('/^[1-9][0-9]{0,9}$/D',$uid) || !self::validFolder($folder) || $validity === '') {
@@ -253,19 +328,19 @@ final class ImapMailbox
             self::request($curl,$url,'UID STORE ' . $uid . ($read ? ' +' : ' -') . 'FLAGS.SILENT (\Seen)');
         } else {
             $raw = self::request($curl,$url . '/;UID=' . $uid,limit:524288);
-            $result = self::mailHeaders($raw) + ['eml'=>base64_encode($raw)];
+            $result = self::mailHeaders($raw) + ['eml'=>base64_encode($raw),'text'=>self::bodyText($raw)];
         }
         $unseen = self::uids(self::request($curl,$url,'UID SEARCH UNSEEN UID ' . $uid));
         $unread = in_array($uid,$unseen,true);
         if ($read !== null && $unread === $read) throw new RuntimeException('Read state changed. Refresh the mailbox.',409);
         if (strcasecmp($folder,'INBOX') === 0) {
-            FormStorage::locked($this->dir,'mailboxes.lock',function () use ($id,$revision,$validity,$uid,$unread) {
+            $this->db->transaction(function () use ($id,$revision,$validity,$uid,$unread) {
                 $all = $this->connections();
                 if (($all[$id]['revision'] ?? null) !== $revision || ($all[$id]['snapshot']['validity'] ?? null) !== $validity) return;
                 foreach ($all[$id]['snapshot']['items'] as &$item) {
                     if ($item['uid'] === $uid) $item['unread'] = $unread;
                 }
-                FormStorage::save($this->dir . '/mailboxes.state',$all);
+                $this->db->put('settings', 'mailboxes', $all);
             });
         }
         return $result + ['unread'=>$unread];

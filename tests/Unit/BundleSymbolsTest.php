@@ -74,6 +74,27 @@ final class BundleSymbolsTest extends TestCase
         self::assertSame($this->runProgram($original), $this->runProgram($out));
     }
 
+    public function testSingleReferencesAndDefaultVisibilityKeepTheSameBehavior(): void
+    {
+        $block = <<<'PHP'
+            namespace FileMagician\Fixture {
+                use DateTimeImmutable;
+                use DateTimeZone as Zone;
+                final class Demo {
+                    public const YEAR = '2025';
+                    public function __construct(public string $name) {}
+                    public static function date() { return new DateTimeImmutable('2025-01-01', new Zone('UTC')); }
+                }
+                echo (new Demo('ok'))->name, Demo::date()->format('Y'), Demo::YEAR;
+            }
+            PHP;
+        $out = BundleSymbols::shorten([$block]);
+        self::assertStringNotContainsString('use DateTimeImmutable;', $out);
+        self::assertStringNotContainsString('public static function', $out);
+        self::assertStringContainsString('public string $name', $out);
+        self::assertSame('ok20252025', $this->runProgram($out));
+    }
+
     public function testProviderTransportOverridesRetainTheirNamespaceAndFallback(): void
     {
         $fixture = 'namespace FileMagician\Fixture\Providers {function strtolower($text) {return "mock";}}';

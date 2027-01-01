@@ -17,6 +17,20 @@ Thumbs.db
 /vendor/
 /node_modules/
 /public/assets/
+# Private application databases, snapshots, journals and legacy data
+system.sqlite
+system.sqlite-*
+users.sqlite
+users.sqlite-*
+database.sqlite
+database.sqlite-*
+backup-*.sqlite
+backup-*.sqlite-*
+.filemagician-forms-*/
+mail.sqlite
+mail.sqlite-*
+inbox.sqlite
+inbox.sqlite-*
 /storage/*
 !/storage/files/
 /storage/files/*
@@ -26,3 +40,28 @@ Thumbs.db
 .phpunit.cache/
 
 /dist/
+
+# Private installation state, including custom FM_STATE locations
+filemagician-????????????/state/
+filemagician.ini
+storage-mode
+.fm-private-*
+account.json
+login.json
+recovery-attempts.json
+settings.json
+workspace.json
+projects.json
+workspace.txt
+setup-code-*.txt
+recovery-code-*.txt
+setup.lock
+account.lock
+attempts.lock
+storage.lock
+workspace.lock
+workspace-config.lock
+download-backup.lock
+.download-backup.tmp
+releases-*.lock
+/benchmark.json

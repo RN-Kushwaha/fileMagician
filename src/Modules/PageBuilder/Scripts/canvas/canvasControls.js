@@ -160,7 +160,7 @@ export function bindControlPlacement(main, moveControl) {
     }
 }
 
-export function bindCanvas(body, {select, move, duplicate, save, remove, canDuplicate, dragMove, dragDrop, cancelDrag, edit, editIcon}) {
+export function bindCanvas(body, {select, move, duplicate, save, remove, canDuplicate, dragMove, dragDrop, cancelDrag, edit, editIcon, bindField, bindGrip}) {
     const sections = [...body.children];
     for (const [index, section] of sections.entries()) {
         const controls = body.ownerDocument.createElement('div');
@@ -185,6 +185,10 @@ export function bindCanvas(body, {select, move, duplicate, save, remove, canDupl
                 button.onclick = () => move(index, index + direction, label);
             } else {
                 button.dataset.blockGrip = '';
+                if (bindGrip) {
+                    bindGrip(button, index);
+                    continue;
+                }
                 let start;
                 button.onpointerdown = event => {
                     if (!event.isPrimary || event.button !== 0) return;
@@ -212,8 +216,10 @@ export function bindCanvas(body, {select, move, duplicate, save, remove, canDupl
         const copy = control('Duplicate block',Copy);
         copy.disabled = !canDuplicate;
         copy.onclick = () => duplicate(index);
-        const bookmark = control('Save as component',BookmarkPlus);
-        bookmark.onclick = () => save(index,bookmark);
+        if (save) {
+            const bookmark = control('Save as component',BookmarkPlus);
+            bookmark.onclick = () => save(index,bookmark);
+        }
         const trash = control('Delete block',Trash2);
         trash.dataset.blockDelete = '';
         trash.onclick = () => remove(index,trash);
@@ -238,6 +244,10 @@ export function bindCanvas(body, {select, move, duplicate, save, remove, canDupl
         }
 
         for (const field of section.querySelectorAll('[data-field]')) {
+            if (bindField) {
+                bindField(field, index);
+                continue;
+            }
             const begin = (selectText = false) => {
                 if (field.isContentEditable) return;
                 select(index);

@@ -14,7 +14,7 @@ final class Staging
 {
     public function __construct(private ReleaseStore $store, private ReleaseTree $tree) {}
 
-    public function plan(?string $id = null): array
+    public function plan(?string $id = null, ?array $snapshot = null): array
     {
         $id ??= bin2hex(random_bytes(16));
         $destination = StageLocation::destination($this->store->dir, $id);
@@ -24,7 +24,7 @@ final class Staging
             throw new RuntimeException('Staging requires a separate private destination on the workspace filesystem.', 409);
         }
         if (count($this->store->records('stage')) >= 5) throw new RuntimeException('Remove an unused workspace first. The limit is five per project.', 409);
-        $snapshot = $this->tree->scan($this->store->live);
+        $snapshot ??= $this->tree->scan($this->store->live);
         $estimate = 2 * $snapshot['bytes'] + strlen(json_encode($snapshot, JSON_THROW_ON_ERROR));
         $this->store->reserve($estimate);
         if (!is_writable(dirname($destination))) throw new RuntimeException('Grant PHP access to create a private staging folder beside state.', 503);
@@ -33,11 +33,27 @@ final class Staging
 
     public function create(string $id, string $revision, string $name): array
     {
+        $plan = $this->plan($id);
+        $stage = $this->begin($plan, $revision, $name);
+        $root = $plan['destination'];
+        $snapshot = $plan['snapshot'];
+        foreach ($snapshot['dirs'] as $dir => $_) $this->copyFolder($root, (string)$dir);
+        foreach ($snapshot['files'] as $path => $file) {
+            $path = (string)$path;
+            $backup = $this->store->dir . "/base-$id/" . hash('sha256', $path);
+            ReleaseTree::copy($this->tree->path($this->store->live, $path), $backup, $file, 0600);
+            ReleaseTree::copyDraft($backup, $this->tree->path($root, $path), $file['size']);
+        }
+        return $this->finish($stage, $snapshot);
+    }
+
+    public function begin(array $plan, string $revision, string $name, ?string $job = null): array
+    {
+        $id = $plan['id'];
         $name = trim($name);
         if ($name === '' || strlen($name) > 80 || preg_match('/[[:cntrl:]]/u', $name) !== 0) {
             throw new RuntimeException('Enter a workspace name up to 80 bytes.', 400);
         }
-        $plan = $this->plan($id);
         $snapshot = $plan['snapshot'];
         if (!hash_equals($snapshot['revision'], $revision)) throw ReleaseTree::changed();
         $root = $plan['destination'];
@@ -45,21 +61,26 @@ final class Staging
         if (file_exists($this->store->dir . "/stage-$id.json") || file_exists($base) || is_link($base)) throw ReleaseTree::changed();
         $stage = compact('id','name','revision') + ['policy'=>$this->tree->policy,'version'=>bin2hex(random_bytes(16)),'status'=>'copying','created'=>microtime(true),
             'count'=>count($snapshot['files']), 'bytes'=>$snapshot['bytes'], 'preview'=>null];
+        if ($job !== null) $stage['job'] = $job;
         $this->store->write('stage', $id, $stage);
         if (!@mkdir($root, 0700)) throw new RuntimeException('Cannot create the staging folder beside private state.', 507);
         $stage['identity'] = StageLocation::identity($root);
         $this->store->write('stage', $id, $stage);
         ReleaseStore::folder($base);
-        foreach ($snapshot['dirs'] as $dir => $_) {
-            $parent = dirname("$root/$dir");
-            if (realpath($parent) !== $parent || !@mkdir("$root/$dir", 0700)) throw new RuntimeException('Cannot copy staging folders.', 507);
-        }
-        foreach ($snapshot['files'] as $path => $file) {
-            $path = (string)$path;
-            $backup = "$base/" . hash('sha256', $path);
-            ReleaseTree::copy($this->tree->path($this->store->live, $path), $backup, $file, 0600);
-            ReleaseTree::copy($backup, $this->tree->path($root, $path), $file, 0600);
-        }
+        return $stage;
+    }
+
+    public function copyFolder(string $root, string $dir): void
+    {
+        $parent = dirname("$root/$dir");
+        if (realpath($parent) !== $parent || !@mkdir("$root/$dir", 0700)) throw new RuntimeException('Cannot copy staging folders.', 507);
+    }
+
+    public function finish(array $stage, array $snapshot): array
+    {
+        $id = $stage['id'];
+        $revision = $stage['revision'];
+        $root = StageLocation::destination($this->store->dir, $id);
         if ($this->tree->scan($this->store->live)['revision'] !== $revision || StageLocation::identity($root) !== $stage['identity']) {
             throw ReleaseTree::changed();
         }
@@ -92,7 +113,7 @@ final class Staging
             $this->store->dir . "/base-$id.json"] as $path) {
             $this->store->discard($path);
         }
-        Database::open()?->forgetWorkspace($root);
+        Database::open()?->users()?->forgetWorkspace($root);
         if (!unlink($this->store->dir . "/stage-$id.json")) throw new RuntimeException('Cannot finish cleanup.', 503);
         return ['removed'=>true];
     }
@@ -157,9 +178,13 @@ final class Staging
     public function compare(array $stage): array
     {
         $root = $this->reviewRoot($stage);
+        return $this->compareSnapshots($stage, $this->tree->scan($this->store->live), $this->tree->scan($root));
+    }
+
+    public function compareSnapshots(array $stage, array $live, array $draft): array
+    {
+        $root = $this->reviewRoot($stage);
         $base = $this->store->read('base', $stage['id']);
-        $live = $this->tree->scan($this->store->live);
-        $draft = $this->tree->scan($root);
         $this->store->assertLive();
         $this->store->stagePath($stage);
         $revision = ReleaseTree::digest([$this->store->live, $this->store->identity, $stage['id'], $base['revision'], $live['revision'], $draft['revision']]);
@@ -189,6 +214,22 @@ final class Staging
         $isolation = DatabaseIsolation::check($this->store->live,$root);
         $skipped = array_values(array_unique([...$live['skipped'], ...$draft['skipped']]));
         return compact('revision','rows','changes','conflicts','skipped','isolation') + ['live'=>$live];
+    }
+
+    public static function review(array $review, ?DirectoryPublisher $directory): array
+    {
+        $review['directory'] = false;
+        if ($directory) {
+            try {
+                $directory->candidate($review);
+                $review['directory'] = true;
+            } catch (RuntimeException $error) {
+                $review['reason'] = $error->getMessage();
+            }
+        }
+        $review['count'] = count($review['changes']);
+        unset($review['changes'], $review['live']);
+        return $review;
     }
 
     public function diff(array $stage, string $path): array

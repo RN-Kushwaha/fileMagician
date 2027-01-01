@@ -31,9 +31,14 @@ final class AssistantTest extends SiteTest
         return ['id'=>$plan['id'],'path'=>$plan['destination']];
     }
 
-    private function open(array $stage): void
+    private function open(array $stage, bool $clean = false): void
     {
         $this->route = '?route=assistant&stage='.$stage['id'];
+        if ($clean) {
+            $this->site->request($this->route, status:302);
+            $this->route = 'stage/' . $stage['id'] . '/assistant';
+            self::assertSame('/' . $this->route, $this->site->headers['location']);
+        }
         preg_match('/name="csrf-token" content="([a-f0-9]+)"/',$this->site->request($this->route),$match);
         $this->site->csrf = $match[1];
     }
@@ -311,7 +316,7 @@ final class AssistantTest extends SiteTest
             router:realpath(__DIR__.'/../../tools/dev-router.php'));
         $this->site->login($this->password);
         $this->stage = $this->createStage();
-        $this->open($this->stage);
+        $this->open($this->stage, clean:true);
         $task = $this->api('status')['tasks'][0];
         $this->api('task',['id'=>$task['id']],400);
         $result = $this->api('task',['id'=>$task['id'],'confirm'=>$this->stage['id'],'command'=>'unused']);

@@ -57,7 +57,7 @@ abstract class SiteTest extends TestCase
     {
         $this->root = $this->home . '/public_html';
         $archive = new ZipArchive();
-        self::assertTrue($archive->open(self::ZIP, ZipArchive::RDONLY));
+        self::assertTrue($archive->open(getenv('FM_BENCHMARK_ZIP') ?: self::ZIP, ZipArchive::RDONLY));
         self::assertTrue($archive->extractTo($this->root . '/' . $folder));
         $archive->close();
         return $this->root . '/' . $folder;
@@ -83,6 +83,10 @@ abstract class SiteTest extends TestCase
 
     protected function server(array $settings = [], bool $hosting = false, string $prefix = '', ?string $router = null): Client
     {
+        // Keep browser tests independent of GitHub. Hosted setup discovers its state directory later.
+        if ((!$hosting || isset($settings['FM_STATE'])) && str_contains((new \ReflectionClass($this))->getFileName(), '/tests/Browser/')) {
+            $this->seedUpdateCache($settings['FM_STATE'] ?? $this->env['FM_STATE']);
+        }
         if (getenv('FM_TEST_RELEASE') === '1' && $this->root === self::PROJECT . '/public') {
             $this->unpack();
         }
@@ -96,6 +100,15 @@ abstract class SiteTest extends TestCase
         return $this->launchServer($cmd, $settings + ($hosting ? [] : $this->env) + $env, $prefix);
     }
 
+    protected function seedUpdateCache(string $state): void
+    {
+        if (!is_dir($state)) mkdir($state, 0700);
+        $file = $state . '/update-check.json';
+        if (is_file($file)) return;
+        $now = time();
+        file_put_contents($file, json_encode(['tag'=>'v0.0.0','checkedAt'=>$now,'attemptedAt'=>$now]));
+    }
+
     protected function launchServer(array $cmd, array $env, string $prefix = ''): Client
     {
         $log = $this->home . '/php-' . count($this->servers) . '.log';
@@ -104,7 +117,7 @@ abstract class SiteTest extends TestCase
         if (!$server) throw new RuntimeException('Could not start PHP server.');
         $this->servers[] = [$server, $log];
         for ($i = 0; $i < 250; ++$i) {
-            if (preg_match('~http://127\.0\.0\.1:(\d+)~', file_get_contents($log), $matches)) {
+            if (preg_match('~http://(?:127\.0\.0\.1|localhost):\d+~', file_get_contents($log), $matches)) {
                 return new Client($matches[0] . '/' . $prefix);
             }
             if (!proc_get_status($server)['running']) break;
@@ -140,7 +153,17 @@ abstract class SiteTest extends TestCase
         self::assertDoesNotMatchRegularExpression('/Warning:|Deprecated:|Fatal error:|Notice:|Uncaught /', $output);
     }
 
-    private function remove(string $path): void
+    /** Stop only the most recent test-owned HTTP worker, without graceful shutdown. */
+    protected function killLastServer(): void
+    {
+        [$server,$log] = array_pop($this->servers);
+        self::assertTrue(proc_terminate($server,9));
+        proc_close($server);
+        self::assertDoesNotMatchRegularExpression('/Warning:|Deprecated:|Fatal error:|Notice:|Uncaught /',file_get_contents($log));
+        unlink($log);
+    }
+
+    protected function remove(string $path): void
     {
         if (!is_dir($path) || is_link($path)) {
             unlink($path);

@@ -23,7 +23,7 @@
         gap: 1px;
         overflow: auto;
     }
-    span { margin: 12px 8px 2px; color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+    span, nav h2 { overflow-wrap: anywhere; margin: 12px 8px 2px; color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
     a {
         position: relative;
         padding: 5px 8px;
@@ -31,7 +31,8 @@
         font-size: 13px;
         text-decoration: none;
         &:hover { background: var(--hover); }
-        &[aria-current=page] {
+        overflow-wrap: anywhere;
+        &[aria-current] {
             background: var(--wash);
             color: var(--accent);
             font-weight: 600;
@@ -56,62 +57,101 @@
     overflow: auto;
     padding: 13px clamp(12px, 2vw, 24px) 22px;
 }
-.projectsMain {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    padding: 14px clamp(12px, 3vw, 32px) 24px;
-
-    .projectsBack, .projectReleases { display: inline-block; margin: 0 12px 12px 0; }
-    > [role=alert] { color: var(--danger); margin: 0 0 12px; }
-    small, code, .projectsNote { color: var(--muted); }
-    .projectMode[data-mode=live] { color: var(--accent); }
-    code { overflow-wrap: anywhere; }
+.systemLayout > :is(.mailWorkspace,.projectsMain) {
+    overflow-wrap: anywhere;
+    h2 { font-size: 20px; letter-spacing: -.025em; }
+    small, p { font-size: 13px; line-height: 1.6; color: var(--muted); }
+    :where(input, select, textarea, button, label) { min-width: 0; max-width: 100%; }
+    button { white-space: normal; }
+    > [role=alert] { color: var(--danger); }
 }
-.projectsLayout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-items: start;
-    gap: 20px;
-    max-width: 1260px;
-    &:has(> .projectAdd) { grid-template-columns: minmax(0, 1fr) minmax(260px, 380px); }
-    .projectsCatalog > h2 { margin-bottom: 10px; }
-    .projectList { gap: 0; border: 1px solid var(--line); border-radius: 8px; }
-    .projectList > li {
-        flex-wrap: wrap;
-        align-items: start;
+
+@media (max-width: 680px) {
+    :is(.mailPage,[data-page=projects]) .topbar { flex-wrap: wrap; }
+    :is(.mailPage,[data-page=projects]) .topbar .pageHeading { order: 1; flex-basis: 132px; }
+    #mailActions, .pageActions { order: 2; }
+}
+
+.projectsMain {
+    container: projects / inline-size;
+    code { color: var(--muted); overflow-wrap: anywhere; }
+    .projectMode { padding: 3px 8px; border-radius: 5px; background: var(--paper); }
+    .projectPath { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .projectPath code { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .projectLaunch td { padding-block: 8px; }
+    .projectLaunch td:last-child > div { justify-content: end; }
+    #projectList th:last-child { text-align: end; }
+    .projectName { display: flex; gap: 8px; align-items: center; }
+    .projectName svg { flex: none; }
+    .danger { color: var(--danger); }
+}
+.systemNav .sectionNav {
+    grid-template-columns: minmax(0,1fr);
+    :is(button,a) {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-height: 24px;
+        font-size: 12px;
+        padding: 0 8px;
+        svg { flex: none; width: 14px; height: 14px; color: var(--accent); }
+    }
+    button {
+        justify-content: start;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        text-align: start;
+        background: none;
         border: 0;
         border-radius: 0;
-        background: transparent;
-        & + li { border-top: 1px solid var(--line); }
+        padding-inline-start: 5px;
+        font-weight: 600;
+        &:hover { background: var(--hover); }
+        svg { width: 11px; height: 11px; color: var(--muted); }
+        &[aria-expanded=true] svg { transform: rotate(90deg); }
     }
-    .projectIdentity {
-        display: grid;
-        gap: 3px;
-        min-width: 0;
-        code { font-size: 12px; }
+    &.mailNav a[aria-current]::before { content: none; }
+    @media (min-width: 981px) {
+        &.mailNav a { padding-left: 18px; }
+        button[aria-expanded=false] + div { display: none; }
     }
-    .projectLaunch {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 4px 12px;
-        margin-top: 6px;
-        a { font-size: 13px; }
-        .primary { min-height: 30px; padding: 3px 9px; }
+    @media (max-width: 980px) {
+        button, section { display: none; }
+        div { display: contents; }
     }
-    .projectRowActions { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; }
-    .projectActions { gap: 10px; font-size: 13px; }
-    .projectActions summary { color: var(--danger); }
-    .projectActions form p { margin: 0 0 6px; color: var(--muted); }
-    .projectActions button[value=remove] { color: var(--danger); white-space: normal; }
-    .projectAdd { background: var(--paper); padding: 14px; min-width: 0; }
-    .projectAdd > label :is(input, select) { width: 100%; min-width: 0; }
-    .projectsEmpty { padding: 18px 14px; border: 1px dashed var(--line); border-radius: 8px; }
-    .projectsEmpty p { margin: 4px 0 0; color: var(--muted); }
+    @media (pointer: coarse) { :is(button,a) { min-height: 28px; } }
 }
-@media (max-width: 680px) {
-    .projectsLayout:has(> .projectAdd) { grid-template-columns: minmax(0, 1fr); }
+.projectLaunch { --toolbar-control-size: 32px; }
+.listEmpty {
+    text-align: center;
+    padding: clamp(32px,8vh,86px) 12px;
+    > svg { color: var(--accent); background: var(--wash); border-radius: 15px; padding: 12px; width: 26px; height: 26px; }
+    h3 { justify-content: center; margin-top: 12px; font-size: 17px; }
+    p { max-width: 390px; margin: 5px auto 18px; }
+}
+.projectsEmpty {
+    margin: 8vh auto;
+    max-width: 340px;
+    text-align: center;
+    > svg { color: var(--accent); width: 36px; height: 36px; }
+}
+.projectEdit { display: inline-flex; align-items: center; margin-inline-start: auto; }
+#projectApproval {
+    grid-template-columns: minmax(0,1fr);
+    > label, legend { font-size: 13px; font-weight: 600; }
+    > label:not(:first-of-type) { margin-top: 8px; }
+    #workspaceFolder { flex: 1 1 190px; }
+    > .toolbar { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 14px; gap: 16px; }
+}
+.projectModes {
+    border: 0;
+    padding: 0;
+    margin: 8px 0 0;
+    min-width: 0;
+    legend { padding: 0 0 6px; }
+    label { cursor: pointer; padding-block: 3px; }
+    span { min-width: 80px; font-size: 13px; }
+    input[type=radio] { flex: none; min-height: 0; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 }
 .topbar .pageHeading {
     flex: 1 1 0;
@@ -240,7 +280,7 @@
 }
 .settingsContent .options { gap: 8px; }
 .settingsContent .options label:not([for]) { min-height: 25px; }
-.settingsContent .options :is(select,input:not([type=checkbox])) {
+.settingsContent .options :is(select,input:not([type=checkbox],[type=radio])) {
     min-height: 32px;
     padding-block: 4px;
     padding-inline: 8px var(--select-end-space, 8px);
@@ -250,13 +290,12 @@
 .shortcutList { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; font-size: 13px; }
 .shortcutList dt { font-weight: 600; }
 .shortcutList dd { margin: 0; color: var(--muted); }
-@media (max-width: 720px) {
-    .systemLayout {
-        display: flex;
-        flex-direction: column;
-        > main { flex: 1; }
-    }
-    .systemLayout .systemNav {
+@mixin compactSystemLayout {
+    display: flex;
+    flex-direction: column;
+    > main { flex: 1; }
+    .sidebarGrip { display: none; }
+    .systemNav {
         flex: none;
         width: auto;
         max-width: none;
@@ -265,8 +304,15 @@
         padding-block: 3px;
         h2, nav span { display: none; }
         nav { display: flex; position: static; }
+        nav.projectNav { flex-wrap: wrap; max-height: 25dvh; }
         nav a { white-space: nowrap; }
     }
+}
+@media (max-width: 720px) {
+    .systemLayout { @include compactSystemLayout; }
+}
+@media (min-width: 721px) and (max-width: 980px) {
+    :is(.mailPage,[data-page=projects]) .systemLayout { @include compactSystemLayout; }
 }
 
 .settingsContent #appearanceSwatches {
@@ -305,3 +351,14 @@
 #shortcutMessage:empty { display: none; }
 #shortcutFilter { width: 100%; min-width: 0; }
 #shortcutResetAll { margin-top: 12px; }
+
+#databaseStorage {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+    label { display: grid; gap: 4px; min-width: 0; }
+    h3 { margin: 0; font-size: 14px; }
+    #storageSource label { flex: 1 1 150px; }
+    #storageSource :is(input, select) { width: 100%; min-width: 0; }
+    #storageReport { margin-top: 12px; }
+    :is(td, th):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+}

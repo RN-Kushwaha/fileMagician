@@ -24,20 +24,15 @@ function httpResCode(int $code = 0): int|bool
 /** Keep browser shortcuts separate across installations, workspaces and accounts. */
 function browserShortcutScope(): string
 {
-    if (Database::open()) return '';
+    if (Database::open()?->users()) return '';
     return hash('sha256', FM_PUBLIC . "\0" . workspace()->path('/') . "\0" . loginCredentials()['email']);
 }
 
-function requireSignIn(bool $sessionStatus = false): array
+function requireActiveSession(bool $sessionStatus, bool $renew, ?array $credentials = null): array
 {
-    $write = $_SERVER['REQUEST_METHOD'] === 'POST';
     try {
-        $credentials = loginCredentials();
-        $valid = fileMagicianSignedIn($credentials, !$write && !$sessionStatus);
-        if ($valid && $write) {
-            requireCsrf();
-            $valid = fileMagicianSignedIn($credentials);
-        }
+        $credentials ??= loginCredentials();
+        $valid = fileMagicianSignedIn($credentials, $renew);
     } catch (Throwable $e) {
         error_log($e->getMessage());
         $valid = false;
@@ -52,6 +47,17 @@ function requireSignIn(bool $sessionStatus = false): array
         exit;
     }
 
+    return $credentials;
+}
+
+function requireSignIn(bool $sessionStatus = false): array
+{
+    $write = $_SERVER['REQUEST_METHOD'] === 'POST';
+    $credentials = requireActiveSession($sessionStatus, !$write && !$sessionStatus);
+    if ($write) {
+        requireCsrf();
+        requireActiveSession($sessionStatus, true, $credentials);
+    }
     $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
     return $credentials;
 }
@@ -91,12 +97,18 @@ function workspace(): Workspace
     return $workspace ??= Workspace::configured();
 }
 
-function respond(callable $action, bool $folder = false): never
+function respond(callable $action, bool $compress = false): never
 {
     header('Content-Type: application/json; charset=utf-8');
     try {
-        $json = json_encode($action(), JSON_THROW_ON_ERROR);
-        if ($folder) \FileMagician\Core\Http\FolderResponse::send($json);
+        $result = $action();
+        if ($result instanceof \FileMagician\Core\Http\PreviewResponse) {
+            $result->send();
+            exit;
+        }
+        $json = json_encode($result, JSON_THROW_ON_ERROR);
+        unset($result);
+        if ($compress) \FileMagician\Core\Http\FolderResponse::send($json);
         else echo $json;
     } catch (Throwable $error) {
         $status = $error instanceof RuntimeException && in_array($error->getCode(), [400, 401, 403, 404, 409, 410, 413, 415, 428, 429, 503, 507], true)

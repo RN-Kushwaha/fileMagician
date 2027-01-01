@@ -11,6 +11,11 @@ final class ProjectController
 {
     public static function dispatch(): void
     {
+        $view = $_GET['view'] ?? '';
+        if (!in_array($view, ['', 'new'], true)) {
+            httpResCode(404);
+            exit;
+        }
         $fromProject = $_GET['from'] ?? null;
         $projectPageParams = Projects::validReference($fromProject) ? ['from'=>$fromProject] : [];
         $projectsUrl = routeUrl('projects', $projectPageParams);
@@ -71,13 +76,20 @@ final class ProjectController
             $projectError = $projectBoundary === null ? 'Approved projects are managed by the server configuration.' : 'Project not found.';
         }
         $escape = static fn(string $value): string => h($value, ENT_QUOTES | ENT_SUBSTITUTE);
-        $returnId = Projects::findId($fromProject, $projects);
-        $projectReturnParams = $returnId !== null ? ['project'=>$projects[$returnId]['slug']] : [];
-        $hasDefaultWorkspace = !Projects::managed();
-        $canOpenWorkspace = $projectReturnParams || $hasDefaultWorkspace;
+        $activeId = $editing ? $editingId : Projects::findId($fromProject, $projects);
+        $activeProject = $activeId === null ? null : $projects[$activeId];
+        $projectReturnParams = $activeProject ? ['project'=>$activeProject['slug']] : [];
         $page = 'projects';
-        $pageTitle = 'Projects';
-        $refreshUrl = routeUrl('projects', ($editing ? ['edit'=>$editId] : []) + $projectPageParams);
+        $newProjectUrl = routeUrl('projects', ['view'=>'new'] + $projectPageParams);
+        $creating = !$editing && ($view === 'new' || ($_POST['action'] ?? null) === 'add');
+        if ($creating && $projectBoundary === null && $projectError === '') {
+            httpResCode(403);
+            $projectError = 'Approved projects are managed by the server configuration.';
+        }
+        $showForm = $projectBoundary !== null && ($creating || $editing);
+        $pageTitle = $showForm ? ($editing ? 'Edit project' : 'New project') : 'Approved projects';
+        $refreshUrl = $editing ? routeUrl('projects', ['edit'=>$projects[$editingId]['slug']] + $projectPageParams)
+            : ($creating ? $newProjectUrl : $projectsUrl);
         fileMagicianPolicy(httpsMedia:true);
         require __DIR__ . '/../Views/projects.php';
     }

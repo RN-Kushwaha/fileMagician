@@ -89,6 +89,151 @@ final class RuntimePerformanceTest extends SiteTest
         self::assertArrayNotHasKey('content-encoding', $client->headers);
     }
 
+    public function testSourceListingsCompressButComparisonsDoNot(): void
+    {
+        if (!function_exists('gzencode')) self::markTestSkipped('Requires gzip.');
+        $client = $this->server(['PATH'=>$this->home]);
+        $client->login($this->password);
+        for ($i = 0; $i < 250; ++$i) file_put_contents($this->workspace . "/scratch/file-$i.txt", str_repeat('x', 4096));
+        $json = $client->request('?route=source');
+        $request = $client->prepare('?route=source', null);
+        curl_setopt($request, CURLOPT_HTTPHEADER, ['Accept-Encoding: gzip']);
+        $compressed = curl_exec($request);
+        self::assertSame('gzip', $client->headers['content-encoding']);
+        self::assertSame($json, gzdecode($compressed));
+        self::assertLessThan(strlen($json) / 4, strlen($compressed));
+        $row = json_decode($json, true, flags:JSON_THROW_ON_ERROR)['changes'][0];
+        $request = $client->prepare('?route=source&head=&' . http_build_query($row), null);
+        curl_setopt($request, CURLOPT_HTTPHEADER, ['Accept-Encoding: gzip']);
+        self::assertSame(str_repeat('x', 4096), json_decode(curl_exec($request), true, flags:JSON_THROW_ON_ERROR)['current']);
+        self::assertArrayNotHasKey('content-encoding', $client->headers);
+    }
+
+    public function testActivityAndReleaseReadsShareWorkspaceWithReaders(): void
+    {
+        $client = $this->signedIn();
+        $reader = fopen($this->env['FM_STATE'] . '/workspace.lock', 'c+b');
+        try {
+            self::assertTrue(flock($reader, LOCK_SH));
+            foreach (['activity'=>['action'=>'bookmark', 'id'=>'scratch'], 'releaseApi'=>['action'=>'list']] as $route=>$data) {
+                $request = $client->prepare('?route=' . $route, $data);
+                curl_setopt($request, CURLOPT_TIMEOUT, 3);
+                self::assertNotFalse(curl_exec($request), curl_error($request));
+                self::assertSame(200, curl_getinfo($request, CURLINFO_RESPONSE_CODE), $route);
+            }
+        } finally {
+            fclose($reader);
+        }
+    }
+
+    public function testStagedComparisonReleasesWorkspaceAndPreservesConflicts(): void
+    {
+        $site = $this->signedIn();
+        $id = 'scratch/large.txt';
+        $base = str_repeat('x', 4 * 1048576);
+        file_put_contents($this->workspace . '/' . $id, $base);
+        $queue = $site->files('stage_content', ['id'=>$id, 'content'=>'', 'revision'=>hash('sha256', $base)]);
+        $url = '?route=files&operation=publish_preview&token=' . $queue['queue'][0]['token'];
+        $this->assertUnlockedDuringTransfer($site->prepare($url, null));
+        file_put_contents($this->workspace . '/' . $id, 'changed');
+        self::assertSame(['content'=>'','base'=>base64_encode($base),'conflict'=>true],
+            json_decode($site->request($url), true, flags:JSON_THROW_ON_ERROR));
+    }
+
+    public function testSearchAndReplacementPreviewCanRunAlongsideAnotherReader(): void
+    {
+        file_put_contents($this->workspace . '/scratch/a.txt', 'needle');
+        $client = $this->signedIn();
+        $reader = fopen($this->env['FM_STATE'] . '/workspace.lock', 'c+b');
+        try {
+            self::assertTrue(flock($reader, LOCK_SH));
+            foreach (['search_workspace'=>'results', 'preview_replacements'=>'files'] as $operation=>$key) {
+                $request = $client->prepare('?route=files&operation=' . $operation,
+                    ['q'=>'needle', 'kind'=>'text', 'replacement'=>'updated']);
+                curl_setopt($request, CURLOPT_TIMEOUT, 3);
+                $body = curl_exec($request);
+                self::assertNotFalse($body, $operation . ' blocked by a reader. ' . curl_error($request));
+                self::assertSame(200, curl_getinfo($request, CURLINFO_RESPONSE_CODE));
+                $result = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+                self::assertSame(['scratch/a.txt'], array_column($result[$key], 'id'));
+            }
+        } finally {
+            fclose($reader);
+        }
+    }
+
+    public function testMailPostDoesNotWaitForAnExclusiveWorkspaceLock(): void
+    {
+        $client = $this->server(['FM_FORM_ROOT'=>$this->workspace]);
+        $client->login($this->password);
+        $reader = fopen($this->env['FM_STATE'] . '/workspace.lock', 'c+b');
+        try {
+            self::assertTrue(flock($reader, LOCK_SH));
+            $request = $client->prepare('?route=formInbox&view=mail&folder=scratch', ['action'=>'clearHistory']);
+            curl_setopt($request, CURLOPT_TIMEOUT, 3);
+            $body = curl_exec($request);
+            self::assertNotFalse($body, curl_error($request));
+            self::assertSame(200, curl_getinfo($request, CURLINFO_RESPONSE_CODE));
+            self::assertTrue(json_decode($body, true, flags: JSON_THROW_ON_ERROR)['canInherit']);
+        } finally {
+            fclose($reader);
+        }
+    }
+
+    public function testBackupReleasesWorkspaceBeforeStreaming(): void
+    {
+        // Keep the response larger than the socket buffer so the download is still active.
+        file_put_contents($this->workspace . '/scratch/payload.bin', random_bytes(4 * 1024 * 1024));
+        $this->assertUnlockedDuringTransfer($this->signedIn()->prepare('?route=files&operation=download_backup', []));
+    }
+
+    public function testTextResponseReleasesWorkspaceAndEnforcesEditingLimit(): void
+    {
+        $client = $this->signedIn();
+        $path = $this->workspace . '/scratch/large.txt';
+        file_put_contents($path, str_repeat('x', 16 * 1024 * 1024));
+        $url = '?route=files&operation=get_content&id=scratch/large.txt';
+        $this->assertUnlockedDuringTransfer($client->prepare($url, null));
+        file_put_contents($path, 'x', FILE_APPEND);
+        self::assertArrayHasKey('error', json_decode($client->request($url, status:413), true, flags:JSON_THROW_ON_ERROR));
+    }
+
+    public function testTextJsonPreservesBytesPaddingAndRevisionAcrossChunks(): void
+    {
+        $client = $this->signedIn();
+        $id = 'scratch/café.txt';
+        foreach (['', "\xff\xfeA\0", str_repeat("\xff\x00\xfe", 70000)] as $prefix) {
+            foreach (['', 'x', 'xy'] as $suffix) {
+                $text = $prefix . $suffix;
+                file_put_contents($this->workspace . '/' . $id, $text);
+                $body = $client->request('?route=files&operation=get_content&id=' . rawurlencode($id));
+                $info = json_decode($body, true, flags:JSON_THROW_ON_ERROR)['info'];
+                self::assertSame($id, $info['path']);
+                self::assertSame(strlen($text), $info['sizeByte']);
+                self::assertSame(hash('sha256', $text), $info['revision']);
+                self::assertSame(json_encode(['type'=>'txt','content'=>base64_encode($text),'info'=>$info,'editable'=>true],
+                    JSON_THROW_ON_ERROR), $body);
+            }
+        }
+    }
+
+    private function assertUnlockedDuringTransfer(CurlHandle $request): void
+    {
+        $writer = fopen($this->env['FM_STATE'] . '/workspace.lock', 'c+b');
+        $unlocked = null;
+        curl_setopt($request, CURLOPT_WRITEFUNCTION, static function ($handle, string $chunk) use ($writer, &$unlocked) {
+            $unlocked ??= flock($writer, LOCK_EX | LOCK_NB);
+            return strlen($chunk);
+        });
+        try {
+            self::assertNotFalse(curl_exec($request), curl_error($request));
+            self::assertSame(200, curl_getinfo($request, CURLINFO_RESPONSE_CODE));
+            self::assertTrue($unlocked);
+        } finally {
+            fclose($writer);
+        }
+    }
+
     public function testSearchSkipsUnsafeContentAndAppliesAncestorRules(): void
     {
         $dir = $this->workspace . '/scratch';
@@ -106,6 +251,19 @@ final class RuntimePerformanceTest extends SiteTest
         foreach (['search_workspace','preview_replacements'] as $operation) {
             $result = $client->files($operation, $query + ['replacement'=>'updated']);
             self::assertSame(['scratch/nested/show.txt'], array_column($result['results'] ?? $result['files'], 'id'));
+        }
+    }
+
+    public function testSearchReportsWhenTheNextFileWouldExceedTheByteLimit(): void
+    {
+        // 64 files fit in 16 MiB, leaving less than one more file's worth of space.
+        $content = str_repeat('x', 260000);
+        for ($i = 0; $i < 65; ++$i) file_put_contents($this->workspace . "/scratch/$i.txt", $content);
+        $client = $this->signedIn();
+        foreach (['search_workspace', 'preview_replacements'] as $operation) {
+            $result = $client->files($operation, ['q'=>'missing', 'kind'=>'text', 'replacement'=>'updated']);
+            self::assertTrue($result['limited'], $operation);
+            self::assertSame([], $result['results'] ?? $result['files']);
         }
     }
 

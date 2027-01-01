@@ -25,7 +25,7 @@ final class Storage
     private int $entries = 0;
     private bool $measured = false;
 
-    public function __construct(private string $root, bool $write)
+    public function __construct(private string $root, bool $write, bool $wait = true)
     {
         $state = State::directory();
         if (str_starts_with($root . '/', $state . '/') || str_starts_with($state . '/', $root . '/')
@@ -33,12 +33,16 @@ final class Storage
             throw new RuntimeException('Use separate workspace and state directories on one filesystem.');
         }
         $this->db = Database::open();
-        $this->lock = State::lock('workspace.lock', $write);
+        $this->lock = State::lock('workspace.lock', $write, $wait);
+        if (!$this->lock) throw new RuntimeException('Workspace busy. Try again later.',429);
         $this->history = $state . '/history-' . hash('sha256', $root);
         if (is_link($this->history)) throw new RuntimeException('Invalid history directory.');
         if (!$write && (is_file($this->journal()) || $this->batchPending())) {
             // An interrupted extraction must be recovered before another request sees it.
-            if (!flock($this->lock, LOCK_EX)) throw new RuntimeException('Recovery lock failed.');
+            if (!flock($this->lock, $wait ? LOCK_EX : (LOCK_EX | LOCK_NB), $blocked)) {
+                if ($blocked) throw new RuntimeException('Workspace recovery is busy.',429);
+                throw new RuntimeException('Recovery lock failed.');
+            }
             clearstatcache();
             $write = true;
         }
@@ -74,12 +78,14 @@ final class Storage
     }
 
     /** Measure once under the lock, then charge each staged file or streamed chunk to this request. */
-    public function reserve(int $bytes, int $entries = 1): void
+    public function reserve(int $bytes, int $entries = 1, ?callable $onDirectory = null): void
     {
         if (!$this->measured) {
             $this->measured = true;
-            $this->measure($this->root);
-            $this->measure($this->history);
+            $this->entries = $this->bytes = 0;
+            $this->measure($this->root, onDirectory: $onDirectory);
+            // A read-only backup can precede the first mutation in this workspace.
+            if (is_dir($this->history)) $this->measure($this->history);
         }
         $this->bytes += $bytes;
         $this->entries += $entries;
@@ -89,20 +95,28 @@ final class Storage
         }
     }
 
-    private function measure(string $path, int $depth = 0, bool $enforceLimit = true): void
+    private function measure(string $path, int $depth = 0, bool $enforceLimit = true,
+        ?callable $onDirectory = null, ?MetadataIndex $index = null): void
     {
         if ($depth > 40) throw new RuntimeException('Directory nesting limit exceeded.', 413);
         $flags = \FilesystemIterator::CURRENT_AS_PATHNAME | \FilesystemIterator::SKIP_DOTS;
+        $children = 0;
         foreach (new \FilesystemIterator($path, $flags) as $entry) {
+            ++$children; // Folder capacity counts links too, even though we never follow them.
             $stat = @lstat($entry);
             if (!$stat) throw new RuntimeException('Could not measure workspace storage.', 507);
             $type = $stat['mode'] & 0170000;
             if ($type === 0120000) continue;
             ++$this->entries;
-            if ($type === 0100000) $this->bytes += $stat['size'];
+            if ($type === 0100000) {
+                $this->bytes += $index
+                    ? $index->lookup($entry, $stat, static fn() => [$stat['size']])[0]
+                    : $stat['size'];
+            }
             if ($enforceLimit && $this->entries > 10000) throw new RuntimeException('Storage entry limit reached.', 507);
-            if ($type === 0040000) $this->measure($entry, $depth + 1, $enforceLimit);
+            if ($type === 0040000) $this->measure($entry, $depth + 1, $enforceLimit, $onDirectory, $index);
         }
+        if ($onDirectory !== null) $onDirectory($path, $children);
     }
 
     public function stage(): string
@@ -131,13 +145,15 @@ final class Storage
         }
     }
 
-    public function usage(): array
+    /** Optional read-side index for profiling. Quota reservations always use fresh totals. */
+    public function usage(?MetadataIndex $index = null): array
     {
-        $this->measured = true;
+        $this->measured = $index === null;
         $this->entries = $this->bytes = 0;
-        $this->measure($this->root, 0, false);
+        $this->measure($this->root, 0, false, index:$index);
         $live = $this->bytes;
-        if (is_dir($this->history)) $this->measure($this->history, 0, false);
+        if (is_dir($this->history)) $this->measure($this->history, 0, false, index:$index);
+        $index?->save();
         return ['files'=>$live, 'history'=>$this->bytes - $live, 'entries'=>$this->entries,
             'quota'=>(int)(Config::get('FM_QUOTA_BYTES') ?: 1073741824)];
     }
@@ -160,13 +176,13 @@ final class Storage
 
     public function indexHistory(): void
     {
-        $db = $this->db;
+        $db = $this->db?->users();
         if (!$db) return;
         $file = dirname($this->history) . '/generation-' . basename($this->history);
         $stamp = is_file($file) ? file_get_contents($file) : 'legacy';
         $key = 'history-' . $db->scope;
         if ($db->value('SELECT value FROM settings WHERE name=?', [$key]) === $stamp) return;
-        $db->write(function () use ($db,$key,$stamp) {
+        $db->transaction(function () use ($db,$key,$stamp) {
             $db->run('DELETE FROM history WHERE scope=?', [$db->scope]);
             foreach ($this->historyRows() as $row) {
                 $db->run('INSERT INTO history(scope,id,path,action,at) VALUES(?,?,?,?,?)',
@@ -227,7 +243,8 @@ final class Storage
         $path = $this->original($key);
         $read = static function (string $file): string {
             if (!is_file($file) || filesize($file) > 524288) throw new RuntimeException('Compare text files up to 512 KiB.', 413);
-            $text = file_get_contents($file);
+            $text = file_get_contents($file, false, null, 0, 524289);
+            if ($text !== false && strlen($text) > 524288) throw new RuntimeException('Compare text files up to 512 KiB.', 413);
             if ($text === false || str_contains($text, "\0") || !preg_match('//u', $text)) {
                 throw new RuntimeException('Comparison requires UTF-8 text.', 415);
             }

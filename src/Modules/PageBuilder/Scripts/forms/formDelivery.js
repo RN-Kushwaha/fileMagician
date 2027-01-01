@@ -95,12 +95,12 @@ export function deliveryControls(parent,model,external,remember,changed,mailUrl,
     };
     const mail = document.createElement('a');
     mail.textContent = 'Open Mail settings';
-    mail.href = mailUrl;
+    mail.href = mailUrl('connections');
     mail.target = '_blank';
     mail.rel = 'noopener';
     const catcher = mail.cloneNode();
     catcher.textContent = 'Open Mail Catcher';
-    catcher.href = mailUrl + '#mailCatcher';
+    catcher.href = mailUrl('catcher');
     group.append(mail,catcher);
     const hint = document.createElement('p');
     hint.className = 'inspectorHint';

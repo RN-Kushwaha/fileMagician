@@ -116,12 +116,24 @@ jobs:
         if: steps.version.outputs.tag != ''
         env:
           FM_EXPECT_RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          FM_UPDATE_PUBLIC_KEY: ${{ vars.FM_UPDATE_PUBLIC_KEY }}
           FM_TEST_RELEASE: '1'
         run: |
+          test -n "$FM_UPDATE_PUBLIC_KEY" || { echo "::error::Configure FM_UPDATE_PUBLIC_KEY before releasing."; exit 1; }
           composer install --no-interaction --prefer-dist --no-scripts --no-plugins
           make release
           (cd dist && sha256sum --check fileMagician.zip.sha256)
-          vendor/php/bin/phpunit tests/Unit/ReleaseVersionTest.php tests/Feature/ReleaseTest.php tests/Feature/AuthenticationTest.php
+          make benchmark
+          vendor/php/bin/phpunit tests/Unit/ReleaseVersionTest.php tests/Unit/UpdateCheckTest.php tests/Feature/ReleaseTest.php tests/Feature/AuthenticationTest.php tests/Feature/SignedUpdateTest.php
+
+      - name: Sign the tested ZIP
+        if: steps.version.outputs.tag != ''
+        env:
+          FM_UPDATE_SIGNING_SEED: ${{ secrets.FM_UPDATE_SIGNING_SEED }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          (cd dist && sha256sum --check fileMagician.zip.sha256)
+          php -d zend.exception_ignore_args=1 tools/sign-release.php "$TAG"
 
       - name: Tag and publish the verified build
         if: steps.version.outputs.tag != ''
@@ -163,5 +175,5 @@ jobs:
               --title "fileMagician $TAG Beta" --notes-file "$notes"
           fi
 
-          gh release upload "$TAG" --clobber dist/fileMagician.zip dist/fileMagician.zip.sha256
+          gh release upload "$TAG" --clobber dist/fileMagician.zip dist/fileMagician.zip.sha256 dist/fileMagician.zip.sig
           gh release edit "$TAG" --notes-file "$notes" --draft=false --prerelease --latest=false

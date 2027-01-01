@@ -39,6 +39,10 @@ export const fileEvents = new EventTarget();
 if (shortcutKey) fileEvents.addEventListener('pathchange', event => moveShortcuts(event.detail));
 
 export async function mutate(operation, data) {
+    if (operation === 'compress' || operation === 'extract') {
+        const { startJob } = await import('./workspaceJobs.js');
+        return (await startJob(operation, data)).result;
+    }
     const result = await request(routeUrl('files', {operation}), data);
     if (['rename_node', 'move_node', 'delete_node'].includes(operation)) {
         fileEvents.dispatchEvent(new CustomEvent('pathchange', {

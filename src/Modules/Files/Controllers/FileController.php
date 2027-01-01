@@ -4,12 +4,16 @@ declare(strict_types=1);
 namespace FileMagician\Modules\Files\Controllers;
 
 use FileMagician\Core\Configuration\Projects;
+use FileMagician\Core\Jobs\WorkspaceJobs;
+use FileMagician\Modules\Archives\Services\ArchiveJob;
+use FileMagician\Core\Http\PreviewResponse;
 use FileMagician\Core\Storage\WorkspacePaths;
 use FileMagician\Modules\Activity\Services\Activity;
 use FileMagician\Modules\Archives\Services\ArchiveExtractor;
 use FileMagician\Modules\Archives\Services\BackupVerification;
 use FileMagician\Modules\Archives\Services\ZipCreator;
 use FileMagician\Modules\Files\Services\PublishBatch;
+use FileMagician\Modules\Files\Services\Workspace;
 use FileMagician\Modules\Files\Services\WorkspaceSearch;
 use FileMagician\Modules\Images\Repositories\ImageEdits;
 use FileMagician\Modules\Images\Services\Images;
@@ -19,30 +23,65 @@ use Throwable;
 
 final class FileController
 {
+    private static function jobField(string $key): string
+    {
+        $field = $_POST[$key] ?? '';
+        if (!is_string($field) || strlen($field) > 32) throw new RuntimeException('Invalid job field.', 400);
+        return $field;
+    }
+
     public static function dispatch(): never
     {
         session_write_close();
-        if (($_GET['operation'] ?? '') === 'download_backup') {
+        $operation = $_GET['operation'] ?? '';
+        if (in_array($operation, ['job_status','job_step','job_cancel','job_start','job_download'], true)) {
             requireMethod('POST');
-            try { (new ZipCreator(workspace()))->downloadBackup(); }
+            header('Cache-Control: no-store');
+            if ($operation !== 'job_download') respond(static function () use ($operation) {
+                $jobs = new WorkspaceJobs();
+                $id = self::jobField('job');
+                $kind = self::jobField('kind');
+                return match ($operation) {
+                    'job_start'=>$jobs->start($kind, ArchiveJob::fields($kind, $_POST), $_FILES['backup'] ?? null),
+                    'job_status'=>$jobs->status($id === '' ? null : $id),
+                    'job_step'=>$jobs->step($id),
+                    'job_cancel'=>$jobs->cancel($id),
+                };
+            });
+        }
+        if ($operation === 'download_backup' || $operation === 'job_download') {
+            requireMethod('POST');
+            // Use a scoped workspace instead of the request-wide instance during a slow download.
+            try {
+                $backup = $operation === 'job_download' ? (new WorkspaceJobs())->download(self::jobField('job'))
+                    : (new ZipCreator(Workspace::configured(readOnly:true)))->backup();
+            }
             catch (Throwable $error) { respond(static function () use ($error) { throw $error; }); }
+            header('Content-Type: application/zip');
+            header('Content-Disposition: attachment; filename="filemagician-backup-' . gmdate('Ymd-His') . '.zip"');
+            header('Content-Length: ' . $backup['bytes']);
+            try { fpassthru($backup['stream']); }
+            finally { fclose($backup['stream']); }
             exit;
         }
         respond(function () {
             $operation = $_GET['operation'] ?? $_GET['action'] ?? '';
-            $fs = workspace();
-            $activity = new Activity($fs);
             if ($operation === 'search_workspace' || $operation === 'preview_replacements') {
                 requireMethod('POST');
-                $search = new WorkspaceSearch($fs);
+                $search = new WorkspaceSearch(Workspace::configured(readOnly: true));
                 return $operation === 'search_workspace'
                     ? $search->search($_POST['q'] ?? '', ($_POST['kind'] ?? '') === 'text')
                     : $search->preview($_POST['q'] ?? '', $_POST['replacement'] ?? '');
             }
+            // Scope the lock to reading the snapshot, before JSON encoding or network output.
+            $fs = in_array($operation, ['get_node','get_content','publish_queue','publish_preview','metadata','get_image_edit'], true)
+                ? Workspace::configured(readOnly: true) : workspace();
+            $activity = new Activity($fs);
             if ($operation === 'publish_queue' || $operation === 'publish_preview') {
                 requireMethod('GET');
                 $batch = new PublishBatch($fs);
-                return $operation === 'publish_queue' ? $batch->listing() : $batch->preview($_GET['token'] ?? '');
+                if ($operation === 'publish_queue') return $batch->listing();
+                return new PreviewResponse($batch->openPreview($_GET['token'] ?? ''), ['content','base'], base64:true);
             }
             if ($operation === 'metadata') {
                 requireMethod('GET');
@@ -77,9 +116,13 @@ final class FileController
                     $activity->track('browse', $directory);
                     return $listing;
                 }
-                $result = $operation === 'get_content' ? $fs->content($id) : $fs->listing($root ? '/' : $id, $root);
-                if ($operation === 'get_content') $activity->track(isset($result['info']) ? 'open' : 'browse', $id);
-                else $activity->track('list', $root ? '/' : $id);
+                if ($operation === 'get_content') {
+                    $result = $fs->content($id, encodeText: false);
+                    $activity->track(isset($result['info']) ? 'open' : 'browse', $id);
+                    return ($result['editable'] ?? false) ? new PreviewResponse($result, ['content'], base64:true) : $result;
+                }
+                $result = $fs->listing($root ? '/' : $id, $root);
+                $activity->track('list', $root ? '/' : $id);
                 return $result;
             }
 

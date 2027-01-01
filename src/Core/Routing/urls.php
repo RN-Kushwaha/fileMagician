@@ -64,7 +64,23 @@ function routeConfig(): array
     static $paths;
     $paths ??= array_map(static fn(array $route) => $route['path'], moduleRoutes())
         + ['recover'=>'forgot-password', 'imageNew'=>'image/new'];
+    // Each optional path component has a parameter, a literal prefix and a value pattern.
+    // PHP and the browser consume them in order, leaving filters in the query string.
+    $id = '[a-f0-9]{32}';
+    $name = '[^/\\\\\x00-\x1f\x7f]{1,256}';
     return [
+        'settingsSections' => array_keys(settingsSections()),
+        'scopedPages' => ['manager','image','imageNew','server','assistant','builder','database','mail'],
+        'pageSegments' => [
+            'builder' => [['scope','','account'], ['site','sites',$id], ['page','pages','[a-z0-9][a-z0-9-]{0,63}']],
+            'database' => [
+                ['db','db',$name], ['table','tables',$name], ['view','','columns|schema|query'],
+                ['entity','entity',$name], ['query','tabs','[1-9][0-9]{0,5}'],
+                ['id','rows','[a-zA-Z0-9_-]{1,256}'], ['action','','add-connection|edit-connection|insert|edit|duplicate|delete'],
+            ],
+            'mail/templates' => [['template','edit',$id], ['template','','new|starter-[a-z0-9-]{1,80}']],
+            'mail/history' => [['submission','','[0-9]{10}-[a-f0-9]{24}']],
+        ],
         'paths' => $paths,
         'project' => Projects::slug(),
         'projectId' => StageLocation::id() ?? Projects::id(),
@@ -73,14 +89,14 @@ function routeConfig(): array
         'fileReads' => ['get_node'=>'node', 'get_content'=>'content'],
         'workspaceItems' => 'files',
         'reviewItems' => 'review',
-        'pageSections' => ['server'=>'view'],
+        'pageSections' => ['server'=>'view', 'mail'=>'view', 'projects'=>'view'],
     ];
 }
 
 function settingsSections(): array
 {
-    return ['workspace'=>'Workspace', 'appearance'=>'Appearance', 'datetime'=>'Date & time', 'editor'=>'Code editor', 'image'=>'Image editor', 'markdown'=>'Markdown',
-        'json'=>'JSON viewer', 'source'=>'Source control', 'shortcuts'=>'Keyboard shortcuts', 'backup'=>'Backup codes'];
+    return ['workspace'=>'Workspace', 'storage'=>'Storage', 'backups'=>'Database backups', 'appearance'=>'Appearance', 'datetime'=>'Date & time', 'editor'=>'Code editor', 'image'=>'Image editor', 'markdown'=>'Markdown',
+        'json'=>'JSON viewer', 'source'=>'Source control', 'shortcuts'=>'Keyboard shortcuts', 'updates'=>'Updates', 'backup'=>'Backup codes'];
 }
 
 function routeUrl(string $route, array $params = []): string
@@ -106,6 +122,19 @@ function buildRouteUrl(string $route, array $params, array $config, string $base
         return $base . '?' . http_build_query(['route'=>$route] + $params, '', '&', PHP_QUERY_RFC3986);
     }
     $path = $config['paths'][$route];
+    if ($route === 'releases' && Projects::validReference($params['project'] ?? null)) {
+        $path .= '/' . $params['project'];
+        unset($params['project']);
+    }
+    if ($route === 'projects' && Projects::validReference($params['edit'] ?? null)) {
+        $path .= '/edit/' . $params['edit'];
+        unset($params['edit'], $params['view']);
+    }
+    if ($route === 'releases' && validRouteId($params['workspace'] ?? null)) {
+        $path .= '/workspace/' . $params['workspace'];
+        unset($params['workspace']);
+    }
+    if ($route === 'mail' && !isset($params['view']) && isset($params['submission'])) $params['view'] = 'history';
     $key = $config['pageSections'][$route] ?? null;
     if ($key !== null && isset($params[$key]) && is_string($params[$key]) && preg_match('/^[a-z]{1,20}$/D', $params[$key])) {
         $path .= '/' . $params[$key];
@@ -119,6 +148,22 @@ function buildRouteUrl(string $route, array $params, array $config, string $base
     if ($route === 'manager' && isset($params['review']) && is_string($params['review'])) {
         $path = $config['reviewItems'] . '/' . implode('/', array_map('rawurlencode', explode('/', $params['review'])));
         unset($params['review']);
+    }
+    if ($route === 'manager' && $path === '') {
+        if (in_array($params['panel'] ?? null, ['source','bookmarks','terminal'], true)) {
+            $path = $params['panel'];
+            unset($params['panel']);
+        } elseif (is_string($params['settings'] ?? null) && isset(settingsSections()[$params['settings']])) {
+            $path = 'settings/' . $params['settings'];
+            unset($params['settings']);
+        }
+    }
+    foreach ($config['pageSegments'][$path] ?? [] as [$key, $prefix, $pattern]) {
+        $value = $params[$key] ?? null;
+        if (is_int($value)) $value = (string)$value;
+        if (!validPageSegment($value, $pattern)) continue;
+        $path .= '/' . ($prefix === '' ? '' : $prefix . '/') . rawurlencode($value);
+        unset($params[$key]);
     }
     if ($route === 'image' && validWorkspaceItem($params['image'] ?? null)
         && $path . '/' . $params['image'] !== $config['paths']['imageNew']) {
@@ -144,6 +189,19 @@ function buildRouteUrl(string $route, array $params, array $config, string $base
             $path .= '/' . $operation;
         }
         unset($params['operation']);
+    }
+    if (in_array($route, $config['scopedPages'], true)) {
+        $scope = [];
+        if (Projects::validReference($params['project'] ?? null)) {
+            $scope[] = 'project/' . $params['project'];
+            unset($params['project']);
+        }
+        if (validRouteId($params['stage'] ?? null)) {
+            $scope[] = 'stage/' . $params['stage'];
+            unset($params['stage']);
+        }
+        if ($path !== '') $scope[] = $path;
+        $path = implode('/', $scope);
     }
     $url = $base . $path;
     return $url . ($params ? '?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986) : '');
@@ -183,9 +241,90 @@ function decodeReviewItem(string $encoded): ?string
     return validWorkspaceItem($path) ? $path : null;
 }
 
-function pageSectionPath(string $path): ?array
+function validRouteId(mixed $id): bool
 {
-    if (!preg_match('~^server/([a-z]{1,20})$~D', $path, $matches)) return null;
-    return ['server', 'view', $matches[1]];
+    return is_string($id) && preg_match('/^[a-f0-9]{32}$/D', $id);
 }
 
+function validPageSegment(mixed $value, string $pattern): bool
+{
+    return is_string($value) && $value !== '.' && $value !== '..' && strlen($value) <= 256
+        && preg_match('~^(?:' . $pattern . ')$~uD', $value);
+}
+
+/** Upgrade bookmarked query URLs without redirecting API calls or rewriting review separators. */
+function pageRedirect(string $route, string $path, array $query): ?string
+{
+    $config = routeConfig();
+    if (!in_array($route, [...$config['scopedPages'], 'projects', 'releases'], true)) return null;
+    if ($route === 'manager') {
+        if (isset($query['open']) && !validWorkspaceItem($query['open'])) return null;
+        if (isset($query['review']) && ($path !== '' || !validWorkspaceItem($query['review']))) return null;
+    }
+    if (($query['route'] ?? null) === 'imageNew') $route = 'imageNew';
+    $url = buildRouteUrl($route, $query, $config, appBase(), true);
+    return parse_url($url, PHP_URL_PATH) === appBase() . $path ? null : $url;
+}
+
+/** Decode a browser page for both dispatch and sign-in. API routes never acquire page prefixes. */
+function pagePath(string $path, array $config): ?array
+{
+    $scope = [];
+    if (preg_match('~^project/([^/]+)(?:/|$)~D', $path, $match)) {
+        if (!Projects::validReference($match[1])) return null;
+        $scope['project'] = $match[1];
+        $path = substr($path, strlen($match[0]));
+    }
+    if (preg_match('~^stage/([a-f0-9]{32})(?:/|$)~D', $path, $match)) {
+        $scope['stage'] = $match[1];
+        $path = substr($path, strlen($match[0]));
+    }
+    $page = pageDestination($path, $config);
+    if (!$page || ($scope && !in_array($page['route'], $config['scopedPages'], true))) return null;
+    return $scope + $page;
+}
+
+function pageDestination(string $path, array $config): ?array
+{
+    if ($path === 'releases') return ['route'=>'releases'];
+    foreach ([...$config['scopedPages'], 'projects', 'releases'] as $route) {
+        if ($path === $config['paths'][$route]) return ['route'=>$route];
+    }
+    foreach ([$config['workspaceItems']=>'open', $config['reviewItems']=>'review', $config['paths']['image']=>'image'] as $prefix=>$key) {
+        if (!str_starts_with($path, $prefix . '/')) continue;
+        $encoded = substr($path, strlen($prefix) + 1);
+        $item = $key === 'review' ? decodeReviewItem($encoded) : decodeItem($encoded);
+        return $item === null ? null : ['route'=>$key === 'image' ? 'image' : 'manager', $key=>$item];
+    }
+    if (in_array($path, ['source','bookmarks','terminal'], true)) return ['route'=>'manager', 'panel'=>$path];
+    if (str_starts_with($path, 'settings/') && isset(settingsSections()[substr($path, 9)])) {
+        return ['route'=>'manager', 'settings'=>substr($path, 9)];
+    }
+    if (preg_match('~^projects/releases(?:/([^/]+))?/workspace/([a-f0-9]{32})$~D', $path, $matches)) {
+        if ($matches[1] !== '' && !Projects::validReference($matches[1])) return null;
+        return ['route'=>'releases', 'workspace'=>$matches[2]] + ($matches[1] === '' ? [] : ['project'=>$matches[1]]);
+    }
+    if (preg_match('~^projects/(edit|releases)/([^/]+)$~D', $path, $matches)) {
+        if (!Projects::validReference($matches[2])) return null;
+        return $matches[1] === 'edit' ? ['route'=>'projects', 'edit'=>$matches[2]] : ['route'=>'releases', 'project'=>$matches[2]];
+    }
+    foreach ($config['pageSegments'] as $base=>$rules) {
+        if (!str_starts_with($path, $base . '/')) continue;
+        $parts = explode('/', substr($path, strlen($base) + 1));
+        $params = str_starts_with($base, 'mail/') ? ['route'=>'mail', 'view'=>substr($base, 5)] : ['route'=>$base];
+        $i = 0;
+        foreach ($rules as [$key, $prefix, $pattern]) {
+            if (isset($params[$key]) || ($prefix !== '' && ($parts[$i] ?? null) !== $prefix)) continue;
+            $offset = $i + ($prefix === '' ? 0 : 1);
+            $raw = $parts[$offset] ?? '';
+            if (preg_match('/%(?![0-9a-f]{2})/i', $raw)) return null;
+            $value = rawurldecode($raw);
+            if (!validPageSegment($value, $pattern)) continue;
+            $params[$key] = $value;
+            $i = $offset + 1;
+        }
+        return $i === count($parts) ? $params : null;
+    }
+    if (!preg_match('~^(server|mail|projects)/([a-z]{1,20})$~D', $path, $matches)) return null;
+    return ['route'=>$matches[1], 'view'=>$matches[2]];
+}

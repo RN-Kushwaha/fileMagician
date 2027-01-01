@@ -307,7 +307,7 @@ export async function exportSite(site, workspaceMedia) {
     files.set('index.html',home[2]);
     if (forms.size) {
         const {addFormReceiver} = await import('../../../Forms/Scripts/formReceiver.js');
-        addFormReceiver(files,forms);
+        await addFormReceiver(files,forms);
     }
     return archive(files);
 }

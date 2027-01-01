@@ -12,7 +12,7 @@
     padding: 0;
     overflow: hidden;
 }
-.databaseSidebarHeading {
+.dbSidebarHeading {
     margin: 0;
     padding: 7px 9px 3px;
     color: var(--muted);
@@ -83,8 +83,8 @@
         span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     }
 }
-.databaseRowStatus { display: flex; align-items: center; gap: 8px; }
-.databaseRowStatus:not(:has(> :not([hidden]))) { display: none; }
+.dbRowStatus { display: flex; align-items: center; gap: 8px; }
+.dbRowStatus:not(:has(> :not([hidden]))) { display: none; }
 .databaseMain {
     flex: 1;
     min-width: 0;
@@ -108,7 +108,7 @@
     gap: 3px;
     > :is(#toggleExplorer, .sidebarTabs, #refreshHandler, #profileButton) { flex: none; }
 }
-.databaseWorkbenchBar {
+.dbWorkbenchBar {
     flex: none;
     min-width: 0;
     container-type: inline-size;

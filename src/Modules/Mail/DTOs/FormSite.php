@@ -5,6 +5,7 @@ namespace FileMagician\Modules\Mail\DTOs;
 
 use FileMagician\Core\Configuration\Config;
 use FileMagician\Modules\Forms\Repositories\FormStorage;
+use FileMagician\Modules\Forms\Repositories\SiteDatabase;
 use RuntimeException;
 
 /** Resolve the selected workspace folder once, before touching private mail data. */
@@ -16,7 +17,7 @@ final readonly class FormSite
     {
         if (!is_dir($path)) throw new RuntimeException('Choose a folder.', 400);
         $this->directory = self::storage($path);
-        if ($requireDeployment && !is_dir($this->directory) && !is_file($path . '/forms.php')) {
+        if ($requireDeployment && !is_file($this->directory . '/' . SiteDatabase::FILE) && !is_file($path . '/forms.php')) {
             throw new RuntimeException('No forms.php here. Choose the folder where you uploaded your exported site.', 404);
         }
     }

@@ -140,10 +140,15 @@ final class BundleTest extends TestCase
             if (!\defined('FM_PACKAGED')) { first(); } else { second(); }
             if (!\defined('FM_PACKAGED') || $condition) { conditional(); }
             if (!defined('FM_PACKAGED')) { namespacedCall(); }
+            if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
+            if (PHP_SAPI !== 'cli' && !defined('FM_PUBLIC')) { header_remove('X-Powered-By'); http_response_code(404); exit; }
+            if (!defined('FM_PUBLIC') || !$allowed) { forbidden(); }
+            if (!defined('FM_PUBLIC')) { fallback(); } else { configured(); }
             PHP;
         $result = BundlePhp::withoutDevelopmentBlocks($source);
         self::assertStringNotContainsString('development();',$result);
-        foreach (['keep','first','second','conditional','namespacedCall'] as $call) {
+        self::assertStringNotContainsString('http_response_code(404)', $result);
+        foreach (['keep','first','second','conditional','namespacedCall','forbidden','fallback','configured'] as $call) {
             self::assertStringContainsString($call . '();',$result);
         }
     }
@@ -197,6 +202,36 @@ final class BundleTest extends TestCase
         self::assertSame($php,BundleLocals::shorten($php));
     }
 
+    public function testShorteningKeepsCapturedNamesAndLiteralCompactKeys(): void
+    {
+        $source = <<<'PHP'
+            <?php
+            function bundledClosureFixture($factor) {
+                $longIntermediate = 2;
+                $captured = $longIntermediate * $factor;
+                $callback = function ($a) use (&$captured) {
+                    $longCalculation = $a + $captured;
+                    $captured++;
+                    $answer = $longCalculation * 2;
+                    return compact('answer', 'a');
+                };
+                $values = array_map($callback, [1, 2]);
+                return [compact('values'), (fn() => $captured)()];
+            }
+            return bundledClosureFixture(factor: 3);
+            PHP;
+        $result = BundleLocals::shorten($source);
+        foreach (['longIntermediate','longCalculation'] as $name) self::assertStringNotContainsString($name, $result);
+        self::assertSame($result, BundleLocals::shorten($result));
+        file_put_contents($this->root . '/fixture.php', $result);
+        self::assertSame([['values'=>[['answer'=>14,'a'=>1],['answer'=>18,'a'=>2]]],8], require $this->root . '/fixture.php');
+
+        foreach (['compact($key)', 'compact(["longValue"])', 'compact(...$keys)', 'get_defined_vars()'] as $call) {
+            $unsafe = '<?php function fixture() { $longValue = 1; return ' . $call . '; }';
+            self::assertSame($unsafe, BundleLocals::shorten($unsafe));
+        }
+    }
+
     public function testLargeStaticMarkupRoundTripsWithoutExecutingItsContent(): void
     {
         $html = str_repeat('<div title="é">Hello $name &amp; goodbye.</div>',100);
@@ -236,6 +271,19 @@ final class BundleTest extends TestCase
         }
         $this->expectException(RuntimeException::class);
         Markup::inflateFixed($deflated,100);
+    }
+
+    public function testMissingAssetInventoryReportsTheRequiredBuildStep(): void
+    {
+        $cwd = getcwd();
+        chdir($this->root);
+        try {
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage('Run the frontend build first.');
+            BundleAssets::paths();
+        } finally {
+            chdir($cwd);
+        }
     }
 
     public function testOnlyLiteralAssetCallsAreLinked(): void

@@ -1,15 +1,60 @@
-#mailboxMessages li {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-block: 6px;
-
-    > button:first-child { flex: 1 1 18rem; text-align: start; }
-    &[hidden] { display: none; }
+#mailTable {
+    [data-unread] { background: var(--wash); font-weight: 650; }
+    small { display: block; }
 }
-
-#mailboxFolders label, #mailboxRefresh label {
-    min-width: 0;
-    max-width: 100%;
+.systemLayout > .mailWorkspace { max-width: none; }
+#mailThreadReply {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 0 clamp(8px,2vw,20px);
+    .compactToolbar { gap: 3px; align-items: center; }
+    select { width: auto; }
+    .primary { padding-inline: 18px; border-radius: 20px; }
+    .danger { margin-left: auto; }
+}
+.mailLine {
     display: grid;
+    gap: 5px;
+    grid-template-columns: 54px minmax(0,1fr) auto;
+    align-items: center;
+    color: var(--muted);
+    border-bottom: 1px solid var(--line);
+    padding-block: 5px;
+    @media (forced-colors: none) {
+        &:focus-within {
+            border-bottom: 2px solid var(--accent);
+            padding-bottom: 4px;
+            :is(input,select):focus { outline: none; }
+        }
+    }
+    :is(input,select) { border: 0; padding-left: 0; color: var(--ink); }
+}
+.mailChips {
+    input { flex: 1 1 30px; }
+    input:focus { flex-basis: 96px; }
+    button { border-radius: 20px; background: var(--wash); color: var(--ink); }
+}
+#mailFormat { background: var(--paper); padding: 4px; border-radius: 8px; }
+#mailFormatting { display: contents; }
+#mailLink input { flex: 1; }
+#mailEditor, #mailText {
+    min-height: max(200px,100dvh - 400px);
+    padding: 8px;
+    white-space: pre-wrap;
+    font: inherit;
+    border: 0;
+}
+#mailEditor:empty::before { content: 'Write a message…'; color: var(--muted); }
+#mailSendBar { position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); padding-top: 10px; }
+#mailThreadAnswers {
+    dt { color: var(--muted); }
+    dd { margin: 0 0 12px; white-space: pre-wrap; }
+}
+#mailThreadSearch input { max-width: none; }
+@container mail (max-width: 680px) {
+    #mailThreadSearch {
+        display: grid;
+        grid-template-columns: 1fr auto auto;
+        select { grid-row: 2; }
+    }
 }

@@ -7,12 +7,59 @@ const encodeSegment = value => encodeURIComponent(value).replace(/[!'()*]/g, c =
 let encodedReviewSlashes = true;
 let reviewProbe;
 
-function routeSegments(route) {
+const reference = value => !!value && value.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
+const routeId = value => /^[a-f0-9]{32}$/.test(value ?? '');
+const validSegment = (value, pattern) => value && value !== '.' && value !== '..'
+    && new TextEncoder().encode(value).length <= 256 && new RegExp('^(?:' + pattern + ')$','u').test(value);
+
+function pagePath(pathname = location.pathname) {
     const baseSegments = base.split('/').filter(Boolean);
-    const segments = location.pathname.split('/').slice(1);
-    const matches = baseSegments.every((part, index) => decodeURIComponent(part) === decodeURIComponent(segments[index] || ''));
-    return matches && segments[baseSegments.length] === route && segments.length > baseSegments.length + 1
-        ? segments.slice(baseSegments.length + 1) : null;
+    const segments = pathname.split('/').slice(1);
+    if (!baseSegments.every((part,index) => decodeURIComponent(part) === decodeURIComponent(segments[index] || ''))) return null;
+    const parts = segments.slice(baseSegments.length);
+    if (parts[0] === 'project' && reference(parts[1])) parts.splice(0,2);
+    if (parts[0] === 'stage' && routeId(parts[1])) parts.splice(0,2);
+    return parts.join('/');
+}
+
+function routeSegments(route) {
+    const path = pagePath();
+    return path?.startsWith(route + '/') ? path.slice(route.length + 1).split('/') : null;
+}
+
+/** Read page state on initial load and on Back/Forward, with path values taking priority. */
+export function pageParams(route) {
+    const params = new URLSearchParams(location.search);
+    // The server already resolved the project from the path. Keep it when changing pages.
+    if (clean && config.project) params.delete('project');
+    const parts = routeSegments(route);
+    if (!parts) return params;
+    let i = 0;
+    for (const [key,prefix,pattern] of config.pageSegments[route]) {
+        if (prefix && parts[i] !== prefix) continue;
+        const offset = i + (prefix ? 1 : 0);
+        const value = decodeURIComponent(parts[offset] ?? '');
+        if (!validSegment(value,pattern)) continue;
+        params.set(key,value);
+        i = offset + 1;
+    }
+    return params;
+}
+
+export function workspacePanelFromUrl() {
+    const path = pagePath();
+    return ['source','bookmarks','terminal'].includes(path) ? path : new URLSearchParams(location.search).get('panel');
+}
+
+/** A panel may own the workspace root, but must never replace an open file or diff. */
+export function replaceWorkspacePanel(panel) {
+    if (!clean || workspaceItemFromUrl() || reviewItemFromUrl()) return;
+    const url = withSettingsState(routeUrl('manager', panel ? {panel} : {}));
+    if (url.href !== location.href) history.replaceState(history.state,'',url);
+}
+
+export function releaseWorkspaceFromUrl() {
+    return pagePath()?.match(/\/workspace\/([a-f0-9]{32})$/)?.[1] ?? new URLSearchParams(location.search).get('workspace');
 }
 
 function workspacePathFromUrl(route, parameter) {
@@ -54,17 +101,28 @@ export function workspaceItemFromUrl() {
 }
 
 export function imageItemFromUrl() {
-    if (location.pathname === base + config.paths.imageNew || new URLSearchParams(location.search).get('route') === 'imageNew') return null;
+    if (pagePath() === config.paths.imageNew || new URLSearchParams(location.search).get('route') === 'imageNew') return null;
     return workspacePathFromUrl(config.paths.image, 'image');
 }
 
 export function settingsSectionFromUrl() {
-    return new URLSearchParams(location.search).get('settings');
+    return routeSegments('settings')?.[0] ?? new URLSearchParams(location.search).get('settings');
+}
+
+export function mailTemplateFromUrl() {
+    return pageParams('mail/templates').get('template');
 }
 
 /** Keep drawer state on the current page without changing its file or section. */
 export function withSettingsState(url, section = settingsSectionFromUrl()) {
     const target = new URL(url, location.href);
+    const path = pagePath(target.pathname);
+    if (clean && target.origin === location.origin && (path === '' || path?.startsWith('settings/'))) {
+        const params = target.searchParams;
+        params.delete('settings');
+        if (section !== null) params.set('settings',section);
+        return new URL(routeUrl('manager',params),target);
+    }
     if (target.searchParams.get('settings') === section) return target;
     if (section === null) target.searchParams.delete('settings');
     else target.searchParams.set('settings', section);
@@ -88,6 +146,20 @@ export function routeUrl(route, values = {}) {
         return base + '?' + encodeQuery(query);
     }
     let path = config.paths[route];
+    if (route === 'projects' || route === 'releases') {
+        const parameter = route === 'projects' ? 'edit' : 'project';
+        const slug = params.get(parameter);
+        if (reference(slug)) {
+            path += (route === 'projects' ? '/edit/' : '/') + slug;
+            params.delete(parameter);
+            if (route === 'projects') params.delete('view');
+        }
+    }
+    if (route === 'releases' && routeId(params.get('workspace'))) {
+        path += '/workspace/' + params.get('workspace');
+        params.delete('workspace');
+    }
+    if (route === 'mail' && !params.has('view') && params.has('submission')) params.set('view','history');
     const key = config.pageSections[route];
     if (key && /^[a-z]{1,20}$/.test(params.get(key) ?? '')) {
         path += '/' + params.get(key);
@@ -102,6 +174,21 @@ export function routeUrl(route, values = {}) {
         const id = params.get('review');
         path = config.reviewItems + '/' + (encodedReviewSlashes ? encodeSegment(id) : id.split('/').map(encodeSegment).join('/'));
         params.delete('review');
+    }
+    if (route === 'manager' && !path) {
+        if (['source','bookmarks','terminal'].includes(params.get('panel'))) {
+            path = params.get('panel');
+            params.delete('panel');
+        } else if (config.settingsSections.includes(params.get('settings'))) {
+            path = 'settings/' + params.get('settings');
+            params.delete('settings');
+        }
+    }
+    for (const [key,prefix,pattern] of config.pageSegments[path] ?? []) {
+        const value = params.get(key);
+        if (!validSegment(value,pattern)) continue;
+        path += '/' + (prefix ? prefix + '/' : '') + encodeSegment(value);
+        params.delete(key);
     }
     if (route === 'image' && params.has('image')) {
         const id = params.get('image');
@@ -122,6 +209,19 @@ export function routeUrl(route, values = {}) {
             params.delete('id');
         } else path += '/' + operation;
         params.delete('operation');
+    }
+    if (config.scopedPages.includes(route)) {
+        const scope = [];
+        if (reference(params.get('project'))) {
+            scope.push('project/' + params.get('project'));
+            params.delete('project');
+        }
+        if (routeId(params.get('stage'))) {
+            scope.push('stage/' + params.get('stage'));
+            params.delete('stage');
+        }
+        if (path) scope.push(path);
+        path = scope.join('/');
     }
     const query = encodeQuery(params);
     return base + path + (query ? '?' + query : '');

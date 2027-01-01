@@ -24,17 +24,27 @@ final class Worker
             $_SERVER['DOCUMENT_ROOT'] = $argv[2];
             $directory = FormStorage::directory($site);
             $queue = new DeliveryQueue($directory);
+            // Keep one scheduler per deployment, including during cleanup and IMAP sync.
+            $path = $directory . '/scheduler.lock';
+            if (is_link($path) || !($lock = @fopen($path, 'c+b'))) throw new RuntimeException('Cannot open scheduler lock.');
+            if (!flock($lock, LOCK_EX | LOCK_NB, $blocked)) {
+                if ($blocked) return 0;
+                throw new RuntimeException('Cannot lock the mail scheduler.');
+            }
             $nextCleanup = 0;
             $method = $argv[1];
             do {
                 if (Connections::load($directory)['execution'] !== $method) {
                     throw new RuntimeException('Select this processing method in Mail settings first.');
                 }
-                for ($i = 0; $i < 5; ++$i) {
+                // Stop taking new work after 30 seconds. Never interrupt a provider handoff.
+                $deadline = hrtime(true) + 30_000_000_000;
+                for ($i = 0; $i < 5 && hrtime(true) < $deadline; ++$i) {
                     $intake = $queue->materializeIntake();
-                    if (!$queue->run($method, $intake)) break;
+                    if (hrtime(true) >= $deadline || !$queue->run($method, $intake)) break;
                 }
                 if (time() >= $nextCleanup) {
+                    $queue->prune(daily:true);
                     (new Threads($directory))->purgeTrash();
                     $nextCleanup = time() + 3600;
                 }

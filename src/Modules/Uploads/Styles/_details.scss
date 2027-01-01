@@ -2,7 +2,7 @@
 .fileListHeader, .itemDetails { display: none; }
 .itemNameCell { display: contents; }
 .folderItemActions { display: flex; align-items: center; gap: 3px; flex: none; }
-#folderBrowser:is([data-view=list], [data-view=columns]) {
+#folderBrowser:not([data-view=grid]) {
     #fileLists { padding-block-start: 0; }
 
     .fileListHeader {
@@ -21,12 +21,12 @@
         font-size: 11px;
         font-weight: 600;
     }
-    .fileListHeader, .folderItem {
+    :is(.fileListHeader, .folderItem) {
         --file-details-width: calc(var(--file-col-size) + var(--file-col-modified) + var(--file-col-type) + var(--file-col-permissions) + 24px);
         box-sizing: border-box;
         min-width: calc(var(--file-col-name, 100px) + var(--file-details-width) + 80px);
     }
-    .fileListNameHeading, .itemNameCell { flex: 1; min-width: 0; }
+    :is(.fileListNameHeading, .itemNameCell) { flex: 1; min-width: 0; }
     .itemNameCell {
         display: flex;
         align-items: center;
@@ -52,17 +52,17 @@
 #folderBrowser[data-view=grid] .folderItemActions { display: contents; }
 .folderEmpty { margin: 8px; color: var(--muted); }
 @container (width < 800px) {
-    #folderBrowser:is([data-view=list], [data-view=columns]) :is(.fileListHeader, .folderItem) { --file-details-width: calc(var(--file-col-size) + var(--file-col-modified) + var(--file-col-type) + 16px); }
-    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetails { grid-template-columns: var(--file-col-size) var(--file-col-modified) var(--file-col-type); }
-    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetail-permissions { display: none; }
+    #folderBrowser:not([data-view=grid]) :is(.fileListHeader, .folderItem) { --file-details-width: calc(var(--file-col-size) + var(--file-col-modified) + var(--file-col-type) + 16px); }
+    #folderBrowser:not([data-view=grid]) .itemDetails { grid-template-columns: var(--file-col-size) var(--file-col-modified) var(--file-col-type); }
+    #folderBrowser:not([data-view=grid]) .itemDetail-permissions { display: none; }
 }
 @container (width < 620px) {
-    #folderBrowser:is([data-view=list], [data-view=columns]) :is(.fileListHeader, .folderItem) { --file-details-width: calc(var(--file-col-size) + var(--file-col-modified) + 8px); }
-    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetails { grid-template-columns: var(--file-col-size) var(--file-col-modified); }
-    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetail-type { display: none; }
+    #folderBrowser:not([data-view=grid]) :is(.fileListHeader, .folderItem) { --file-details-width: calc(var(--file-col-size) + var(--file-col-modified) + 8px); }
+    #folderBrowser:not([data-view=grid]) .itemDetails { grid-template-columns: var(--file-col-size) var(--file-col-modified); }
+    #folderBrowser:not([data-view=grid]) .itemDetail-type { display: none; }
 }
 @container (width < 460px) {
-    #folderBrowser:is([data-view=list], [data-view=columns]) :is(.fileListHeader, .folderItem) { --file-details-width: var(--file-col-size); }
-    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetails { grid-template-columns: var(--file-col-size); }
-    #folderBrowser:is([data-view=list], [data-view=columns]) .itemDetail-modified { display: none; }
+    #folderBrowser:not([data-view=grid]) :is(.fileListHeader, .folderItem) { --file-details-width: var(--file-col-size); }
+    #folderBrowser:not([data-view=grid]) .itemDetails { grid-template-columns: var(--file-col-size); }
+    #folderBrowser:not([data-view=grid]) .itemDetail-modified { display: none; }
 }

@@ -17,7 +17,7 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
         <section class="settingsContent" data-settings-panel="<?= $section ?>">
             <?php
             require __DIR__ . '/controls.php';
-            if (!in_array($section, ['workspace', 'backup'], true)):
+            if (!in_array($section, ['workspace', 'backup', 'storage', 'backups'], true)):
             ?>
                 <p class="settingsNote"><?= $section === 'editor' && $database ? 'Code editor settings sync through SQLite.' : 'These settings are saved in this browser.' ?></p>
             <?php endif ?>

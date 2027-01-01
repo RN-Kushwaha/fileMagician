@@ -39,7 +39,7 @@ final class ReleaseStore
 
     public static function folder(string $dir): void
     {
-        if (is_link($dir) || (!is_dir($dir) && !@mkdir($dir, 0700)) || realpath($dir) !== $dir || (fileperms($dir) & 0077)) {
+        if (is_link($dir) || (!is_dir($dir) && !@mkdir($dir, 0700) && !is_dir($dir)) || realpath($dir) !== $dir || (fileperms($dir) & 0077)) {
             throw new RuntimeException('A private release directory is unavailable.', 503);
         }
     }

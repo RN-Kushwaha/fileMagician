@@ -10,7 +10,6 @@ namespace FileMagician\Modules\Archives\Services;
 use FileMagician\Core\Storage\Storage;
 use FileMagician\Modules\Files\Services\Workspace;
 use RuntimeException;
-use ZipArchive;
 
 if (PHP_SAPI !== 'cli' && !defined('FM_PUBLIC')) {
     header_remove('X-Powered-By');
@@ -20,16 +19,18 @@ if (PHP_SAPI !== 'cli' && !defined('FM_PUBLIC')) {
 
 final class ArchiveExtractor
 {
-    private int $remaining = 256 * 1024 * 1024;
-    private const ENTRY_LIMIT = 5000;
+    private int $remaining = ArchiveTransfer::BYTES;
     private int $created = 0;
 
-    public function __construct(private Workspace $workspace) {}
+    public function __construct(private Workspace $workspace, private readonly ArchiveTransfer $transfer = new ArchiveTransfer()) {}
 
     public function extract(string $directory, string $name): array
     {
+        $this->transfer->check();
+        $this->created = 0;
+        $this->remaining = ArchiveTransfer::BYTES;
         $file = $this->workspace->file($this->workspace->child($directory, $name));
-        if (filesize($file) > 50000000) throw new RuntimeException('Archive exceeds 50 MB.', 413);
+        if (filesize($file) > ArchiveTransfer::ZIP_BYTES) throw new RuntimeException('Archive exceeds 50 MB.', 413);
         try {
             match (strtolower(pathinfo($name, PATHINFO_EXTENSION))) {
                 'zip' => $this->zip($file, $directory),
@@ -37,6 +38,7 @@ final class ArchiveExtractor
                 'gz' => $this->write($directory, substr($name, 0, -3), gzopen($file, 'rb')),
                 default => throw new RuntimeException('Unsupported archive type.', 415),
             };
+            $this->transfer->check();
             $journal = $this->workspace->storage->journal();
             if (is_file($journal) && !unlink($journal)) throw new RuntimeException('Archive commit failed.');
         } catch (\Throwable $e) {
@@ -54,7 +56,8 @@ final class ArchiveExtractor
     // journal behind. The next locked request rolls back only the recorded items.
     private function publish(string $stage, string $directory, string $name): string
     {
-        if (++$this->created > self::ENTRY_LIMIT) throw new RuntimeException('Too many outputs.', 413);
+        $this->transfer->check();
+        if (++$this->created > ArchiveTransfer::ENTRIES) throw new RuntimeException('Too many outputs.', 413);
         $target = $this->workspace->destination($directory, $name);
         $id = $this->workspace->child($directory, $name);
         $line = json_encode([$id, fileinode($stage)], JSON_THROW_ON_ERROR) . "\n";
@@ -70,7 +73,7 @@ final class ArchiveExtractor
     {
         $journal = $this->workspace->storage->journal();
         if (!is_file($journal)) return;
-        foreach (array_reverse(file($journal, FILE_IGNORE_NEW_LINES)) as $line) {
+        foreach ($this->reverseJournal($journal) as $line) {
             $record = json_decode($line, true);
             if (!$record) continue; // Incomplete last record was never published.
             [$id, $inode] = $record;
@@ -87,6 +90,34 @@ final class ArchiveExtractor
         if (!unlink($journal)) throw new RuntimeException('Could not finish archive recovery.');
     }
 
+    /** Keep offsets only, even for thousands of long, JSON-escaped paths. */
+    private function reverseJournal(string $journal): iterable
+    {
+        $stream = fopen($journal, 'rb');
+        if (!$stream) throw new RuntimeException('Cannot read archive recovery journal.');
+        try {
+            $offsets = [];
+            while (!feof($stream)) {
+                $offset = ftell($stream);
+                $line = fgets($stream, 16385);
+                if ($line === false && feof($stream)) break;
+                if ($offset === false || $line === false || count($offsets) >= ArchiveTransfer::ENTRIES
+                    || (!str_ends_with($line, "\n") && !feof($stream))) {
+                    throw new RuntimeException('Cannot read archive recovery journal.');
+                }
+                $offsets[] = $offset;
+            }
+            while ($offsets) {
+                if (fseek($stream, array_pop($offsets)) !== 0 || ($line = fgets($stream, 16385)) === false) {
+                    throw new RuntimeException('Cannot read archive recovery journal.');
+                }
+                yield $line;
+            }
+        } finally {
+            fclose($stream);
+        }
+    }
+
     private function folder(string $directory, string $name): string
     {
         $this->workspace->storage->reserve(0);
@@ -101,15 +132,10 @@ final class ArchiveExtractor
 
     private function zip(string $file, string $directory): void
     {
-        $zip = new ZipArchive();
-        if ($zip->open($file, ZipArchive::RDONLY) !== true) {
-            throw new RuntimeException('Invalid ZIP file.', 400);
-        }
+        $zip = $this->transfer->openZip($file);
         try {
-            if ($zip->numFiles > self::ENTRY_LIMIT) {
-                throw new RuntimeException('Too many archive entries.', 413);
-            }
             for ($i = 0; $i < $zip->numFiles; $i++) {
+                $this->transfer->check();
                 $entry = $zip->statIndex($i);
                 if (!$entry) throw new RuntimeException('Invalid ZIP entry.', 400);
                 $folder = str_ends_with($entry['name'], '/');
@@ -123,7 +149,7 @@ final class ArchiveExtractor
     private function tar(string $file, string $directory, string $folder): void
     {
         $tar = new \PharData($file);
-        if (count($tar) > self::ENTRY_LIMIT) {
+        if (count($tar) > ArchiveTransfer::ENTRIES) {
             throw new RuntimeException('Too many archive entries.', 413);
         }
         $destination = $this->folder($directory, $folder);
@@ -146,7 +172,26 @@ final class ArchiveExtractor
         }
     }
 
-    private function stageEntry(string $directory, string $name, mixed $input, ?int $size): void
+    /** Link private, fully decoded files under the same rollback journal as synchronous extraction. */
+    public function publishPrepared(string $directory, array $entries, string $work): void
+    {
+        $journal = $this->workspace->storage->journal();
+        try {
+            foreach ($entries as $index => [$name, $size]) {
+                $this->transfer->check();
+                $this->stageEntry($directory, $name, $size === null ? null : true, $size, "$work/entry-$index");
+            }
+            $this->transfer->check();
+            // Moving the journal commits all entries and leaves durable evidence for a killed worker.
+            if (is_file($journal) && !rename($journal, "$work/committed")) throw new RuntimeException('Archive commit failed.');
+        } catch (\Throwable $error) {
+            $this->rollback();
+            throw $error;
+        }
+        $this->workspace->changed($directory);
+    }
+
+    private function stageEntry(string $directory, string $name, mixed $input, ?int $size, ?string $prepared = null): void
     {
         if (strlen($name) > 2048 || substr_count($name, '/') > 32) {
             throw new RuntimeException('Archive path limit reached.', 413);
@@ -170,19 +215,28 @@ final class ArchiveExtractor
         }
         $this->workspace->storage->reserve($size ?? 0);
         $stage = $this->workspace->storage->stage();
+        if ($prepared !== null) {
+            if (realpath($prepared) !== $prepared || !is_file($prepared) || filesize($prepared) !== $size
+                || !@link($prepared, $stage)) throw new RuntimeException('Cannot publish prepared archive file.', 409);
+            try {
+                $this->remaining -= $size;
+                $this->publish($stage, $directory, $filename);
+            } finally {
+                Storage::discard($stage);
+            }
+            return;
+        }
         if (!$input || !($output = @fopen($stage, 'xb'))) {
             throw new RuntimeException('Cannot stage archive entry.', 400);
         }
         try {
             if ($size !== null) {
-                // Reserve declared sizes up front and detect both short and overlong streams.
-                if (stream_copy_to_stream($input, $output, $size + 1) !== $size || !feof($input)) {
-                    throw new RuntimeException('Incomplete archive entry.', 400);
-                }
+                $this->transfer->copy($input, $output, $size);
                 $this->remaining -= $size;
             } else {
                 // Gzip has no reliable uncompressed size. Keep quota checks incremental.
                 while (!feof($input)) {
+                    $this->transfer->check();
                     $chunk = fread($input, 65536);
                     if ($chunk === false || ($chunk === '' && !feof($input))) throw new RuntimeException('Read failed.', 400);
                     $bytes = strlen($chunk);

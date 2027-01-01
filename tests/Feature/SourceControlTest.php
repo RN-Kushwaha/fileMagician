@@ -11,6 +11,48 @@ final class SourceControlTest extends SiteTest
         return [['Git'], ['Snapshots']];
     }
 
+    public function testGitBatchesOnlyReviewedFilesAndRejectsStaleSelections(): void
+    {
+        if (!is_dir('/dev/fd') || PHP_OS_FAMILY === 'Windows') self::markTestSkipped('Descriptor paths unavailable.');
+        $git = $this->home . '/git';
+        file_put_contents($git, <<<'SH'
+            #!/bin/sh
+            case " $* " in *" hash-object "*) echo batch >> "$0.log";; esac
+            case " $* " in *" /dev/fd/"*) if test -f "$0.restricted"; then exit 1; fi;; esac
+            PATH="${PATH#*:}"
+            exec git "$@"
+            SH
+        );
+        chmod($git, 0700);
+        $site = $this->server(['PATH'=>$this->home . ':' . getenv('PATH')]);
+        $site->login($this->password);
+        $status = fn() => json_decode($site->request('?route=source'), true, flags:JSON_THROW_ON_ERROR);
+        if ($status()['backend'] !== 'Git') self::markTestSkipped('Git unavailable.');
+        for ($i = 0; $i < 37; $i++) {
+            file_put_contents($this->workspace . "/scratch/-file $i.bin", "$i\0data");
+        }
+        $changes = $status()['changes'];
+        $remaining = array_pop($changes);
+        $request = ['head'=>'', 'message'=>'Partial batch', 'files'=>json_encode(array_reverse($changes))];
+        $first = $this->workspace . '/' . $changes[0]['path'];
+        $original = file_get_contents($first);
+        file_put_contents($first, 'changed');
+        $site->request('?route=source', $request, 409);
+        self::assertSame('', $status()['head']);
+        file_put_contents($first, $original);
+        $site->request('?route=source', $request);
+        self::assertSame([$remaining], $status()['changes']);
+        self::assertLessThanOrEqual(3, count(file("$git.log")));
+
+        // Some hosts expose /dev/fd to PHP but restrict its use in subprocesses.
+        touch("$git.restricted");
+        file_put_contents($first, 'new revision');
+        $next = $status();
+        self::assertCount(2, $next['changes']);
+        $site->request('?route=source', ['head'=>$next['head'], 'message'=>'Fallback', 'files'=>json_encode($next['changes'])]);
+        self::assertSame([], $status()['changes']);
+    }
+
     #[DataProvider('backends')]
     public function testRevertChecksVersionAndHandlesAddedAndDeletedFiles(string $backend): void
     {

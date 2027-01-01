@@ -1,6 +1,6 @@
 import { byId, request } from '../../../../Shared/Scripts/api.js';
 import { confirmRemoval, decide, hidePanel, showPanel } from '../../../../Shared/Scripts/panels.js';
-import { routeUrl } from '../../../../Shared/Scripts/routes.js';
+import { pageParams, routeUrl } from '../../../../Shared/Scripts/routes.js';
 import { readLayout } from '../layouts/layout.js';
 import { newSite } from './site.js';
 import { mountStarterPicker } from '../presets/starterPicker.js';
@@ -56,12 +56,12 @@ export function mountProjects(scope, siteId, currentName, deletion) {
     }
 
     function open(id, page = '') {
-        const next = new URL(location.href);
-        if (id) next.searchParams.set('site',id);
-        else next.searchParams.delete('site');
-        if (page) next.searchParams.set('page',page);
-        else next.searchParams.delete('page');
-        location.assign(next);
+        const next = pageParams('builder');
+        if (id) next.set('site',id);
+        else next.delete('site');
+        if (page) next.set('page',page);
+        else next.delete('page');
+        location.assign(routeUrl('builder',next));
     }
     picker.onchange = () => open(picker.value);
     function closeDeleted() {

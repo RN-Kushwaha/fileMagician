@@ -4,18 +4,18 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
 ?>
 <!doctype html>
 <html lang="en">
-<head><?php renderPageHead('Staging & releases · ' . $project, csrfToken()); ?></head>
-<body class="releasePage systemPage" data-page="releases" data-route-config="<?= h(json_encode(routeConfig(), JSON_THROW_ON_ERROR)) ?>"
+<head><?php renderPageHead('Staging & releases · ' . $project, csrfToken(), sidebar: true); ?></head>
+<body class="systemPage" data-page="projects" data-route-config="<?= h(json_encode(routeConfig(), JSON_THROW_ON_ERROR)) ?>"
     data-route-base="<?= h(appBase()) ?>" data-clean-routes="<?= cleanRoutes() ? '1' : '0' ?>" data-login-url="<?= h(authUrl()) ?>">
-    <?php renderPagebar('releases', 'Staging & releases', routeUrl('releases')); ?>
-    <main>
+    <?php renderPagebar('projects', 'Staging & releases · ' . $project, routeUrl('releases'), projectsUrl: routeUrl('projects', $projectPageParams),
+        pageActions: static function () { ?>
+            <button type="button" id="planStage" title="New workspace" aria-label="New workspace"><?= titlebarIcon('plus') ?></button>
+        <?php }); ?>
+    <div class="systemLayout">
+    <?php renderProjectSidebar('releases', $projectPageParams, $canEdit); ?>
+    <main class="projectsMain">
         <div class="releaseShell">
-            <div class="releaseHeading">
-                <div><a href="<?= h(routeUrl('manager')) ?>">← <?= h($project) ?></a>
-                    <h1>Staging &amp; releases</h1></div>
-                <button type="button" class="primary" id="planStage">Create staging workspace</button>
-            </div>
-            <div class="releaseLive"><strong>Live folder</strong> <code id="liveFolder"></code></div>
+            <div class="releaseLive"><?= titlebarIcon('folders') ?><strong>Live folder</strong> <code id="liveFolder"></code></div>
             <p id="releaseStatus" role="status"></p>
             <section id="recoveryNotice" hidden></section>
             <section id="stagePlan" hidden>
@@ -33,18 +33,24 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                     <button id="cancelStage" type="button">Cancel</button>
                 </form>
             </section>
-            <div class="releaseGrid">
-                <aside><h2>Workspaces</h2><nav id="stageList" aria-label="Staging workspaces"></nav></aside>
-                <section id="stageWorkspace" aria-label="Selected staging workspace"></section>
+            <div id="stageStart" class="releaseLive" hidden>
+                <?= titlebarIcon('git-branch') ?>
+                <div>
+                    <h2>Create a staging workspace</h2>
+                    <p>Edit a copy of the live files, review the differences, then publish.</p>
+                </div>
+                <button class="primary" type="button" id="startStage"><?= titlebarIcon('plus') ?>New workspace</button>
             </div>
-            <section>
+            <section id="stageWorkspace" aria-label="Selected staging workspace"></section>
+            <div>
                 <h2>Release history</h2>
-                <p id="releaseRetention"></p>
                 <div id="releaseList"></div>
-            </section>
+                <p id="releaseRetention"></p>
+            </div>
         </div>
     </main>
-    <?php renderStatusBar($project, 'releases'); settingsDrawer(); renderToast(); ?>
+    </div>
+    <?php renderStatusBar($project, 'projects'); settingsDrawer(); renderToast(); ?>
     <script type="module" src="<?= h(assetUrl('assets/js/releases.js')) ?>"></script>
 </body>
 </html>

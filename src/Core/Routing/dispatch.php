@@ -13,6 +13,32 @@ if (!defined('FM_PUBLIC')) {
 
 require __DIR__ . '/../../autoload.php';
 require __DIR__ . '/../Http/bootstrap.php';
+if (PHP_SAPI === 'cli' && ($argv[1] ?? '') === '--workspace-jobs') {
+    exit(\FileMagician\Core\Jobs\WorkspaceJobs::worker($argv));
+}
+if (PHP_SAPI === 'cli' && ($argv[1] ?? '') === '--check-updates') {
+    exit(\FileMagician\Modules\Server\Services\UpdateCheck::scheduled());
+}
+if (PHP_SAPI==='cli' && ($argv[1] ?? '')==='--sqlite-read') {
+    \FileMagician\Modules\Database\Services\SqliteReader::child();
+}
+if (PHP_SAPI==='cli' && ($argv[1] ?? '')==='--database-debug') {
+    \FileMagician\Modules\Database\Services\ProcedureDebugger::run($argv);
+}
+if (PHP_SAPI==='cli' && ($argv[1] ?? '')==='--database-backups') {
+    \FileMagician\Modules\Database\Repositories\BackupCatalog::worker();
+}
+if (PHP_SAPI==='cli' && ($argv[1] ?? '')==='--database-reports') {
+    \FileMagician\Modules\Database\Repositories\ReportHistory::worker();
+}
+// Exercise the compiled entry and route registry without opening any client stores.
+if (PHP_SAPI === 'cli' && defined('FM_PACKAGED') && ($argv[1] ?? '') === '--probe-update') {
+    foreach (moduleRoutes() as $endpoint) {
+        if (!is_callable([$endpoint['controller'], 'dispatch'])) exit(1);
+    }
+    echo PHP_VERSION_ID . ':' . FM_RELEASE_TAG . ':' . FM_ENTRY_HASH;
+    exit;
+}
 require __DIR__ . '/../Security/session.php';
 require __DIR__ . '/../../Shared/components.php';
 
@@ -38,26 +64,9 @@ if ($path !== '') {
     $paths = array_flip($config['paths']);
     $filesPath = preg_quote($config['paths']['files'], '~');
     $readPaths = implode('|', array_map(static fn($value) => preg_quote($value, '~'), array_values($config['fileReads'])));
-    $workspacePrefix = $config['workspaceItems'] . '/';
-    $reviewPrefix = $config['reviewItems'] . '/';
-    $imagePrefix = $config['paths']['image'] . '/';
-    if (str_starts_with($path, $reviewPrefix)) {
-        $item = decodeReviewItem(substr($path, strlen($reviewPrefix)));
-        $route = $item === null ? null : 'manager';
-        if ($item !== null) $_GET['review'] = $item;
-    } elseif ($path === $config['paths']['imageNew']) {
-        $route = 'imageNew';
-    } elseif (str_starts_with($path, $imagePrefix)) {
-        $item = decodeItem(substr($path, strlen($imagePrefix)));
-        $route = $item === null ? null : 'image';
-        if ($item !== null) $_GET['image'] = $item;
-    } elseif (str_starts_with($path, $workspacePrefix)) {
-        $item = decodeItem(substr($path, strlen($workspacePrefix)));
-        $route = $item === null ? null : 'manager';
-        if ($item !== null) $_GET['open'] = $item;
-    } elseif (($section = pageSectionPath($path)) !== null) {
-        [$route, $key, $value] = $section;
-        $_GET[$key] = $value;
+    if (($page = pagePath($path, $config)) !== null) {
+        $route = $page['route'];
+        $_GET = $page + $_GET;
     } elseif (preg_match('~^' . $filesPath . '/(' . $readPaths . ')(?:/(.*))?$~D', $path, $matches)) {
         $route = 'files';
         $_GET['operation'] = array_flip($config['fileReads'])[$matches[1]];
@@ -89,13 +98,18 @@ if (!is_string($route) || !isset($routes[$route])) {
 
 $endpoint = $routes[$route];
 $controller = $endpoint['controller'];
+requireMethod(...$endpoint['methods']);
 // Keep the selected root stable throughout each request, including across sessions.
-if ($route !== 'login') {
+if ($route !== 'login' && isset($_SESSION['auth'])) {
     try {
-        $workspaceConfigLock = FileMagician\Core\Storage\State::lock('workspace-config.lock',
-            $_SERVER['REQUEST_METHOD'] === 'POST' && ($route === 'releaseApi'
-                ? in_array($_POST['action'] ?? '', ['create','remove','publish','rollback'], true)
-                : in_array($route, ['projects', 'settings'], true) && !isset($_POST['browseWorkspace'])));
+        $exclusive = $_SERVER['REQUEST_METHOD'] === 'POST' && match ($route) {
+            'updates' => ($_POST['action'] ?? '') === 'install',
+            'releaseApi' => in_array($_POST['action'] ?? '', ['remove','publish','rollback'], true),
+            'projects' => !isset($_POST['browseWorkspace']),
+            'settings' => ($_GET['section'] ?? '') !== 'storage' && !isset($_POST['browseWorkspace']),
+            default => false,
+        };
+        $workspaceConfigLock = FileMagician\Core\Storage\State::lock('workspace-config.lock', $exclusive);
         if (array_key_exists('project', $_GET) && $route !== 'projects') {
             FileMagician\Core\Configuration\Projects::select($_GET['project']);
         }
@@ -103,14 +117,22 @@ if ($route !== 'login') {
             \FileMagician\Core\Storage\StageLocation::select($_GET['stage'], $route);
         }
     } catch (RuntimeException $error) {
+        // A stale or revoked session must not reveal which projects or stages exist.
+        requireActiveSession($route === 'session', false);
         respond(static function () use ($error) {
             if (in_array($error->getCode(), [403, 404, 409], true)) throw $error;
             throw new RuntimeException('Workspace configuration is unavailable.', 503);
         });
     }
 }
-requireMethod(...$endpoint['methods']);
 if ($route !== 'login' && $route !== 'session') requireSignIn();
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && cleanRoutes()) {
+    $redirect = pageRedirect($route, $path, $_GET);
+    if ($redirect !== null) {
+        header('Location: ' . $redirect);
+        exit;
+    }
+}
 $installationSettings = $route === 'settings'
     && ($_SERVER['REQUEST_METHOD'] === 'GET' || ($_GET['section'] ?? null) === 'backup');
 if (FileMagician\Core\Configuration\Projects::id() === null
@@ -128,9 +150,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST'
     && $endpoint['writesProject']
     && FileMagician\Core\Configuration\Projects::mode() === 'readonly') {
     $databaseRead = $route === 'databaseApi' && in_array($_POST['operation'] ?? '',
-        ['connections','tables','schema','structure','rows','query','rowForm','connection','objects','objectDetail'], true);
+        ['connections','tables','schema','structure','rows','query','rowForm','rowBlob','connection','objects','objectDetail',
+            'exportData','downloadData','cancelTransfer','cancelQuery','sample','backupInfo','catalogColumns','compareMetadata','inventory','viewRows','health','access','activity','reportHistory','library'], true);
     $fileRead = $route === 'files' && in_array($_GET['operation'] ?? '',
-        ['search_workspace','download_backup','verify_backup'],true);
+        ['search_workspace','download_backup','verify_backup','job_start','job_status','job_step','job_cancel','job_download'],true);
     if (!$databaseRead && !$fileRead) {
         respond(static function () { throw new RuntimeException('This project is read-only.', 403); });
     }

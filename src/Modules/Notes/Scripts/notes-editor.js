@@ -1,16 +1,77 @@
 import { byId, request } from '../../../Shared/Scripts/api.js';
 import { decide, hidePanel, showPanel } from '../../../Shared/Scripts/panels.js';
 import { routeUrl } from '../../../Shared/Scripts/routes.js';
+import { indexNote, noteMetadata, readNotebook, writeNotebook } from './notebook.js';
+import { notesList } from './notes-list.js';
 import { downloadCopy } from '../../../Shared/Scripts/shared.js';
-import { noteByteLimit, noteUrl, noteVideoEmbed, plainNote, readNote, sanitizeNote, storeNote } from './notes-format.js';
+import { noteUrl, noteVideoEmbed, plainNote, readNote, sanitizeNote, storeNote } from './notes-format.js';
+import { prepareNotesToolbar } from './notes-toolbar.js';
+import { noteFields } from './notes-tags.js';
+import notesCss from '../Styles/notes.css?inline';
+
+const notesStyles = new CSSStyleSheet();
+notesStyles.replaceSync(notesCss);
+document.adoptedStyleSheets.push(notesStyles);
+
+function attachDeleteConfirmation(popover, button, dismiss) {
+    popover.id = 'noteDeleteConfirmation';
+    popover.classList.add('noteConfirmation');
+    popover.setAttribute('role', 'dialog');
+    button.setAttribute('aria-controls', popover.id);
+    button.setAttribute('aria-expanded', 'true');
+    const scroller = button.closest('#notesList, #notesDocument');
+    function place(event) {
+        const box = button.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        const y = box.top + box.height / 2;
+        const bounds = scroller.getBoundingClientRect();
+        if (event && (!box.width || y < bounds.top || y > bounds.bottom)) return dismiss();
+        const width = popover.offsetWidth;
+        const gap = 12;
+        if (box.right + gap + width <= innerWidth - 8) {
+            // Keep the sidebar row and its neighbours unobstructed.
+            popover.style.removeProperty('--room');
+            const height = popover.offsetHeight;
+            const top = Math.max(8, Math.min(y - height / 2, innerHeight - height - 8));
+            popover.dataset.side = 'right';
+            popover.style.left = box.right + gap + 'px';
+            popover.style.top = top + 'px';
+            popover.style.setProperty('--arrow', y - top - popover.clientTop + 'px');
+        } else {
+            const left = Math.max(8, Math.min(x - width / 2, innerWidth - width - 8));
+            const below = innerHeight - box.bottom - gap - 8;
+            const above = box.top - gap - 8;
+            popover.style.setProperty('--room', Math.max(above, below) + 'px');
+            const height = popover.offsetHeight;
+            const flip = height > below && above > below;
+            popover.dataset.side = flip ? 'above' : 'below';
+            popover.style.left = left + 'px';
+            popover.style.top = (flip ? box.top - gap - height : box.bottom + gap) + 'px';
+            popover.style.setProperty('--arrow', x - left - popover.clientLeft + 'px');
+        }
+    }
+    place();
+    scroller.addEventListener('scroll', place);
+    window.addEventListener('resize', place);
+    return () => {
+        scroller.removeEventListener('scroll', place);
+        window.removeEventListener('resize', place);
+        button.removeAttribute('aria-expanded');
+        button.removeAttribute('aria-controls');
+        popover.removeAttribute('id');
+    };
+}
 
 export function prepareNotes() {
     const panel = byId('notesPanel');
     if (!panel) return;
+    prepareNotesToolbar();
+    const fields = noteFields(queueSave);
     const editor = byId('projectNotes');
     const status = byId('notesStatus');
     const retry = byId('notesRetry');
     const reload = byId('notesReload');
+    const files = byId('notesFiles');
     const html = byId('notesHtml');
     const json = byId('notesJson');
     const format = byId('notesFormat');
@@ -19,7 +80,6 @@ export function prepareNotes() {
     const trigger = byId('sidebarNotes');
     const scopePicker = byId('notesScope');
     const saveButton = byId('notesSave');
-    const block = byId('notesBlock');
     const urlForm = byId('notesLinkForm');
     const urlInput = urlForm.elements.namedItem('url');
     const imageFile = byId('notesImageFile');
@@ -32,8 +92,19 @@ export function prepareNotes() {
     const notesUrl = target => routeUrl('notes', {scope:target});
     const projectName = panel.dataset.projectName;
     const notebookName = () => scope === 'project' ? projectName : 'Account notes';
-    let saved;
-    let savedMarkup = '';
+    const titleInput = byId('noteTitle');
+    const add = byId('notesNew');
+    const done = byId('notesDone');
+    const remove = byId('notesDelete');
+    const workspace = byId('notesWorkspace');
+    const filters = byId('notesFilters');
+    const showList = notesList({
+        onSelect:display, onBack:stopMedia, onEdit:edit, onDelete:deleteNote, onPin:togglePin,
+    });
+    let notes = [];
+    let revision;
+    let current;
+    let draft;
     let timer;
     let busy = false;
     let conflict = false;
@@ -45,66 +116,134 @@ export function prepareNotes() {
         playerFrame.removeAttribute('src');
     }
 
+    function stopMedia() {
+        closePreview();
+        editor.querySelectorAll('video').forEach(video => video.pause());
+    }
+
     function dirty() {
-        return !!saved && editor.innerHTML !== savedMarkup;
+        return !!draft && (editor.innerHTML !== draft.markup || titleInput.value !== draft.title || fields.snapshot() !== draft.labels);
     }
 
     function updateWarning() {
-        panel.toggleAttribute('data-unsaved', busy && !!saved || dirty());
-        saveButton.disabled = busy || conflict || !dirty();
+        const changed = dirty();
+        panel.toggleAttribute('data-unsaved', changed || busy && !!draft);
+        saveButton.disabled = busy || conflict || !changed;
+        add.disabled = busy || !revision;
+        done.disabled = retry.disabled = reload.disabled = busy;
         if (scopePicker) scopePicker.disabled = busy;
+    }
+
+    function setBusy(pending, lockView = true) {
+        busy = pending;
+        workspace.inert = filters.inert = pending && lockView;
+        updateWarning();
+    }
+
+    function display(note, editing = false) {
+        if (note && note === current && !editing && !draft) return;
+        clearTimeout(timer);
+        closeUrlForm();
+        closePreview();
+        selection = undefined;
+        current = note;
+        byId('notesLibrary').hidden = byId('notesReading').hidden = add.hidden = editing;
+        byId('notesDetails').hidden = format.hidden = format.inert = !editing;
+        saveButton.hidden = importButton.hidden = done.hidden = !editing;
+        (editing ? titleInput : byId('notesUpdated')).after(files);
+        for (const button of formatButtons) {
+            if (button.hasAttribute('aria-pressed')) button.setAttribute('aria-pressed', String(button.dataset.block === 'p'));
+        }
+        fields.set(note);
+        byId('notesHeading').textContent = note?.label ?? '';
+        titleInput.value = note?.title ?? '';
+        editor.contentEditable = String(editing);
+        editor.setAttribute('role', editing ? 'textbox' : 'article');
+        editor.setAttribute('aria-label', editing ? 'Note content' : note?.label ?? 'Note');
+        if (editing) editor.setAttribute('aria-multiline', 'true');
+        else editor.removeAttribute('aria-multiline');
+        editor.tabIndex = 0;
+        editor.innerHTML = note ? readNote(note.text) : '';
+        editor.scrollTop = 0;
+        draft = editing ? {markup:editor.innerHTML, title:titleInput.value, labels:fields.snapshot()} : null;
+        updateWarning();
+    }
+
+    function edit(note) {
+        retry.hidden = true;
+        filters.hidden = byId('notesEmpty').hidden = true;
+        workspace.hidden = false;
+        display(note, true);
+        status.textContent = note ? 'Saved privately' : 'Changes save automatically';
+        if (note) editor.focus();
+        else titleInput.focus();
     }
 
     async function load(target = scope) {
         if (busy) return;
-        busy = true;
-        updateWarning();
-        editor.contentEditable = 'false';
-        format.inert = retry.disabled = reload.disabled = true;
+        clearTimeout(timer);
+        setBusy(true);
         retry.hidden = true;
         status.textContent = 'Loading notes…';
         try {
-            saved = await request(notesUrl(target));
+            const saved = await request(notesUrl(target));
+            notes = readNotebook(saved.text);
+            revision = saved.revision;
             scope = target;
-            closePreview();
-            selection = undefined;
-            editor.innerHTML = readNote(saved.text);
-            savedMarkup = editor.innerHTML;
             conflict = false;
             reload.hidden = true;
-            html.disabled = json.disabled = importButton.disabled = false;
-            status.textContent = 'Saved privately';
+            showList(notes, null, true);
+            status.textContent = '';
         } catch (error) {
             status.textContent = error.message;
-            retry.hidden = !!saved;
+            retry.hidden = !!draft;
         } finally {
-            if (scopePicker) scopePicker.value = scope;
-            busy = retry.disabled = reload.disabled = false;
-            editor.contentEditable = String(!!saved);
-            format.inert = !saved;
-            updateWarning();
+            if (scopePicker) {
+                scopePicker.value = scope;
+                scopePicker.title = scopePicker.selectedOptions[0].textContent;
+            }
+            setBusy(false);
         }
     }
 
-    async function save() {
+    async function persist(entries) {
+        const text = writeNotebook(entries);
+        const saved = await request(notesUrl(scope), {text, revision});
+        revision = saved.revision;
+        notes = entries;
+        status.textContent = 'Saved privately';
+    }
+
+    function withDraft(title, text, metadata = fields.metadata()) {
+        const note = {title, text, updated:Date.now(), ...metadata, pinned:current?.pinned === true};
+        return [note, ...notes.filter(entry => entry !== current)];
+    }
+
+    async function save(leaving = false) {
         clearTimeout(timer);
-        if (busy || conflict) return;
+        if (busy || conflict || !draft) return;
         retry.hidden = true;
         if (!dirty()) {
             status.textContent = 'Saved privately';
             updateWarning();
             return;
         }
-        busy = true;
-        updateWarning();
+        setBusy(true, leaving);
         status.textContent = 'Saving…';
         try {
             const markup = editor.innerHTML;
-            const text = storeNote(markup);
-            if (new TextEncoder().encode(text).length > noteByteLimit) throw new Error('Notes exceed 2 MiB. Remove an image or download your draft.');
-            saved = await request(notesUrl(scope), {text, revision:saved.revision});
-            savedMarkup = markup;
-            status.textContent = 'Saved privately';
+            const title = titleInput.value;
+            const labels = fields.snapshot();
+            if (!current && !title.trim() && !editor.textContent.trim() && !editor.querySelector('img,video,table')) {
+                Object.assign(draft, {markup, title, labels});
+                status.textContent = 'Changes save automatically';
+                return;
+            }
+            const entries = withDraft(title, storeNote(markup));
+            entries[0] = indexNote(entries[0]);
+            await persist(entries);
+            current = entries[0];
+            Object.assign(draft, {markup, title, labels});
             if (dirty()) queueSave();
         } catch (error) {
             conflict = error.status === 409;
@@ -112,19 +251,80 @@ export function prepareNotes() {
             retry.hidden = conflict;
             status.textContent = error.message;
         } finally {
-            busy = false;
-            updateWarning();
+            setBusy(false);
         }
     }
 
+    async function finishEditing() {
+        if (busy) return false;
+        if (dirty() && !conflict) await save(true);
+        if (dirty() && !await decide('Discard unsaved changes to this note?', 'Discard edits', done)) return false;
+        clearTimeout(timer);
+        retry.hidden = true;
+        if (conflict) {
+            await load();
+            return !conflict;
+        }
+        showList(notes, current);
+        status.textContent = '';
+        return true;
+    }
+
+    add.onclick = () => edit(null);
+    byId('notesEdit').onclick = () => edit(current);
+    done.onclick = async () => {
+        if (await finishEditing() && panel.hasAttribute('open')) {
+            if (current) {
+                panel.setAttribute('data-detail', '');
+                byId('notesEdit').focus();
+            } else add.focus();
+        }
+    };
+    remove.onclick = () => deleteNote(current, remove);
+
+    async function deleteNote(note, button) {
+        const message = 'Permanently delete “' + note.label + '”?';
+        if (!await decide(message, 'Delete note', button, {attach:attachDeleteConfirmation})) return;
+        await changeNote(note, null, button);
+    }
+
+    function togglePin(note, button) {
+        return changeNote(note, {...note, pinned:!note.pinned}, button);
+    }
+
+    // A sidebar action can target a different note from the one being read.
+    async function changeNote(note, replacement, button) {
+        if (busy || draft || !notes.includes(note) || !button.isConnected) return;
+        const entries = replacement
+            ? notes.map(entry => entry === note ? replacement : entry)
+            : notes.filter(entry => entry !== note);
+        setBusy(true);
+        status.textContent = replacement ? 'Saving…' : 'Deleting…';
+        try {
+            await persist(entries);
+            if (current === note) current = replacement;
+            showList(notes, current);
+            const notice = document.createTextNode(!replacement ? 'Note deleted' : replacement.pinned ? 'Note pinned' : 'Note unpinned');
+            status.replaceChildren(notice);
+            setTimeout(() => notice.remove(), 3000);
+            retry.hidden = reload.hidden = true;
+            return replacement;
+        } catch (error) {
+            status.textContent = error.message;
+            reload.hidden = error.status !== 409;
+        } finally {
+            setBusy(false);
+            if (panel.hasAttribute('open')) {
+                if (button.isConnected && button.offsetWidth) button.focus();
+                else if (!replacement) (byId('notesList').querySelector('[aria-current]') ?? add).focus();
+            }
+        }
+    }
     if (scopePicker) scopePicker.onchange = async () => {
         const target = scopePicker.value;
         scopePicker.value = scope;
         if (busy || target === scope) return;
-        if (dirty() && !conflict) await save();
-        if (dirty()) {
-            if (!await decide('Switch notebooks and discard these unsaved edits?', 'Discard edits', scopePicker)) return;
-        }
+        if (draft && !await finishEditing()) return;
         await load(target);
     };
 
@@ -140,15 +340,15 @@ export function prepareNotes() {
         if (panel.hasAttribute('open')) { hidePanel(panel); return; }
         showPanel(panel, trigger);
         trigger.setAttribute('aria-expanded', 'true');
-        if (!saved) load();
+        if (!dirty() && !busy) load();
     };
     panel.addEventListener('closing', () => {
         trigger.setAttribute('aria-expanded', 'false');
         closeUrlForm();
-        closePreview();
+        stopMedia();
         if (dirty()) save();
     });
-    editor.oninput = queueSave;
+    titleInput.oninput = editor.oninput = queueSave;
     function playVideo(event) {
         const link = event.target.closest('a.noteVideo');
         if (!link) return;
@@ -162,14 +362,19 @@ export function prepareNotes() {
         closeVideo.focus();
     }
     editor.onclick = playVideo;
-    closeVideo.onclick = () => { closePreview(); restoreSelection(); };
+    closeVideo.onclick = () => {
+        closePreview();
+        if (!restoreSelection()) editor.focus();
+    };
     editor.onkeydown = event => {
         if (event.key === 'Enter' && event.target !== editor) playVideo(event);
-        else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    };
+    panel.addEventListener('keydown', event => {
+        if (draft && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
             event.preventDefault();
             save();
         }
-    };
+    });
 
     function restoreSelection() {
         if (!panel.hasAttribute('open') || editor.contentEditable !== 'true') return false;
@@ -189,20 +394,21 @@ export function prepareNotes() {
     }
 
     document.addEventListener('selectionchange', () => {
-        if (!panel.hasAttribute('open')) return;
+        if (!draft || !panel.hasAttribute('open')) return;
         const active = getSelection();
         if (!active.rangeCount || !editor.contains(active.anchorNode) || !editor.contains(active.focusNode)) return;
         selection = active.getRangeAt(0).cloneRange();
-        for (const button of formatButtons.filter(button => button.hasAttribute('aria-pressed'))) {
-            button.setAttribute('aria-pressed', String(document.queryCommandState(button.dataset.command)));
-        }
         const element = active.anchorNode.nodeType === Node.TEXT_NODE ? active.anchorNode.parentElement : active.anchorNode;
-        const tag = element.closest('h2,h3,h4,blockquote,pre')?.localName;
-        block.value = tag || 'p';
+        const tag = element.closest('h2,h3,h4,blockquote,pre')?.localName || 'p';
+        for (const button of formatButtons) {
+            if (!button.hasAttribute('aria-pressed')) continue;
+            const pressed = button.dataset.block ? button.dataset.block === tag : document.queryCommandState(button.dataset.command);
+            button.setAttribute('aria-pressed', String(pressed));
+        }
     });
 
     async function insertImage(file) {
-        const notebook = scope;
+        const editing = draft;
         try {
             if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type) || file.size > 8388608) {
                 throw new Error('Choose a PNG, JPEG, WebP, or GIF image under 8 MiB.');
@@ -215,13 +421,11 @@ export function prepareNotes() {
                 canvas.height = Math.max(1, Math.round(bitmap.height * scale));
                 canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
             } finally { bitmap.close(); }
-            if (scope !== notebook || editor.contentEditable !== 'true') return;
+            if (editing !== draft || editor.contentEditable !== 'true') return;
             const image = document.createElement('img');
             image.src = canvas.toDataURL('image/webp', 0.8);
             image.alt = file.name === 'image.png' ? 'Pasted image' : file.name;
-            if (new TextEncoder().encode(storeNote(editor.innerHTML) + image.outerHTML).length > noteByteLimit) {
-                throw new Error('This image would exceed the 2 MiB notebook limit.');
-            }
+            writeNotebook(withDraft(titleInput.value, storeNote(editor.innerHTML) + image.outerHTML));
             command('insertHTML', image.outerHTML);
         } catch (error) {
             status.textContent = error.message;
@@ -229,6 +433,7 @@ export function prepareNotes() {
     }
 
     editor.onpaste = event => {
+        if (!draft) return;
         event.preventDefault();
         const clipboard = event.clipboardData;
         const image = [...clipboard.files].find(file => file.type.startsWith('image/'));
@@ -240,9 +445,8 @@ export function prepareNotes() {
     editor.ondrop = event => event.preventDefault();
     for (const button of formatButtons) {
         button.onpointerdown = event => event.preventDefault();
-        button.onclick = () => command(button.dataset.command);
+        button.onclick = () => command(button.dataset.command, button.dataset.block);
     }
-    block.onchange = () => command('formatBlock', block.value);
     byId('notesAddTable').onclick = () => command('insertHTML',
         '<table><thead><tr><th>Heading</th><th>Heading</th></tr></thead><tbody><tr><td><br></td><td><br></td></tr><tr><td><br></td><td><br></td></tr></tbody></table><p><br></p>');
     byId('notesAddColumns').onclick = () => command('insertHTML',
@@ -265,7 +469,9 @@ export function prepareNotes() {
         urlForm.hidden = false;
         urlInput.value = '';
         urlInput.placeholder = video ? 'HTTPS video or watch URL' : 'https://example.com';
-        byId('notesInsertUrl').textContent = video ? 'Insert video' : 'Insert link';
+        const insert = byId('notesInsertUrl');
+        insert.title = video ? 'Insert video' : 'Insert link';
+        insert.setAttribute('aria-label', insert.title);
         urlInput.focus();
     }
     byId('notesAddLink').onclick = event => openUrlForm(event.currentTarget, false);
@@ -296,16 +502,27 @@ export function prepareNotes() {
             command('insertHTML', link.outerHTML);
         }
     };
-    saveButton.onclick = save;
-    retry.onclick = () => saved ? save() : load();
+    saveButton.onclick = () => save();
+    retry.onclick = () => draft ? save() : load();
     reload.onclick = async () => {
-        if (await decide('Replace this draft with the saved notes?', 'Load saved copy', reload)) await load();
+        if (!draft || await decide('Replace this draft with the saved notes?', 'Load saved copy', reload)) await load();
     };
     html.onclick = () => {
         const title = document.createElement('title');
-        title.textContent = notebookName();
+        title.textContent = titleInput.value || notebookName();
         const body = document.createElement('div');
         body.id = 'notes';
+        if (titleInput.value) {
+            const heading = document.createElement('h1');
+            heading.textContent = titleInput.value;
+            body.append(heading);
+        }
+        const {category, tags = []} = fields.metadata();
+        if (category || tags.length) {
+            const details = document.createElement('p');
+            details.textContent = [category, ...tags.map(tag => '#' + tag)].filter(Boolean).join(' · ');
+            body.append(details);
+        }
         body.append(...sanitizeNote(editor.innerHTML).childNodes);
         downloadCopy(scope + '-notes.html', new Blob([
             '<!doctype html><html lang="en"><head><meta charset="utf-8">', title.outerHTML,
@@ -314,7 +531,8 @@ export function prepareNotes() {
     };
     json.onclick = () => {
         const owner = scope === 'project' ? {project:projectName} : {scope:'account'};
-        const notes = {version:2, ...owner, html:sanitizeNote(editor.innerHTML).innerHTML};
+        const notes = {version:2, ...owner, ...fields.metadata(), html:sanitizeNote(editor.innerHTML).innerHTML};
+        if (titleInput.value) notes.title = titleInput.value;
         downloadCopy(scope + '-notes.json', new Blob([JSON.stringify(notes, null, 2) + '\n'], {type:'application/json'}));
     };
     importButton.onclick = () => importFile.click();
@@ -322,19 +540,23 @@ export function prepareNotes() {
         const file = importFile.files[0];
         importFile.value = '';
         if (!file) return;
-        const notebook = scope;
+        const editing = draft;
         try {
             if (file.size > 4194304) throw new Error('Choose a notes JSON file smaller than 4 MiB.');
             const data = JSON.parse(await file.text());
             const markup = data?.version === 2 && typeof data.html === 'string' ? sanitizeNote(data.html).innerHTML
                 : data?.version === 1 && typeof data.text === 'string' ? plainNote(data.text) : null;
             if (markup === null) throw new Error('Choose a fileMagician notes JSON export.');
-            if (new TextEncoder().encode(storeNote(markup)).length > noteByteLimit) throw new Error('Imported notes exceed 2 MiB.');
-            if (scope !== notebook || editor.contentEditable !== 'true') return;
-            if ((editor.textContent.trim() || editor.querySelector('img,video,table')) &&
-                !await decide('Replace the current notes with this import?', 'Import notes', importButton)) return;
-            if (scope !== notebook || editor.contentEditable !== 'true') return;
+            if (editing !== draft || editor.contentEditable !== 'true') return;
+            const title = typeof data.title === 'string' ? data.title.slice(0, titleInput.maxLength) : '';
+            const metadata = noteMetadata(data);
+            writeNotebook(withDraft(title, storeNote(markup), metadata));
+            if ((titleInput.value || Object.keys(fields.metadata()).length || editor.textContent.trim() || editor.querySelector('img,video,table')) &&
+                !await decide('Replace this note with the import?', 'Import notes', importButton)) return;
+            if (editing !== draft || editor.contentEditable !== 'true') return;
             closePreview();
+            titleInput.value = title;
+            fields.set(metadata);
             editor.innerHTML = markup;
             queueSave();
         } catch (error) {

@@ -14,6 +14,8 @@ final class ReleaseController
             exit('Releases require a writable workspace.');
         }
         $project = Projects::name() ?? 'Default workspace';
+        $projectPageParams = Projects::slug() === null ? [] : ['from'=>Projects::slug()];
+        $canEdit = !Projects::managed();
         header('Cache-Control: no-store');
         require __DIR__ . '/../Views/index.php';
     }

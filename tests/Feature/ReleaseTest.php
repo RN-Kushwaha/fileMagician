@@ -11,12 +11,50 @@ use Tests\SiteTest;
 
 final class ReleaseTest extends SiteTest
 {
+    public function testSqliteSetupNeverRevertsToStaleCredentialsOrReopensRegistration(): void
+    {
+        $this->unpack('manager/');
+        $first = $this->server(hosting:true,prefix:'manager/');
+        $second = $this->server(hosting:true,prefix:'manager/');
+        $login = '?route=login';
+        $token = $this->token($first->request($login));
+        $code = glob($this->home . '/filemagician-*/state/setup-code-*.txt')[0];
+        $dir = dirname($code);
+        $fields = ['create'=>1,'email'=>self::EMAIL,'password'=>$this->password,'confirm'=>$this->password,
+            'code'=>file_get_contents($code)];
+        self::assertSame([201,409], Client::race(
+            $first->prepare($login,['token'=>$token] + $fields),
+            $second->prepare($login,['token'=>$this->token($second->request($login))] + $fields)
+        ));
+        $stale = json_encode(['email'=>self::EMAIL,'hash'=>password_hash('old-password-example',PASSWORD_DEFAULT)]);
+        file_put_contents($dir . '/account.json',$stale);
+        $first->signIn('old-password-example',status:200);
+        $first->login($this->password);
+        $disabled = $this->server(['FM_SQLITE'=>'0'],hosting:true,prefix:'manager/');
+        $disabled->request($login,status:503);
+        foreach (['users.sqlite','system.sqlite','storage-mode'] as $file) {
+            rename($dir . '/' . $file, $dir . '/offline');
+            $page = $second->request($login,status:503);
+            self::assertStringNotContainsString('Create your account',$page);
+            self::assertFileDoesNotExist($dir . '/' . $file);
+            self::assertSame([],glob($dir . '/setup-code-*.txt'));
+            rename($dir . '/offline',$dir . '/' . $file);
+        }
+        $second->login($this->password);
+        self::assertSame($stale,file_get_contents($dir . '/account.json'));
+        $db = new PDO('sqlite:' . $dir . '/users.sqlite');
+        self::assertSame(1,$db->exec('DELETE FROM accounts'));
+        $first->request($login,status:503);
+        self::assertSame([],glob($dir . '/setup-code-*.txt'));
+    }
+
     public function testPreviewIsolatesSetupAndUsesReviewMode(): void
     {
         // Even an inherited account and workspace must not affect the disposable site.
         $client = $this->launchServer(['node', 'tools/preview.mjs'], [
             'TMPDIR'=>$this->home, 'FM_PREVIEW_PORT'=>'0', 'FM_SAVE_MODE'=>'immediate',
         ] + $this->env + getenv());
+        self::assertSame('localhost', parse_url($client->url, PHP_URL_HOST));
         $page = $client->request('?route=login');
         self::assertStringContainsString('Create your account', $page);
         $codes = glob($this->home . '/filemagician-preview-*/state/setup-code-*.txt');
@@ -27,7 +65,18 @@ final class ReleaseTest extends SiteTest
             'create'=>1, 'email'=>self::EMAIL, 'password'=>$this->password, 'confirm'=>$this->password,
             'token'=>$this->token($page), 'code'=>file_get_contents($codes[0]),
         ], 201);
-        self::assertStringContainsString('data-save-mode="review"', $client->login($this->password));
+        $home = $client->login($this->password);
+        self::assertStringContainsString('data-save-mode="review"', $home);
+        foreach (['mail', 'projects'] as $route) {
+            self::assertStringContainsString('href="/' . $route . '"', $home);
+            self::assertStringContainsString('data-page="' . $route . '"', $client->request($route));
+            $client->request('?route=' . $route . '&settings=appearance', status:302);
+            self::assertSame('/' . $route . '?settings=appearance', $client->headers['location']);
+        }
+        self::assertSame(file_get_contents(self::PROJECT . '/public/favicon.ico'), $client->request('favicon.ico'));
+        $client->request('library/.htaccess', status:404);
+        $client->request('index.php', status:404);
+        $client->request('assets/missing.js', status:404);
     }
 
     public function testArchiveContentsAndRoutes(): void
@@ -280,8 +329,8 @@ final class ReleaseTest extends SiteTest
     {
         $app = $this->unpack($folder);
         file_put_contents($this->root . '/existing.txt', 'Existing site content');
-        $first = $this->server(hosting:true, prefix:$folder);
-        $second = $this->server(hosting:true, prefix:$folder);
+        $first = $this->server(['FM_SQLITE'=>'0'], hosting:true, prefix:$folder);
+        $second = $this->server(['FM_SQLITE'=>'0'], hosting:true, prefix:$folder);
         $login = '?route=login';
         $first->request(status:302);
         $page = $first->request($login);
@@ -321,6 +370,9 @@ final class ReleaseTest extends SiteTest
         ));
         clearstatcache();
         self::assertFileDoesNotExist($path);
+        self::assertSame('files', file_get_contents($state . '/storage-mode'));
+        self::assertFileDoesNotExist($state . '/users.sqlite');
+        self::assertFileDoesNotExist($state . '/system.sqlite');
         $saved = file_get_contents($account);
         self::assertStringNotContainsString($this->password, $saved);
         self::assertSame(['email','hash','backupCodes'], array_keys(json_decode($saved, true)));
@@ -485,8 +537,20 @@ final class ReleaseTest extends SiteTest
         self::assertSame(1,preg_match('/id="setupBackupCodes"[^>]*>([^<]+)<\/textarea>/', $created, $match));
         $codes = explode("\n",trim($match[1]));
         self::assertCount(8,array_unique($codes));
-        $accountPath = dirname($path) . '/account.json';
-        $account = file_get_contents($accountPath);
+        $state = dirname($path);
+        self::assertSame('sqlite',file_get_contents($state . '/storage-mode'));
+        self::assertFileDoesNotExist($state . '/account.json');
+        self::assertFileDoesNotExist($state . '/workspace.json');
+        $users = new PDO('sqlite:' . $state . '/users.sqlite');
+        $system = new PDO('sqlite:' . $state . '/system.sqlite');
+        $workspace = $system->query("SELECT value FROM settings WHERE name='config.workspace'")->fetchColumn();
+        self::assertSame(realpath($this->root), json_decode($workspace,true)['path']);
+        $row = $users->query('SELECT * FROM accounts')->fetch(PDO::FETCH_ASSOC);
+        self::assertSame(self::EMAIL,$row['email']);
+        self::assertTrue(password_verify($this->password,$row['password_hash']));
+        $account = json_encode($row,JSON_THROW_ON_ERROR);
+        self::assertStringNotContainsString($this->password, $account);
+        self::assertSame(0600,fileperms($state . '/users.sqlite') & 0777);
         foreach ($codes as $code) {
             self::assertMatchesRegularExpression('/^[a-f0-9]{8}(?:-[a-f0-9]{8}){3}$/D',$code);
             self::assertStringNotContainsString($code,$account);
@@ -502,7 +566,9 @@ final class ReleaseTest extends SiteTest
         $recover->request($url,['confirm'=>'wrong'] + $form,422);
         $recover->request($url,$form,303);
         $site->request(status:302);
-        self::assertCount(7,json_decode(file_get_contents($accountPath),true,flags:JSON_THROW_ON_ERROR)['backupCodes']);
+        self::assertCount(7,json_decode($users->query('SELECT backup_codes FROM accounts')->fetchColumn(),true,flags:JSON_THROW_ON_ERROR));
+        self::assertFileDoesNotExist($state . '/recovery-attempts.json');
+        self::assertFileDoesNotExist($state . '/login.json');
         $recover->request($url,['token'=>$this->token($recover->request($url))] + $form,403);
         $recover->login($password);
     }

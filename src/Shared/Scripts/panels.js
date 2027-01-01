@@ -56,7 +56,7 @@ export function confirmRemoval(action, trigger, point) {
     return decide('Are you sure?', action, trigger, point, true);
 }
 
-export function decide(message, action, trigger = document.activeElement, point, compact = false) {
+export function decide(message, action, trigger = document.activeElement, placement, compact = false) {
     pending?.(false);
     return new Promise(resolve => {
         const panel = document.createElement('section');
@@ -79,9 +79,10 @@ export function decide(message, action, trigger = document.activeElement, point,
         accept.className = compact || /trash|delete|purge|discard/i.test(action) ? 'danger' : 'primary';
         panel.append(label, cancel, accept);
         document.body.append(panel);
-        position(panel, trigger, point);
+        let detach;
         const finish = value => {
             pending = undefined;
+            detach?.();
             panel.inert = true;
             animateExit(panel, () => panel.remove());
             trigger?.focus({preventScroll:true});
@@ -90,6 +91,8 @@ export function decide(message, action, trigger = document.activeElement, point,
         pending = finish;
         cancel.onclick = () => finish(false);
         accept.onclick = () => finish(true);
+        if (placement?.attach) detach = placement.attach(panel, trigger, cancel.onclick);
+        else position(panel, trigger, placement);
         cancel.focus();
     });
 }

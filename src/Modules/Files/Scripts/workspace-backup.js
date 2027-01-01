@@ -1,20 +1,25 @@
+import { startJob } from '../../../Shared/Scripts/workspaceJobs.js';
 import { sessionFetch } from '../../../Shared/Scripts/session.js';
 import { byId, fail } from '../../../Shared/Scripts/api.js';
 import { routeUrl } from '../../../Shared/Scripts/routes.js';
 import { downloadCopy } from '../../../Shared/Scripts/shared.js';
 import { openWorkflow, workflow } from '../../Editor/Scripts/saveReview.js';
 
+export async function downloadBackup(id) {
+    const response = await sessionFetch(routeUrl('files',{operation:'job_download'}), {
+        method:'POST', body:new URLSearchParams({job:id})
+    });
+    if (response.redirected) throw new Error('Session expired. Sign in again.');
+    if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || 'The backup request failed.');
+    }
+    const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') || '')?.[1] || 'filemagician-backup.zip';
+    downloadCopy(name, await response.blob());
+}
+
 export function startWorkspaceBackup() {
     const trigger = byId('workspaceBackup');
-    async function submit(operation, body = new FormData()) {
-        const response = await sessionFetch(routeUrl('files',{operation}),{method:'POST',body});
-        if (response.redirected) throw new Error('Session expired. Sign in again.');
-        if (!response.ok) {
-            const data = await response.json().catch(() => ({}));
-            throw new Error(data.error || 'The backup request failed.');
-        }
-        return response;
-    }
     return () => {
         const body = workflow('Backup & verify');
         const help = document.createElement('p');
@@ -40,9 +45,8 @@ export function startWorkspaceBackup() {
         download.onclick = async () => {
             download.disabled = true;
             try {
-                const response = await submit('download_backup');
-                const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') || '')?.[1] || 'filemagician-backup.zip';
-                downloadCopy(name,await response.blob());
+                const job = await startJob('backup');
+                await downloadBackup(job.id);
             } catch (error) { fail(error); }
             finally { download.disabled = false; }
         };
@@ -53,8 +57,7 @@ export function startWorkspaceBackup() {
             verify.disabled = true;
             output.value = 'Testing restore…';
             try {
-                const response = await submit('verify_backup',data);
-                const result = await response.json();
+                const { result } = await startJob('verify',data);
                 output.value = 'Test restore passed. Verified ' + result.files + ' files (' + result.bytes + ' bytes).';
             } catch (error) { output.value = ''; fail(error); }
             finally { verify.disabled = false; }

@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace FileMagician\Core\Configuration;
 
 use FileMagician\Core\Storage\State;
-use FileMagician\Core\Storage\Storage;
 use FileMagician\Core\Storage\WorkspacePaths;
 use RuntimeException;
 
@@ -22,9 +21,7 @@ final class Projects
     public static function enabled(): bool
     {
         if (self::managed()) return true;
-        $file = self::file();
-        clearstatcache(true, $file);
-        return file_exists($file) || is_link($file);
+        return SettingsRepository::read('config.projects') !== null;
     }
 
     public static function id(): ?string { return self::$current['id'] ?? null; }
@@ -135,13 +132,8 @@ final class Projects
                 if ($mode !== null) $projects[$id]['mode'] = $mode;
             }
         } else {
-            $file = self::file();
-            clearstatcache(true, $file);
-            if (is_link($file)) self::invalid();
-            if (!file_exists($file)) return [];
-            if (!is_file($file)) self::invalid();
-            $json = file_get_contents($file, false, null, 0, 256_001);
-            $projects = $json === false ? null : json_decode($json, true, 5);
+            $projects = SettingsRepository::read('config.projects');
+            if ($projects === null) return [];
             if (!is_array($projects) || count($projects) > self::LIMIT) self::invalid();
             foreach ($projects as $id => $project) {
                 if (!self::validId($id) || !is_array($project) || !self::validName($project['name'] ?? null)
@@ -314,15 +306,9 @@ final class Projects
         return self::all();
     }
 
-    private static function file(): string { return State::directory() . '/projects.json'; }
-
-    /** The dispatcher holds the exclusive workspace configuration lock for picker writes. */
     private static function save(array $projects): void
     {
-        $file = self::file();
-        $stage = $file . '.' . bin2hex(random_bytes(16));
-        $data = json_encode($projects, JSON_THROW_ON_ERROR);
-        if (!Storage::replaceStagedFile($stage, $file, $data)) self::invalid();
+        SettingsRepository::save('config.projects', $projects);
     }
 
     private static function invalid(): never

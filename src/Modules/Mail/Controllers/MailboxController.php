@@ -19,7 +19,7 @@ final class MailboxController
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $action = $_POST['action'] ?? '';
             if (!$writable) throw new RuntimeException('Opening an IMAP message can change its read state.', 403);
-            if (in_array($action,['refresh','open','folders','create','rename','read','unread'],true)) {
+            if (in_array($action,['refresh','open','folders','create','rename','read','unread','trash'],true)) {
                 $id = $_POST['mailbox'] ?? '';
                 $folder = $_POST['mailFolder'] ?? 'INBOX';
                 $uid = $_POST['uid'] ?? '';
@@ -36,6 +36,11 @@ final class MailboxController
                     return ['folder'=>$name];
                 }
                 if ($action === 'folders') return ['folders'=>$mailboxes->folders($id)];
+                if ($action === 'trash') {
+                    if (($_POST['confirm'] ?? '') !== '1') throw new RuntimeException('Confirm the move to Trash.',400);
+                    $mailboxes->trash($id,$folder,$uid,$revision,$validity);
+                    return ['notice'=>'Message moved to Trash.'];
+                }
                 return ['message'=>$mailboxes->message($id,$folder,$uid,$revision,$validity,$action === 'open' ? null : $action === 'read')];
             }
             if ($action === 'save') {

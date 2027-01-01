@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace FileMagician\Modules\Auth\Services;
 
 use FileMagician\Core\Storage\Database;
+use FileMagician\Core\Storage\StorageManager;
 use FileMagician\Core\Storage\State;
 use FileMagician\Modules\Files\Services\Workspace;
 use RuntimeException;
@@ -26,7 +27,7 @@ final class Setup
     public static function available(): bool
     {
         clearstatcache();
-        return !usesEnvAccount() && !file_exists(State::directory() . '/account.json') && !is_link(State::directory() . '/account.json');
+        return !usesEnvAccount() && AccountRepository::available();
     }
 
     private static function isLocalDevelopment(): bool
@@ -127,6 +128,7 @@ final class Setup
             http_response_code(422);
             return 'Use a password of 15–72 bytes and enter it twice.';
         }
+        $mode = StorageManager::forSetup();
         if (State::canChooseWorkspace()) {
             try {
                 $workspace = State::chooseWorkspace($form['workspaceMode'] ?? 'site', $form['workspaceFolder'] ?? '');
@@ -135,10 +137,10 @@ final class Setup
                 http_response_code(422);
                 return $error->getMessage();
             }
-            State::saveWorkspace($workspace);
+            State::saveWorkspace($workspace, $mode);
         }
         [$backupCodes,$digests] = self::generateBackupCodes();
-        self::publish($email, password_hash($password, PASSWORD_DEFAULT), false, $digests);
+        self::publish($email, password_hash($password, PASSWORD_DEFAULT), false, $digests, $mode);
         Database::log('setup');
         if ($code !== null) @unlink($code);
         unset($_SESSION['setup']);
@@ -226,7 +228,7 @@ final class Setup
             return 'Check the recovery code or request a fresh one if it expired.';
         }
         $submitted = trim($submitted);
-        if (!self::allowRecoveryAttempt()) return 'Too many recovery attempts. Try again in a few minutes.';
+        if (AttemptLimiter::attempt('limits.recovery') === null) return 'Too many recovery attempts. Try again in a few minutes.';
         $file = self::codeFile('recovery');
         $issued = $file !== null ? self::recoveryCode($file,$credentials) : null;
         $unused = $credentials['backupCodes'];
@@ -261,42 +263,9 @@ final class Setup
         return null;
     }
 
-    private static function allowRecoveryAttempt(): bool
+    public static function publish(string $email, string $hash, bool $replace, ?array $backupCodes = null, ?string $mode = null): void
     {
-        $file = State::lock('recovery-attempts.json');
-        try {
-            $now = time();
-            $attempts = json_decode(stream_get_contents($file) ?: '[]', true, flags:JSON_THROW_ON_ERROR);
-            $attempts = array_values(array_filter($attempts, static fn($at) => $at > $now - 300));
-            if (count($attempts) >= 5) {
-                header('Retry-After: ' . ($attempts[0] + 300 - $now));
-                http_response_code(429);
-                return false;
-            }
-            $attempts[] = $now;
-            $data = json_encode($attempts,JSON_THROW_ON_ERROR);
-            rewind($file);
-            if (!ftruncate($file,0) || fwrite($file,$data) !== strlen($data) || !fflush($file)) {
-                throw new RuntimeException('Cannot record recovery attempt.');
-            }
-            return true;
-        } finally { fclose($file); }
-    }
-
-    /** One portable authority for credentials even when PHP extensions change. */
-    public static function publish(string $email, string $hash, bool $replace, ?array $backupCodes = null): void
-    {
-        $state = State::directory();
-        $stage = $state . '/setup-' . bin2hex(random_bytes(12));
         $backupCodes ??= $replace ? (loginCredentials()['backupCodes'] ?? []) : [];
-        $data = json_encode(compact('email','hash','backupCodes'), JSON_THROW_ON_ERROR);
-        try {
-            self::writePrivate($stage,$data);
-            if (!($replace ? rename($stage, $state . '/account.json') : @link($stage, $state . '/account.json'))) {
-                throw new RuntimeException('Cannot publish private account.');
-            }
-        } finally {
-            if (is_file($stage)) unlink($stage);
-        }
+        AccountRepository::save($email, $hash, $backupCodes, $replace, $mode);
     }
 }

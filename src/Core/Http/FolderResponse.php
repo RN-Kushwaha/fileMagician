@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace FileMagician\Core\Http;
 
-/** Only successful directory JSON is eligible. Never mix credentials or CSRF tokens into this response. */
+/** Only successful folder and source control listings are eligible. Never mix credentials or CSRF tokens into this response. */
 final class FolderResponse
 {
     public static function send(string $json): void

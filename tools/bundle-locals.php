@@ -25,10 +25,22 @@ final class BundleLocals
         $tokens = $parser->getTokens();
         foreach ($finder->find($tree, static fn(Node $node) =>
             $node instanceof Node\Stmt\Function_ || $node instanceof Node\Stmt\ClassMethod) as $scope) {
-            if (!$scope->stmts || $finder->findFirst($scope->stmts,self::unsafe(...))) continue;
-
+            if (!$scope->stmts) continue;
             $reserved = array_fill_keys(self::RESERVED,true);
             foreach ($scope->params as $param) $reserved[$param->var->name] = true;
+            // Use one collision-free mapping across nested closures. Pin every name
+            // visible across a scope boundary, including implicit arrow captures.
+            if ($finder->findFirst($scope->stmts, static function (Node $node) use (&$reserved, $finder): bool {
+                if ($node instanceof Node\Param || $node instanceof Node\ClosureUse) {
+                    $reserved[$node->var->name] = true;
+                } elseif ($node instanceof Node\Expr\ArrowFunction) {
+                    foreach ($finder->findInstanceOf($node->expr, Node\Expr\Variable::class) as $var) {
+                        if (!is_string($var->name)) return true;
+                        $reserved[$var->name] = true;
+                    }
+                }
+                return self::unsafe($node, $reserved);
+            })) continue;
             $locals = [];
             foreach ($finder->findInstanceOf($scope->stmts,Node\Expr\Variable::class) as $var) {
                 $name = $var->name;
@@ -51,13 +63,21 @@ final class BundleLocals
         return implode('',array_column($tokens,'text'));
     }
 
-    private static function unsafe(Node $node): bool
+    private static function unsafe(Node $node, array &$reserved): bool
     {
         if ($node instanceof Node\Expr\FuncCall) {
-            return !$node->name instanceof Node\Name
-                || in_array(strtolower($node->name->getLast()),['compact','extract','get_defined_vars'],true);
+            if ($node->name instanceof Node\Expr\ArrowFunction || $node->name instanceof Node\Expr\Closure) return false;
+            if (!$node->name instanceof Node\Name) return true;
+            $name = strtolower($node->name->getLast());
+            if ($name === 'compact') {
+                foreach ($node->args as $arg) {
+                    if (!$arg instanceof Node\Arg || $arg->unpack || !$arg->value instanceof Node\Scalar\String_) return true;
+                    $reserved[$arg->value->value] = true;
+                }
+            }
+            return in_array($name,['extract','get_defined_vars'],true);
         }
-        return $node instanceof Node\FunctionLike || $node instanceof Node\Stmt\ClassLike
+        return $node instanceof Node\Stmt\Function_ || $node instanceof Node\Stmt\ClassLike
             || $node instanceof Node\Stmt\Global_ || $node instanceof Node\Expr\Include_
             || $node instanceof Node\Expr\Eval_ || ($node instanceof Node\Expr\Variable && !is_string($node->name));
     }

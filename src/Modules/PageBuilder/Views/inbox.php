@@ -21,8 +21,7 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
         </div>
         <button type="button" id="inboxSignups" disabled>Download newsletter emails (CSV)</button>
         <div id="inboxStorage" class="inboxPaging" hidden>
-            <span id="inboxBackend"></span>
-            <button type="button" id="inboxEnableSqlite">Use SQLite</button>
+            <span id="inboxBackend">SQLite storage</span>
             <a id="inboxBackup" download>Download backup</a>
             <label id="inboxRestoreLabel">Restore backup <input id="inboxRestore" type="file" accept=".ndjson"></label>
             <a id="inboxMail" target="_blank" rel="noopener">Open Mail</a>

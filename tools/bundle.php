@@ -63,6 +63,7 @@ final class Bundle
         $this->inputs[$file] = true;
         $text = php_strip_whitespace($file);
         if (!str_starts_with($text, '<?php')) throw new RuntimeException("Invalid PHP module $file");
+        if ($this->manager && !str_starts_with($file, 'vendor/')) $text = BundlePhp::withoutDevelopmentBlocks($text);
         return preg_replace('/^<\?php\s*(?:declare\(strict_types=1\);\s*)?/', '', $text);
     }
 
@@ -84,10 +85,7 @@ final class Bundle
             return $result;
         }
         $source = '<?php ' . $this->source($file);
-        if ($this->manager) {
-            $source = BundlePhp::withoutDevelopmentBlocks($source);
-            $source = BundlePhp::resolveAssets($source, $this->assets);
-        }
+        if ($this->manager) $source = BundlePhp::resolveAssets($source, $this->assets);
         $tokens = PhpToken::tokenize($source);
         if ($this->compactMarkup) compactTemplateMarkup($tokens);
         $output = '';
@@ -131,6 +129,9 @@ final class Bundle
         $this->assets = $assets ?? BundleAssets::paths();
         $this->inputs = $this->imports = $this->constants = [];
         $entry = $this->inline('public/index.php');
+        if (!preg_grep('/^const FM_PUBLIC\s*=\s*__DIR__\s*;$/D', $this->constants)) {
+            throw new RuntimeException('The linked manager must define FM_PUBLIC before module guards are removed.');
+        }
         return $this->link('namespace {' . implode('', $this->imports) . $entry . '}',
             'namespace {const FM_PACKAGED=true;' . implode('', $this->constants) . '}');
     }

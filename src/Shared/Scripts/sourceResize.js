@@ -1,8 +1,9 @@
-export function mountSourceResize(grip,pane,container,variable,initial,limits,mobile) {
+export function mountSourceResize(grip,pane,container,variable,initial,limits) {
     const key = 'fileMagician.' + grip.id;
     let sizes = {};
     try { sizes = JSON.parse(localStorage.getItem(key)) ?? {}; } catch {}
-    const vertical = () => mobile?.matches === true;
+    // Follow the actual split, including changes driven by a container query.
+    const vertical = () => getComputedStyle(container).flexDirection === 'column';
     const dimension = () => vertical() ? 'height' : 'width';
     function resize(value) {
         if (grip.hidden || !pane.getClientRects().length) return;
@@ -53,6 +54,5 @@ export function mountSourceResize(grip,pane,container,variable,initial,limits,mo
             : current + direction * (event.key === arrows[0] ? -20 : 20)));
     };
     new ResizeObserver(refresh).observe(container);
-    mobile?.addEventListener('change',refresh);
     return refresh;
 }

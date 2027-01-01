@@ -14,6 +14,8 @@ import { addFormControls } from '../forms/formControls.js';
 import { mediaBlocks } from '../media/media.js';
 import { addMediaControls } from '../media/mediaControls.js';
 
+const mailLink = view => routeUrl('mail', {view});
+
 export function mountInspector({ model, activeBlocks, blockLabel, clearPage, copyLibraryImages, endDrag,
     focusBlock, outline, pageHasSource, preview, remember, scope, settings, showLibrary, sourceOnly,
     startDrag, syncGradientScope, syncIconTargets, syncMotion, syncSource, tools, updatePreview }) {
@@ -101,7 +103,7 @@ export function mountInspector({ model, activeBlocks, blockLabel, clearPage, cop
                 syncSource(true);
                 updatePreview();
             };
-            editFooterOptions(settings,block,remember,refreshFooter,routeUrl('mail'),routeUrl('formInbox',{view:'templates'}));
+            editFooterOptions(settings,block,remember,refreshFooter,mailLink,routeUrl('formInbox',{view:'templates'}));
             editFooterGroups(settings,block,model.site.pages,remember,refreshFooter);
         }
         const imageColumns = block.type === 'columns' && block.layout?.startsWith('image-');
@@ -186,7 +188,7 @@ export function mountInspector({ model, activeBlocks, blockLabel, clearPage, cop
                 syncSource(true);
                 updatePreview();
             };
-            deliveryControls(settings,block,settings.querySelector('[data-property="action"]').closest('label'),remember,refresh,routeUrl('mail'),routeUrl('formInbox',{view:'templates'}),block.type);
+            deliveryControls(settings,block,settings.querySelector('[data-property="action"]').closest('label'),remember,refresh,mailLink,routeUrl('formInbox',{view:'templates'}),block.type);
             addFormControls(settings,block,remember,refresh,startDrag,endDrag);
         }
     }

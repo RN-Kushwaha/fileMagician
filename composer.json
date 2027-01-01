@@ -7,7 +7,7 @@
         "php": "^8.4.1",
         "ext-fileinfo": "*",
         "ext-session": "*",
-        "phpmailer/phpmailer": "^7.0"
+        "phpmailer/phpmailer": "^7.5.3"
     },
     "require-dev": {
         "ext-curl": "*",
@@ -19,7 +19,7 @@
         "playwright-php/playwright": "^1.6"
     },
     "suggest": {
-        "ext-pdo_sqlite": "Enable activity logs, session management and indexed recovery history",
+        "ext-pdo_sqlite": "Required for Mail and Forms. Also enables activity logs, session management and indexed recovery history",
         "ext-gd": "Generate image thumbnails",
         "ext-zip": "Extract ZIP archives",
         "ext-phar": "Extract TAR archives",

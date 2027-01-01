@@ -2,29 +2,24 @@
 .workspaceSidebar[hidden] + .sidebarGrip { display: none; }
 @media (max-width: 720px) { .sidebarGrip { display: none; } }
 .visuallyHidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-#explorer #sourcePanel #sourceChanges { max-height: 38vh; }
-#explorer #sourcePanel #sourceChanges > div { gap: 5px; min-width: 0; }
-#explorer #sourcePanel #sourceChanges button { border: 0; background: transparent; min-width: 0; white-space: normal; padding: 5px; font-size: 12px; }
+#explorer #sourcePanel #sourceChanges > div { gap: 5px; min-width: 0; min-height: 27px; padding: 0 2px; }
+#explorer #sourcePanel #sourceChanges button { border: 0; background: transparent; min-width: 0; white-space: normal; padding: 5px; font-size: 12px; min-height: 27px; line-height: 1.3; }
 #explorer #sourcePanel #sourceChanges button:hover { background: var(--hover); }
 #explorer #sourcePanel #sourceChanges small { flex: none; font-size: 11px; }
 #explorer #sourcePanel #sourceStatus { color: var(--muted); font-size: 12px; }
 
 #explorer #sourcePanel #sourceChanges { max-height: none; overflow: visible; }
-#explorer #sourcePanel #sourceChanges > div { min-height: 27px; padding: 0 2px; }
 #explorer #sourcePanel input[type=checkbox] { width: 14px; height: 14px; flex: none; margin: 0 3px; }
-#explorer #sourcePanel #sourceChanges button { min-height: 27px; line-height: 1.3; }
 #explorer #sourcePanel #sourceChanges .changeStatus { width: 18px; text-align: center; font-weight: 700; }
-#explorer #sourcePanel .statusAdded, #explorer #sourcePanel .statusUntracked { color: #19834a; }
+#explorer #sourcePanel :is(.statusAdded,.statusUntracked) { color: #19834a; }
 #explorer #sourcePanel .statusModified { color: #b06b00; }
 #explorer #sourcePanel .statusDeleted { color: var(--danger); }
-#explorer #sourcePanel #sourceChanges button:has(+ .statusAdded) .sourcePath,
-#explorer #sourcePanel #sourceChanges button:has(+ .statusUntracked) .sourcePath { color: #19834a; }
-#explorer #sourcePanel #sourceChanges button:has(+ .statusModified) .sourcePath { color: #a56700; }
-#explorer #sourcePanel #sourceChanges button:has(+ .statusDeleted) .sourcePath { color: var(--danger); text-decoration: line-through; }
+#explorer #sourceChanges button:has(+ :is(.statusAdded,.statusUntracked)) .sourcePath { color: #19834a; }
+#explorer #sourceChanges button:has(+ .statusModified) .sourcePath { color: #a56700; }
+#explorer #sourceChanges button:has(+ .statusDeleted) .sourcePath { color: var(--danger); text-decoration: line-through; }
 #explorer #sourcePanel .sourcePath { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-[data-mode="dark"] #explorer #sourcePanel #sourceChanges button:has(+ .statusAdded) .sourcePath,
-[data-mode="dark"] #explorer #sourcePanel #sourceChanges button:has(+ .statusUntracked) .sourcePath { color: #79c99a; }
-[data-mode="dark"] #explorer #sourcePanel #sourceChanges button:has(+ .statusModified) .sourcePath { color: #e6b65e; }
+[data-mode="dark"] #explorer #sourceChanges button:has(+ :is(.statusAdded,.statusUntracked)) .sourcePath { color: #79c99a; }
+[data-mode="dark"] #explorer #sourceChanges button:has(+ .statusModified) .sourcePath { color: #e6b65e; }
 #explorer .checkpointComposer { position: sticky; bottom: -8px; z-index: 2; display: grid; gap: 5px; padding: 8px 2px; background: var(--paper); border-top: 1px solid var(--line); }
 #explorer .checkpointComposer label { font-size: 12px; color: var(--muted); }
 #explorer .checkpointComposer textarea { box-sizing: border-box; width: 100%; min-height: 52px; resize: vertical; padding: 6px 8px; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }

@@ -8,6 +8,32 @@ use Tests\SiteTest;
 
 final class EditorWorkflowTest extends SiteTest
 {
+    public function testLimitedSearchAndPreviewKeepTheirWarningsWhenEmpty(): void
+    {
+        $this->unpack();
+        $content = str_repeat('x', 260000);
+        for ($i = 0; $i < 65; ++$i) file_put_contents($this->workspace . "/scratch/$i.txt", $content);
+        $site = $this->server();
+        $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
+        try {
+            $page = $driver->chromium()->launch()->newPage();
+            $page->goto($site->url);
+            $page->locator('#inputEmail')->fill(self::EMAIL);
+            $page->locator('#inputPassword')->fill($this->password);
+            $page->click('[name=signin]');
+            $page->click('#workspaceSearch');
+            $page->locator('#editorWorkflowBody input[type=search]')->fill('missing');
+            $page->getByLabel('Search in')->selectOption('text');
+            $results = $page->locator('.workspaceSearchResults');
+            $page->getByRole('button',['name'=>'Search','exact'=>true])->click();
+            Expect::locator($results)->toHaveText('Search limits reached. Some files or matches may be missing.');
+            $page->getByRole('button',['name'=>'Preview replacements'])->click();
+            Expect::locator($results)->toHaveText('Preview limits reached. Some changes may be missing.');
+        } finally {
+            $driver->close();
+        }
+    }
+
     public function testRecoverMergeAndReviewLiveFile(): void
     {
         $this->unpack();

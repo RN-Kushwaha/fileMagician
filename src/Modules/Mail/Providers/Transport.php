@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace FileMagician\Modules\Mail\Providers;
 
 use FileMagician\Modules\Mail\Repositories\Connections;
+use FileMagician\Modules\Mail\Services\Recipients;
 use PHPMailer\PHPMailer\PHPMailer;
 use RuntimeException;
 
@@ -19,7 +20,15 @@ final class Transport
         $replyTo = $job['replyTo'] ?? '';
         if ($replyTo === '') $replyTo = $connection['replyTo'];
         if ($replyTo !== '') $message->addReplyTo($replyTo);
-        $message->addAddress($job['to']);
+        foreach (Recipients::lists($job) as $field => $addresses) {
+            foreach ($addresses as $address) {
+                match ($field) {
+                    'to' => $message->addAddress($address),
+                    'cc' => $message->addCC($address),
+                    'bcc' => $message->addBCC($address),
+                };
+            }
+        }
         $message->MessageID = $job['messageId'] ?? '<' . $job['id'] . '.' . bin2hex(random_bytes(8)) . '@' . substr($connection['from'], strrpos($connection['from'], '@') + 1) . '>';
         if (str_starts_with($job['action'] ?? '', 'form-')) $message->addCustomHeader('Auto-Submitted','auto-generated');
         $message->Subject = $job['subject'];

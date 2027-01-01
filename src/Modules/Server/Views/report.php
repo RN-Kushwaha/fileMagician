@@ -10,7 +10,7 @@ $searchUrl = h($report['serverSearchUrl']);
 $searchQuery = $escape($query);
 $clearSearch = $query !== '' ? '<a href="' . $searchUrl . '">Clear</a>' : '';
 $hiddenFields = $report['serverQueryRoute'] ? '<input type="hidden" name="route" value="server">' : '';
-if ($report['serverProject'] !== null) {
+if ($report['serverQueryRoute'] && $report['serverProject'] !== null) {
     $hiddenFields .= '<input type="hidden" name="project" value="' . $escape($report['serverProject']) . '">';
 }
 

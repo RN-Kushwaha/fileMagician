@@ -11,7 +11,7 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
     renderPageHead($projectName === null ? 'fileMagician' : $projectName . ' · fileMagician', csrfToken(), sidebar: true, preload: $entryUrl);
     ?>
 </head>
-<body data-route-config="<?= h(json_encode(routeConfig(), JSON_THROW_ON_ERROR), ENT_QUOTES) ?>" data-route-base="<?= h(appBase()) ?>" data-clean-routes="<?= cleanRoutes() ? '1' : '0' ?>" class="manager" data-editor-preferences="<?= h(json_encode(\FileMagician\Core\Storage\Database::open()?->preferences())) ?>" data-shortcut-scope="<?= browserShortcutScope() ?>" data-login-url="<?= h(authUrl()) ?>"
+<body data-route-config="<?= h(json_encode(routeConfig(), JSON_THROW_ON_ERROR), ENT_QUOTES) ?>" data-route-base="<?= h(appBase()) ?>" data-clean-routes="<?= cleanRoutes() ? '1' : '0' ?>" class="manager" data-editor-preferences="<?= h(json_encode(\FileMagician\Core\Storage\Database::open()?->users()?->preferences())) ?>" data-shortcut-scope="<?= browserShortcutScope() ?>" data-login-url="<?= h(authUrl()) ?>"
       data-workspace-root="<?= h($workspaceRoot ?: '', ENT_QUOTES) ?>" data-path-separator="<?= DIRECTORY_SEPARATOR ?>"
       data-save-mode="<?= $saveMode ?>" data-project-name="<?= h($projectName ?? '', ENT_QUOTES) ?>" data-draft-scope="<?= $draftScope ?>">
 <?php renderPagebar(); ?>
@@ -29,7 +29,7 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                     <p class="projectMenuMode"><span class="projectMode" data-mode="<?= $projectMode ?>"><?= \FileMagician\Core\Configuration\Projects::modeLabels()[$projectMode] ?></span></p>
                 <?php endif ?>
                 <?php if ($projectSlug !== null && !\FileMagician\Core\Configuration\Projects::managed()): ?>
-                    <a href="<?= h(routeUrl('projects', ['edit'=>$projectSlug, 'from'=>$projectSlug])) ?>#projectApproval" target="_blank" rel="noopener">Edit project</a>
+                    <a href="<?= h(routeUrl('projects', ['edit'=>$projectSlug, 'from'=>$projectSlug])) ?>" target="_blank" rel="noopener">Edit project</a>
                 <?php endif ?>
                 <?php if ($projectMode !== 'readonly'): ?>
                     <a href="<?= h(routeUrl('releases')) ?>">Staging &amp; releases</a>

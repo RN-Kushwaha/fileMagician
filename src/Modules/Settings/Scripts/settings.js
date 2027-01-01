@@ -1,8 +1,9 @@
 /** Bind browser preferences and keep code editor settings synchronized through SQLite. */
 import '../../../Shared/Scripts/backupCodes.js';
-import { preference, setPreference, writeLocalPreference } from '../../../Shared/Scripts/preferences.js';
+import { dailyUpdatesEnabled, dailyUpdatesKey, preference, setPreference, writeLocalPreference } from '../../../Shared/Scripts/preferences.js';
 import { fail, notify, request } from '../../../Shared/Scripts/api.js';
 import { routeUrl } from '../../../Shared/Scripts/routes.js';
+import { startStorage } from './storage.js';
 import { startWorkspacePicker } from './workspace-picker.js';
 import { editorPreferences } from '../../Editor/Scripts/editor-preferences.js';
 import { datePresets, formatDateTime } from '../../../Shared/Scripts/datetime.js';
@@ -10,6 +11,19 @@ import { shortcutActions, shortcutFromEvent, binding, bindingLabels, setBinding,
 
 export function startSettings(signal) {
     const panel = document.getElementById('settings');
+    const backups = panel.querySelector('#databaseBackups');
+    if (backups) import('../../Database/Scripts/backups.js').then(({startBackups})=>startBackups(backups,signal)).catch(fail);
+    const daily = panel.querySelector('#dailyUpdates');
+    if (daily) {
+        daily.checked = dailyUpdatesEnabled();
+        daily.onchange = () => {
+            if (!setPreference(dailyUpdatesKey(), daily.checked ? '1' : '0')) {
+                daily.checked = !daily.checked;
+                notify('Browser storage is unavailable. This setting could not be saved.', 'warning');
+            }
+        };
+    }
+    if (panel.querySelector('#databaseStorage')) startStorage(panel, signal);
     const server = JSON.parse(panel.dataset.editorPreferences);
     const workspaceForm = panel.querySelector('#workspaceSettings');
     if (workspaceForm) {

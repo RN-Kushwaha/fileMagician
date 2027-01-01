@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 use FileMagician\Modules\Forms\Repositories\FormStorage;
+use FileMagician\Modules\Forms\Repositories\FormEntries;
 use Tests\SiteTest;
 
 require_once __DIR__ . '/../../tools/bundle.php';
@@ -59,7 +60,9 @@ final class FormReceiverTest extends SiteTest
         self::assertSame('./pages/thanks.html', $client->headers['location']);
         $id = $client->headers['x-submission-reference'];
         $storage = FormStorage::directory(realpath($directory), realpath($this->root));
-        self::assertFileExists($storage . '/' . $id . '.json');
+        self::assertFileExists($storage . '/mail.sqlite');
+        self::assertFileDoesNotExist($storage . '/' . $id . '.json');
+        self::assertSame($values['email'], (new FormEntries($storage))->read($id)['answers'][0]['value']);
 
         $handle = $client->prepare($path, $values);
         curl_setopt($handle, CURLOPT_HTTPHEADER, ['Accept: application/json']);

@@ -18,7 +18,7 @@ final class ActivityTest extends SiteTest
 
     private function sqlite(): PDO
     {
-        return new PDO('sqlite:' . $this->home . '/state/database.sqlite');
+        return new PDO('sqlite:' . $this->home . '/state/system.sqlite');
     }
 
     private function read(Client $client, string $section, array $args = []): array
@@ -53,7 +53,7 @@ final class ActivityTest extends SiteTest
         $client->files('create_node', ['id'=>'/','type'=>'file','text'=>'notes.txt']);
         $client->files('save_content', ['id'=>'notes.txt', 'content'=>base64_encode('saved'), 'revision'=>hash('sha256','')]);
         $deleted = $client->files('delete_node', ['id'=>'notes.txt']);
-        self::assertFileDoesNotExist($state . '/database.sqlite');
+        self::assertFileDoesNotExist($state . '/system.sqlite');
         self::assertFileExists($state . '/account.json');
         self::assertCount(2, glob($state . '/history-*/*/info.json'));
         $history = $this->read($client, 'history')['rows'];
@@ -120,7 +120,7 @@ final class ActivityTest extends SiteTest
         self::assertSame([$match], $this->read($site,'trash',['from'=>$match['at'],'q'=>'chapter2.txt'])['rows']);
         $site->request('?route=activity', ['action'=>'purge','id'=>$match['id']]);
         self::assertSame([], $this->read($site,'history',['q'=>'chapter2.txt'])['rows']);
-        self::assertFileDoesNotExist($this->home . '/state/database.sqlite');
+        self::assertFileDoesNotExist($this->home . '/state/system.sqlite');
     }
 
     public function testRecentImageEditsWithoutSqlite(): void
@@ -148,7 +148,7 @@ final class ActivityTest extends SiteTest
         $state = $this->home . '/state';
         mkdir($state,0700);
         $contents = str_repeat('damaged database', 100);
-        file_put_contents($state . '/database.sqlite', $contents);
+        file_put_contents($state . '/system.sqlite', $contents);
         $client = $this->server();
         $client->login($this->password);
         $page = $client->request('?route=server&view=bookmarks');
@@ -157,7 +157,7 @@ final class ActivityTest extends SiteTest
         $client->files('create_node',['id'=>'scratch','type'=>'file','text'=>'test.txt']);
         $client->files('delete_node',['id'=>'scratch/test.txt']);
         self::assertSame('scratch/test.txt', $this->read($client,'history')['rows'][0]['path']);
-        self::assertSame($contents, file_get_contents($state . '/database.sqlite'));
+        self::assertSame($contents, file_get_contents($state . '/system.sqlite'));
         $client->request('?route=logout', [], 302);
     }
 
@@ -241,9 +241,9 @@ final class ActivityTest extends SiteTest
             self::assertStringNotContainsString($secret, $logs);
         }
         $db = $this->sqlite();
-        self::assertSame(3, $db->query('PRAGMA user_version')->fetchColumn());
+        self::assertSame(4, $db->query('PRAGMA user_version')->fetchColumn());
         self::assertSame(1, $db->query("SELECT count(*) FROM sqlite_master WHERE type='index' AND name='activity_errors'")->fetchColumn());
-        self::assertSame(0, fileperms($this->home . '/state/database.sqlite') & 0077);
+        self::assertSame(0, fileperms($this->home . '/state/system.sqlite') & 0077);
         $db->exec('UPDATE activity_logs SET at=1');
         $client->request('?route=activity', ['action'=>'retention','days'=>0],400);
         $client->request('?route=activity', ['action'=>'retention','days'=>7]);
@@ -257,9 +257,15 @@ final class ActivityTest extends SiteTest
         $client = $this->signedIn();
         $client->request('?route=activity', ['action'=>'bookmark','id'=>'scratch']);
         $db = $this->sqlite();
-        $db->exec('DROP INDEX activity_errors; DELETE FROM schema_migrations WHERE version=3; PRAGMA user_version=2');
+        $db->exec('DROP INDEX activity_errors; DROP INDEX activity_time; DELETE FROM schema_migrations WHERE version>=3; PRAGMA user_version=2');
+        $users = new PDO('sqlite:' . $this->home . '/state/users.sqlite');
+        $users->exec('DROP INDEX history_time; DROP INDEX history_lookup;
+            CREATE INDEX history_lookup ON history(scope,action,at); PRAGMA user_version=2');
         self::assertSame('scratch', $this->read($client, 'bookmarks')['rows'][0]['path']);
-        self::assertSame(3, $db->query('PRAGMA user_version')->fetchColumn());
+        self::assertSame(4, $db->query('PRAGMA user_version')->fetchColumn());
+        self::assertSame(3, $users->query('PRAGMA user_version')->fetchColumn());
+        self::assertSame(1, $users->query("SELECT count(*) FROM sqlite_master WHERE type='index' AND name='history_time'")->fetchColumn());
+        self::assertSame(1, $db->query("SELECT count(*) FROM sqlite_master WHERE type='index' AND name='activity_time'")->fetchColumn());
         self::assertSame(1, $db->query("SELECT count(*) FROM sqlite_master WHERE type='index' AND name='activity_errors'")->fetchColumn());
     }
 

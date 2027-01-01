@@ -5,7 +5,7 @@
         position: sticky; top: 0; z-index: 2; background: var(--paper); border-radius: 8px;
         &:not(:empty) { padding: 12px; border: 1px solid var(--line); }
     }
-    textarea, pre, select, input { max-width: 100%; min-width: 0; }
+    :is(textarea, pre, select, input) { max-width: 100%; min-width: 0; }
     button { white-space: normal; max-width: 100%; }
     textarea {
         box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; color: inherit;

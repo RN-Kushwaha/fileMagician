@@ -12,10 +12,9 @@
 #tools .libraryFilters select {
     --select-end-space: 17px;
     padding-inline-end: var(--select-end-space);
-    background-position: right 3px center;
+    --select-inset: 3px;
     background-size: 12px;
     text-overflow: ellipsis;
-    &:dir(rtl) { background-position: left 3px center; }
 }
 #tools #libraryAdd { color: var(--accent); }
 #tools #libraryAdd:is(:hover, [aria-expanded=true]) { background: var(--wash); }

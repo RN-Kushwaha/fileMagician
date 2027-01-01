@@ -46,6 +46,17 @@ final class SchemaChanges
 
     public static function plan(array $structure, array $input): string
     {
+        return self::commands($structure, $input, 'mysql')[0] . ';';
+    }
+
+    public static function commands(array $structure, array $input, string $driver): array
+    {
+        $mysql = $driver === 'mysql';
+        $quote = $mysql ? MySqlBrowser::quote(...) : TableData::identifier(...);
+        $schema = $quote($structure['schema']);
+        $table = $quote($structure['table']);
+        $qualified = "$schema.$table";
+        $byName = array_column($structure['indexes'], null, 'name');
         $revision = $input['revision'] ?? null;
         if (!isset($structure['revision'])) throw new RuntimeException('Schema editing is unavailable for this table or server version.', 400);
         if ($revision !== $structure['revision']) throw new RuntimeException('Table structure changed. Refresh Structure and review the batch again.', 409);
@@ -67,11 +78,14 @@ final class SchemaChanges
                 throw new RuntimeException('Invalid schema change.', 400);
             }
             $name = self::name($change['name'] ?? null);
-            $quoted = MySqlBrowser::quote($name);
+            if ($driver === 'pgsql' && (strlen($name) > 63 || strlen(is_string($change['target'] ?? null) ? $change['target'] : '') > 63)) {
+                throw new RuntimeException('PostgreSQL identifiers support up to 63 bytes.', 400);
+            }
+            $quoted = $quote($name);
             if ($kind === 'addColumn') {
                 self::available($name, [...$original, ...$columns]);
                 $type = $change['type'] ?? null;
-                if (!in_array($type, self::TYPES, true)) throw new RuntimeException('Choose a supported column type.', 400);
+                if (!in_array($type, $structure['columnTypes'] ?? self::TYPES, true)) throw new RuntimeException('Choose a supported column type.', 400);
                 $columns[] = $name;
                 $columnChanges[] = "ADD COLUMN $quoted $type NULL";
             } elseif ($kind === 'renameColumn' || $kind === 'dropColumn') {
@@ -86,7 +100,7 @@ final class SchemaChanges
                     $target = self::name($change['target'] ?? null);
                     self::available($target, [...$original, ...$columns]);
                     $columns[$position] = $target;
-                    $columnChanges[] = "RENAME COLUMN $quoted TO " . MySqlBrowser::quote($target);
+                    $columnChanges[] = "RENAME COLUMN $quoted TO " . $quote($target);
                 }
             } elseif ($kind === 'addIndex') {
                 $newIndexes[] = $change;
@@ -97,13 +111,29 @@ final class SchemaChanges
                 if ($kind === 'dropIndex') {
                     unset($indexes[$position]);
                     $droppedIndexes[] = $name;
-                    $indexChanges[] = $name === 'PRIMARY' ? 'DROP PRIMARY KEY' : "DROP INDEX $quoted";
+                    $index = $byName[$name];
+                    if ($index['locked'] ?? false) throw new RuntimeException('This index belongs to a table constraint.', 400);
+                    $indexChanges[] = match (true) {
+                        $mysql => $name === 'PRIMARY' ? 'DROP PRIMARY KEY' : "DROP INDEX $quoted",
+                        isset($index['constraint']) => "ALTER TABLE $qualified DROP CONSTRAINT " . $quote($index['constraint']),
+                        default => "DROP INDEX $schema.$quoted",
+                    };
                 } else {
                     if ($name === 'PRIMARY') throw new RuntimeException('The primary key cannot be renamed.', 400);
                     $target = self::name($change['target'] ?? null);
                     self::available($target, [...$existingIndexes, ...$indexes, 'PRIMARY']);
                     $indexes[$position] = $target;
-                    $indexChanges[] = "RENAME INDEX $quoted TO " . MySqlBrowser::quote($target);
+                    $index = $byName[$name];
+                    if (($index['locked'] ?? false) || ($index['primary'] ?? false)) throw new RuntimeException('This index cannot be renamed.', 400);
+                    $new = $quote($target);
+                    if ($driver === 'sqlite') {
+                        if (empty($index['simple'])) throw new RuntimeException('Only ordinary SQLite column indexes can be renamed.', 400);
+                        $parts = array_map(static fn($col) => $quote($col['name']) . ' COLLATE ' . $quote($col['collation']) . ($col['descending'] ? ' DESC' : ''), $index['columns']);
+                        $indexChanges[] = 'CREATE ' . ($index['unique'] ? 'UNIQUE ' : '') . "INDEX $schema.$new ON $table (" . implode(', ', $parts) . ')';
+                        $indexChanges[] = "DROP INDEX $schema.$quoted";
+                    } else {
+                        $indexChanges[] = $mysql ? "RENAME INDEX $quoted TO $new" : "ALTER INDEX $schema.$quoted RENAME TO $new";
+                    }
                 }
             }
         }
@@ -131,19 +161,28 @@ final class SchemaChanges
             foreach ($parts as $part) {
                 $part = self::existing($columns, $part);
                 if (isset($ordered[$part])) throw new RuntimeException('An index cannot list the same column twice.', 400);
-                $ordered[$part] = MySqlBrowser::quote($part);
+                $ordered[$part] = $quote($part);
             }
             $indexes[] = $name;
+            if (!$mysql) {
+                if ($type === 'primary' && $driver === 'sqlite') throw new RuntimeException('Changing a SQLite primary key requires a table rebuild.', 400);
+                $clause = $type === 'primary' ? "ALTER TABLE $qualified ADD PRIMARY KEY"
+                    : 'CREATE ' . ($type === 'unique' ? 'UNIQUE ' : '') . 'INDEX '
+                        . ($driver === 'sqlite' ? "$schema." : '') . $quote($name) . ' ON ' . ($driver === 'sqlite' ? $table : $qualified);
+                $additions[] = $clause . ' (' . implode(', ', $ordered) . ')';
+                continue;
+            }
             $clause = match ($type) {
                 'primary' => 'ADD PRIMARY KEY',
-                'unique' => 'ADD UNIQUE INDEX ' . MySqlBrowser::quote($name),
-                'index' => 'ADD INDEX ' . MySqlBrowser::quote($name),
+                'unique' => 'ADD UNIQUE INDEX ' . $quote($name),
+                'index' => 'ADD INDEX ' . $quote($name),
             };
             $additions[] = $clause . ' (' . implode(', ', $ordered) . ')';
         }
 
-        $qualified = MySqlBrowser::quote($structure['schema']) . '.' . MySqlBrowser::quote($structure['table']);
-        return "ALTER TABLE $qualified\n    " . implode(",\n    ", [...$indexChanges, ...$columnChanges, ...$additions]) . ';';
+        if ($mysql) return ["ALTER TABLE $qualified\n    " . implode(",\n    ", [...$indexChanges, ...$columnChanges, ...$additions])];
+        $alter = array_map(static fn($clause) => "ALTER TABLE $qualified $clause", $columnChanges);
+        return [...$indexChanges, ...$alter, ...$additions];
     }
 
     private static function once(array &$touched, string $name): void

@@ -9,7 +9,7 @@
     padding: 3px 6px;
     border-block-end: 1px solid var(--line);
     background: var(--database-raised);
-    .databaseConnectionSearch { width: min(270px, 65%); min-width: 0; }
+    .dbSearch { width: min(270px, 65%); min-width: 0; }
     input { min-height: 27px; }
     > button { flex: none; }
 }
@@ -83,7 +83,7 @@
         form { gap: 5px; }
         footer { gap: 4px; }
         button { min-height: 25px; padding: 2px 7px; font-size: 12px; }
-        .databaseRowField {
+        .dbRowField {
             grid-template-columns: minmax(0, 1fr) auto;
             padding: 0;
             select { grid-area: 1 / 2; min-height: 26px; }
@@ -108,7 +108,7 @@
 }
 #dbRowFeedback { padding: 6px 12px; }
 #dbRowFeedback:empty { display: none; }
-.databaseRowField {
+.dbRowField {
     display: grid;
     grid-template-columns: minmax(100px, 1fr) minmax(98px, auto) minmax(0, 2fr);
     gap: 6px;
@@ -123,7 +123,7 @@
     span { color: var(--muted); font-size: 12px; }
 }
 @media (max-width: 540px) {
-    .databaseRowField {
+    .dbRowField {
         grid-template-columns: minmax(0, 1fr) minmax(98px, auto);
         textarea { grid-column: 1 / -1; }
     }
@@ -132,8 +132,8 @@
     .databaseQueryToolbar select { max-width: min(27cqw, 180px); }
 }
 @container (max-width: 420px) {
-    .databaseWorkbenchBar .databaseQueryToolbar button { padding-inline: 3px; }
-    .databaseWorkbenchBar .databaseQueryToolbar { gap: 1px; }
+    .dbWorkbenchBar .databaseQueryToolbar button { padding-inline: 3px; }
+    .dbWorkbenchBar .databaseQueryToolbar { gap: 1px; }
     .databaseTab .databaseTabLabel { padding-inline: 3px; }
 }
 @media (max-width: 520px) {

@@ -74,6 +74,12 @@ final class SourceControlPanelTest extends SiteTest
             $page->locator('#inputPassword')->fill($this->password);
             $page->click('[name=signin]')->click('#toggleExplorer')->click('#sidebarSource')->click('#sourceHistory');
             $page->click('#sourceRecords button:text-is("Compare checkpoints")')->click('#compareOlder');
+            self::assertSame(1, $page->evaluate(<<<'JS'
+                () => performance.getEntriesByType('resource').filter(({name}) => {
+                    const params = new URL(name).searchParams;
+                    return params.get('history') === '1' && !params.get('cursor');
+                }).length
+                JS));
             $page->locator('#compareFrom')->selectOption($ids[0]);
             $page->locator('#compareTo')->selectOption($ids[15]);
             $page->setViewportSize(1200, 844);
@@ -83,6 +89,12 @@ final class SourceControlPanelTest extends SiteTest
             self::assertStringContainsString('from=' . $ids[0], $page->evaluate('location.href'));
             $page->reload();
             $page->waitForSelector('.sourceDiffView:not([hidden]) .added:has-text("version 15")');
+            self::assertSame(1, $page->evaluate(<<<'JS'
+                () => performance.getEntriesByType('resource').filter(({name}) => {
+                    const params = new URL(name).searchParams;
+                    return params.has('from') && params.has('to') && !params.has('path');
+                }).length
+                JS));
             self::assertSame($ids[0], $page->locator('#compareFrom')->inputValue());
             self::assertSame($ids[15], $page->locator('#compareTo')->inputValue());
             $page->click('[aria-label="Stack comparison vertically"]');

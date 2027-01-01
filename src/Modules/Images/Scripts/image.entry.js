@@ -11,6 +11,7 @@ import { createIcons, UserRound, FolderPlus, ImagePlus, LogOut, Pipette, Plus, X
 import { Canvas, InteractiveFabricObject, Rect, IText, util } from 'fabric';
 import { byId, fail, notify, request, setStatusDetails, statusSeparator } from '../../../Shared/Scripts/api.js';
 import { closeProfile, startProfile } from '../../Auth/Scripts/profile.js';
+import { startUpdates } from '../../../Shared/Scripts/updates.js';
 import { allowDiscardingDrafts } from '../../../Shared/Scripts/session.js';
 import { startSettingsDrawer } from '../../../Shared/Scripts/systemView.js';
 import { startProjectNotes } from '../../Notes/Scripts/project-notes.js';
@@ -96,6 +97,7 @@ createIcons({icons:{UserRound, FolderPlus, ImagePlus, LogOut, Pipette, Plus, X, 
     Scaling, Wrench, Download, Type, Shapes, Stamp, LayoutTemplate, FileCode, ImageDown, ListChecks, BookmarkPlus,
     RectangleHorizontal, Square, Circle, Heart, Diamond, Triangle, Hexagon, Star}});
 startProfile();
+startUpdates();
 startSettingsDrawer();
 startProjectNotes();
 startSidebarResize(tools);

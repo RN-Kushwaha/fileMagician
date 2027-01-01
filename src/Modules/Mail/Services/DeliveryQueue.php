@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace FileMagician\Modules\Mail\Services;
 
 use FileMagician\Modules\Forms\Repositories\FormEntries;
-use FileMagician\Modules\Forms\Repositories\FormStorage;
+use FileMagician\Modules\Forms\Repositories\SiteDatabase;
 use FileMagician\Modules\Forms\Services\FormActions;
 use FileMagician\Modules\Mail\Providers\FormWebhook;
 use FileMagician\Modules\Mail\Providers\Transport;
@@ -13,50 +13,28 @@ use RuntimeException;
 
 final class DeliveryQueue
 {
-    private const TERMINAL = ['disabled','captured','accepted','failed','uncertain','cancelled'];
+    private readonly SiteDatabase $db;
 
-    public function __construct(private readonly string $dir) {}
-
-    private function path(string $id): string
+    public function __construct(private readonly string $dir)
     {
-        if (!preg_match('/^[a-f0-9]{32}$/D', $id)) throw new RuntimeException('Invalid mail job.', 400);
-        return $this->dir . '/mail-' . $id . '.job';
-    }
-
-    private function contentPath(string $id): string
-    {
-        return $this->path($id) . '.content';
+        $this->db = SiteDatabase::open($dir);
     }
 
     public function get(string $id, bool $withContent = false): array
     {
-        $job = FormStorage::read($this->path($id)) ?? throw new RuntimeException('Mail job no longer exists.', 404);
+        if (!preg_match('/^[a-f0-9]{32}$/D', $id)) throw new RuntimeException('Invalid mail job.', 400);
+        $job = $this->db->get('mail_jobs', $id) ?? throw new RuntimeException('Mail job no longer exists.', 404);
         if ($withContent) {
-            $content = FormStorage::read($this->contentPath($id));
+            $content = $this->db->get('mail_content', $id);
             if (!$content) throw new RuntimeException('Mail content is unavailable.', 503);
             $job += $content;
         }
         return $job;
     }
 
-    private function remove(array $job): bool
-    {
-        if (!@unlink($this->path($job['id']))) return false;
-        @unlink($this->contentPath($job['id']));
-        return true;
-    }
-
-    private function jobs(): iterable
-    {
-        foreach (glob($this->dir . '/mail-*.job', GLOB_NOSORT) ?: [] as $file) {
-            $job = FormStorage::read($file);
-            if ($job) yield $job;
-        }
-    }
-
     private function save(array $job): void
     {
-        FormStorage::save($this->path($job['id']), $job);
+        $this->db->put('mail_jobs', $job['id'], $job);
     }
 
     public function replay(string $id, string $to, string $reference, bool $confirmed): string
@@ -74,9 +52,16 @@ final class DeliveryQueue
     }
 
     public function enqueue(string $to, string $subject, string $text, string $html, string $reference,
-        bool $live, string $simulation = '', string $submission = '', string $action = 'test', array $attachment = [], bool $captureOnly = false, string $replyTo = '', string $subscriber = '', int $notBefore = 0, string $rawMime = '', string $campaign = ''): string
+        bool $live, string $simulation = '', string $submission = '', string $action = 'test', array $attachment = [], bool $captureOnly = false, string $replyTo = '', string $subscriber = '', int $notBefore = 0, string $rawMime = '', string $campaign = '',
+        string $cc = '', string $bcc = ''): string
     {
-        if (!Connections::address($to) || $subject === '' || strlen($subject) > 256 || preg_match('/[\x00-\x1f\x7f]/', $subject)
+        $recipientCount = 1;
+        $group = str_starts_with($action,'compose-') || str_starts_with($action,'reply-');
+        if ($group) {
+            ['to'=>$to,'cc'=>$cc,'bcc'=>$bcc,'recipientCount'=>$recipientCount] = Recipients::normalize($to,$cc,$bcc);
+        }
+        if ((!$group && (!Connections::address($to) || $cc !== '' || $bcc !== ''))
+            || $subject === '' || strlen($subject) > 256 || preg_match('/[\x00-\x1f\x7f]/', $subject)
             || strlen($rawMime) > 349528 || ($rawMime !== '' && !$captureOnly)
             || strlen($text) > (str_starts_with($action, 'form-hook-') ? 1048576 : 65536) || strlen($html) > 65536 || trim($text . $html) === ''
             || !preg_match('//u', $subject . $text . $html)
@@ -89,9 +74,12 @@ final class DeliveryQueue
             || ($decoded = base64_decode($attachment['bytes'], true)) === false || strlen($decoded) > 65536)) {
             throw new RuntimeException('Use an attachment up to 64 KiB with a simple filename.', 400);
         }
-        return FormStorage::locked($this->dir, 'mail.lock', function () use ($campaign, $rawMime, $notBefore, $subscriber, $replyTo, $captureOnly, $attachment, $to, $subject, $text, $html, $reference, $live, $simulation, $submission, $action) {
+        return $this->db->transaction(function () use (
+            $cc, $bcc, $recipientCount, $campaign, $rawMime, $notBefore, $subscriber, $replyTo, $captureOnly,
+            $attachment, $to, $subject, $text, $html, $reference, $live, $simulation, $submission, $action
+        ) {
             $id = $submission === '' ? bin2hex(random_bytes(16)) : substr(hash('sha256', $submission . "\0" . $action), 0, 32);
-            if (is_file($this->path($id))) return $id;
+            if ($this->db->has('mail_jobs', $id)) return $id;
             $settings = Connections::load($this->dir);
             if ($reference === '' && (!$captureOnly || str_starts_with($action, 'form-'))) $reference = $settings[Connections::local() ? 'local' : 'hosted'];
             $connection = $settings['connections'][$reference] ?? null;
@@ -104,31 +92,23 @@ final class DeliveryQueue
                 $mode = $captureOnly || Connections::local() ? 'capture' : 'webhook';
             }
             if ((Connections::liveMode($mode) || $mode === 'webhook') && !$live) {
-                throw new RuntimeException('Confirm live delivery before sending to this address.', 400);
+                throw new RuntimeException('Confirm live delivery before sending to these recipients.', 400);
             }
             if ($notBefore && (str_starts_with($action, 'compose-') || str_starts_with($action, 'reply-'))) {
                 if ($mode === 'disabled') throw new RuntimeException('Choose an enabled connection before scheduling.',409);
                 Connections::requireScheduler($this->dir,$settings,Connections::liveMode($mode));
             }
             if ($mode !== 'capture' && $simulation !== '') throw new RuntimeException('Simulations require capture mode.', 400);
-            $count = 0;
-            foreach ($this->jobs() as $existing) {
-                if (in_array($existing['state'], self::TERMINAL, true) && $existing['created'] < time() - ($settings['retention'] ?? 30) * 86400) {
-                    if ($this->remove($existing)) continue;
-                }
-                ++$count;
-            }
-            if ($count >= 500) throw new RuntimeException('Mail history is full. Clear captures or shorten retention.', 507);
+            $this->pruneJobs($settings);
+            if ($this->db->count('mail_jobs') >= 500) throw new RuntimeException('Mail history is full. Clear captures or shorten retention.', 507);
             $state = $mode === 'disabled' ? 'disabled' : 'queued';
             $detail = $state === 'queued' ? 'Waiting to run.' : ($connection ? 'Connection disabled.' : 'Set up the named connection on this host.');
-            FormStorage::save($this->contentPath($id), compact('text','html','attachment','rawMime'));
-            try {
-                $this->save(compact('id','to','subject','reference','mode','simulation','submission','action','state','detail','campaign')
-                    + ['created'=>time(),'next'=>max(time(), $notBefore),'history'=>[], 'target'=>$reference, 'attempts'=>0, 'replyTo'=>$replyTo, 'subscriber'=>$subscriber]);
-            } catch (\Throwable $error) {
-                @unlink($this->contentPath($id));
-                throw $error;
-            }
+            // Blind recipients belong to the private transport envelope, never the job summary or MIME.
+            $content = compact('text','html','attachment','rawMime');
+            if ($bcc !== '') $content['bcc'] = $bcc;
+            $this->save(compact('id','to','cc','recipientCount','subject','reference','mode','simulation','submission','action','state','detail','campaign')
+                + ['created'=>time(),'next'=>max(time(), $notBefore),'history'=>[], 'target'=>$reference, 'attempts'=>0, 'replyTo'=>$replyTo, 'subscriber'=>$subscriber]);
+            $this->db->put('mail_content', $id, $content);
             return $id;
         });
     }
@@ -137,8 +117,10 @@ final class DeliveryQueue
     {
         $settings = Connections::load($this->dir);
         $now = time();
-        $candidates = $id ? [$this->get($id)] : iterator_to_array($this->jobs(), false);
-        if (!$id) usort($candidates, static fn($a,$b) => [$a['next'],$a['created']] <=> [$b['next'],$b['created']]);
+        $candidates = $id ? [$this->get($id)] : array_map(
+            static fn($payload) => json_decode($payload, true, 24, JSON_THROW_ON_ERROR),
+            $this->db->run("SELECT payload FROM mail_jobs WHERE state IN ('queued','retry','attempting') ORDER BY next,created,id")
+                ->fetchAll(\PDO::FETCH_COLUMN));
         foreach ($candidates as $job) {
             if ($job['state'] === 'attempting' && $job['lease'] < $now) {
                 $job['state'] = 'uncertain';
@@ -150,8 +132,7 @@ final class DeliveryQueue
             if (!in_array($job['state'], ['queued','retry'], true)) continue;
             $campaign = null;
             if (!empty($job['campaign'])) {
-                $path = $this->dir . '/campaign-' . $job['campaign'] . '.state';
-                $campaign = FormStorage::read($path);
+                $campaign = $this->db->get('campaigns', $job['campaign']);
                 if (!$campaign || $campaign['state'] === 'cancelled') {
                     $job['state'] = 'cancelled';
                     $job['detail'] = 'Campaign cancelled.';
@@ -202,24 +183,30 @@ final class DeliveryQueue
                 continue;
             }
             if ($mode !== 'capture') {
-                $path = $this->dir . '/mail-quota.state';
                 $day = gmdate('Y-m-d');
-                $quota = FormStorage::read($path);
+                $quota = $this->db->get('settings', 'quota');
                 if (($quota['day'] ?? '') !== $day) $quota = ['day'=>$day,'counts'=>[]];
                 $count = $quota['counts'][$job['target']] ?? 0;
-                if ($count >= $connection['daily']) {
+                $cost = $job['recipientCount'] ?? 1;
+                if ($cost > $connection['daily']) {
+                    $job['state'] = 'failed';
+                    $job['detail'] = 'The number of recipients exceeds this connection’s daily limit.';
+                    $this->save($job);
+                    continue;
+                }
+                if ($count + $cost > $connection['daily']) {
                     $job['state'] = 'retry';
                     $job['detail'] = 'Daily sending limit reached. Waiting until midnight UTC.';
                     $job['next'] = strtotime('tomorrow midnight UTC');
                     $this->save($job);
                     continue;
                 }
-                $quota['counts'][$job['target']] = $count + 1;
-                FormStorage::save($path, $quota);
+                $quota['counts'][$job['target']] = $count + $cost;
+                $this->db->put('settings', 'quota', $quota);
             }
             if ($campaign) {
                 $campaign['next'] = $now + $campaign['interval'];
-                FormStorage::save($this->dir . '/campaign-' . $job['campaign'] . '.state', $campaign);
+                $this->db->put('campaigns', $job['campaign'], $campaign);
             }
             if ($mode !== 'webhook' && $mode !== 'brevo') {
                 $domain = substr($connection['from'], strrpos($connection['from'], '@') + 1);
@@ -243,12 +230,12 @@ final class DeliveryQueue
 
     public function run(string $method, ?string $only = null): ?array
     {
-        $claimed = FormStorage::locked($this->dir, 'mail.lock', function () use ($method, $only) {
+        $claimed = $this->db->transaction(function () use ($method, $only) {
             $result = $this->claim($only, $method);
             if (in_array($method, ['cron','worker'], true)) {
-                FormStorage::save($this->dir . '/mail-scheduler.state', ['method'=>$method,'at'=>time(),'live'=>!Connections::local()]);
+                $this->db->put('settings', 'scheduler', ['method'=>$method,'at'=>time(),'live'=>!Connections::local()]);
             }
-            FormStorage::save($this->dir . '/mail-run.state', ['method'=>$method,'at'=>time()]);
+            $this->db->put('settings', 'run', ['method'=>$method,'at'=>time()]);
             return $result;
         });
         if (!$claimed) return $only ? $this->get($only) : null;
@@ -260,7 +247,7 @@ final class DeliveryQueue
         } catch (\Throwable) {
             $result = ['state'=>'uncertain','detail'=>'The transport ended unexpectedly. Review the attempt before sending again.'];
         }
-        return FormStorage::locked($this->dir, 'mail.lock', function () use ($job, $connection, $mode, $result) {
+        return $this->db->transaction(function () use ($job, $connection, $mode, $result) {
             $current = $this->get($job['id']);
             if ($current['state'] !== 'attempting' || $current['lease'] !== $job['lease']) return $current;
             $at = time();
@@ -272,8 +259,8 @@ final class DeliveryQueue
                 $job['provider'] = $mode;
             }
             if (isset($result['mime'])) {
-                $content = FormStorage::read($this->contentPath($job['id']));
-                FormStorage::save($this->contentPath($job['id']), $content + ['mime'=>$result['mime']]);
+                $content = $this->db->get('mail_content', $job['id']);
+                $this->db->put('mail_content', $job['id'], $content + ['mime'=>$result['mime']]);
             }
             $settings = Connections::load($this->dir);
             $fallback = $connection['fallback'];
@@ -299,20 +286,24 @@ final class DeliveryQueue
 
     public function providerEvent(string $provider, string $reference, string $email, string $event): void
     {
-        FormStorage::locked($this->dir, 'mail.lock', function () use ($provider,$reference,$email,$event) {
+        $this->db->transaction(function () use ($provider,$reference,$email,$event) {
             $matches = [];
-            foreach ($this->jobs() as $job) {
+            foreach ($this->db->records('mail_jobs') as $job) {
                 if (($job['provider'] ?? '') === $provider && trim($job['providerId'] ?? '', '<>') === $reference
-                    && $job['state'] === 'accepted' && strcasecmp($email,$job['to']) === 0) $matches[] = $job;
+                    && $job['state'] === 'accepted') {
+                    $envelope = ($job['recipientCount'] ?? 1) > 1 ? $this->get($job['id'],true) : $job;
+                    if (Recipients::includes($envelope,$email)) $matches[] = $job;
+                }
             }
             if (count($matches) !== 1) return;
             $job = $matches[0];
-            if (isset($job['events'][$event])) return;
+            $key = ($job['recipientCount'] ?? 1) > 1 ? $event . '-' . hash('sha256',strtolower($email)) : $event;
+            if (isset($job['events'][$key])) return;
             if (in_array($event,['complained','bounced'],true)) {
                 (new Subscribers($this->dir))->suppress($email,$event,ucfirst($provider));
             }
             $at = time();
-            $job['events'][$event] = $at;
+            $job['events'][$key] = $at;
             $detail = ucfirst($provider) . ' reported ' . $event . '.';
             $job['history'][] = ['state'=>$event,'at'=>$at,'detail'=>$detail];
             $job['detail'] = $detail;
@@ -322,7 +313,7 @@ final class DeliveryQueue
 
     public function change(string $id, string $action): void
     {
-        FormStorage::locked($this->dir, 'mail.lock', function () use ($id, $action) {
+        $this->db->transaction(function () use ($id, $action) {
             $job = $this->get($id);
             if ($action === 'cancel' && in_array($job['state'], ['queued','retry'], true)) {
                 $job['state'] = 'cancelled';
@@ -349,23 +340,66 @@ final class DeliveryQueue
     public function summary(): array
     {
         $jobs = [];
-        foreach ($this->jobs() as $job) {
-            $jobs[] = $job;
+        foreach ($this->db->run('SELECT payload FROM mail_jobs ORDER BY created DESC,id') as $row) {
+            $jobs[] = json_decode($row['payload'], true, 24, JSON_THROW_ON_ERROR);
         }
-        usort($jobs, static fn($a,$b) => $b['created'] <=> $a['created']);
-        return ['jobs'=>$jobs,'lastRun'=>FormStorage::read($this->dir . '/mail-run.state'),
-            'scheduler'=>FormStorage::read($this->dir . '/mail-scheduler.state')];
+        return ['jobs'=>$jobs,'lastRun'=>$this->db->get('settings', 'run'),
+            'scheduler'=>$this->db->get('settings', 'scheduler')];
     }
 
     public function clear(bool $finished = false): void
     {
-        FormStorage::locked($this->dir, 'mail.lock', function () use ($finished) {
-            $states = $finished ? ['accepted','cancelled','disabled','failed'] : ['captured'];
-            foreach ($this->jobs() as $job) {
-                if (in_array($job['state'], $states, true) && !$this->remove($job)) {
-                    throw new RuntimeException('Could not clear mail history.', 503);
+        $states = $finished ? ['accepted','cancelled','disabled','failed'] : ['captured'];
+        $placeholders = implode(',', array_fill(0, count($states), '?'));
+        $this->db->run("DELETE FROM mail_jobs WHERE state IN ($placeholders)", $states);
+    }
+
+    private function pruneJobs(array $settings): int
+    {
+        // Never expire an in-flight or uncertain delivery. Bodies cascade from deleted jobs.
+        return $this->db->run("DELETE FROM mail_jobs WHERE (state='captured' AND created<?)
+            OR (state IN ('disabled','accepted','failed','cancelled') AND created<?)",
+            [time()-86400*($settings['captureDays'] ?? 7),time()-86400*($settings['retention'] ?? 30)])->rowCount();
+    }
+
+    public function prune(bool $daily = false): int
+    {
+        if ($daily && ($this->db->get('settings','cleanup')['at'] ?? 0) > time()-86400) return 0;
+        return $this->db->transaction(function () use ($daily) {
+            $now = time();
+            $last = $this->db->get('settings','cleanup');
+            if ($daily && ($last['at'] ?? 0) > $now-86400) return 0;
+            $settings = $this->db->get('settings','settings') ?? [];
+            $removed = $this->pruneJobs($settings);
+            $removed += $this->db->run('DELETE FROM submission_limits WHERE expires<=?', [$now])->rowCount();
+            $removed += $this->db->run('DELETE FROM reply_limits WHERE expires<=?', [$now])->rowCount();
+
+            // Walk a bounded page of links per pass. Campaign unsubscribe links never expire.
+            $links = $this->db->run('SELECT id,payload FROM subscription_links WHERE id>? ORDER BY id LIMIT 1000',
+                [$last['cursor'] ?? ''])->fetchAll();
+            foreach ($links as $link) {
+                $record = json_decode($link['payload'], true, 24, JSON_THROW_ON_ERROR);
+                if ($record['kind'] === 'verify' && $record['expires'] > 0 && $record['expires'] <= $now) {
+                    $removed += (int)$this->db->remove('subscription_links', $link['id']);
                 }
             }
+            if (!empty($settings['submissionDays'])) {
+                $pending = [];
+                foreach ($this->db->records('mail_jobs') as $job) {
+                    if (in_array($job['state'], ['queued','retry','attempting','uncertain'], true)) $pending[$job['submission']] = true;
+                }
+                $before = sprintf('%010d-', $now-86400*$settings['submissionDays']);
+                $ids = $this->db->run('SELECT id FROM entries WHERE read=1 AND id<? AND NOT EXISTS
+                    (SELECT 1 FROM intake WHERE intake.id=entries.id) ORDER BY id', [$before])->fetchAll(\PDO::FETCH_COLUMN);
+                $entries = new FormEntries($this->dir);
+                foreach ($ids as $id) {
+                    if (isset($pending[$id]) || !empty($this->db->get('mail_threads', $id)['draft'])) continue;
+                    $entries->change($id . '-read', 'delete');
+                    ++$removed;
+                }
+            }
+            $this->db->put('settings','cleanup',['at'=>$now, 'cursor'=>count($links) === 1000 ? end($links)['id'] : '']);
+            return $removed;
         });
     }
 
@@ -384,19 +418,16 @@ final class DeliveryQueue
     public function materializeIntake(?string $only = null): ?string
     {
         if ($only !== null && !preg_match('/^\d{10}-[a-f0-9]{24}$/D', $only)) return null;
-        $paths = $only === null ? (glob($this->dir . '/mail-intake-*.intent') ?: [])
-            : [$this->dir . '/mail-intake-' . $only . '.intent'];
-        foreach (array_slice($paths, 0, 5) as $path) {
-            if (!is_file($path)) continue;
-            $job = FormStorage::locked($this->dir, 'limits', function () use ($path) {
-                $intent = FormStorage::read($path);
+        $ids = $only === null ? $this->db->run('SELECT id FROM intake ORDER BY id LIMIT 5')->fetchAll(\PDO::FETCH_COLUMN) : [$only];
+        foreach ($ids as $id) {
+            $job = $this->db->transaction(function () use ($id) {
+                $intent = $this->db->get('intake', $id);
                 if ($intent === null) return null;
-                $id = substr(basename($path), strlen('mail-intake-'), -strlen('.intent'));
                 $entries = new FormEntries($this->dir);
                 $entry = $entries->read($id) ?? $entries->read($id . '-read');
                 if (!$entry) {
                     // Receipt was interrupted before commit or the owner removed it.
-                    @unlink($path);
+                    $this->db->remove('intake', $id);
                     return null;
                 }
                 if (isset($intent['actions'])) {
@@ -409,8 +440,8 @@ final class DeliveryQueue
                             if ($error->getCode() === 507) return null;
                             throw $error;
                         }
-                        if ($intent['actions']) FormStorage::save($path, $intent);
-                        else @unlink($path);
+                        if ($intent['actions']) $this->db->put('intake', $id, $intent);
+                        else $this->db->remove('intake', $id);
                     }
                     return $job;
                 }
@@ -427,7 +458,7 @@ final class DeliveryQueue
                     if ($error->getCode() === 507) return null; // Free queue capacity before importing more intake work.
                     throw $error;
                 }
-                @unlink($path);
+                $this->db->remove('intake', $id);
                 return $job;
             });
             if ($job !== null) return $job;

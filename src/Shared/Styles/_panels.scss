@@ -16,9 +16,11 @@
     --menu-surface: color-mix(in srgb, var(--surface) 52%, var(--paper));
     color: var(--ink);
     background: var(--menu-surface);
-    box-shadow: 0 3px 8px #08112514, 0 18px 48px #08112528;
 }
-[data-mode=dark] :is(.menu, #settingsDrawer) { box-shadow: 0 3px 10px #0004, 0 18px 48px #0006; }
+:is(.menu, #settingsDrawer, #notesPanel, .noteConfirmation) {
+    box-shadow: 0 3px 8px #08112514, 0 18px 48px #08112528;
+    [data-mode=dark] & { box-shadow: 0 3px 10px #0004, 0 18px 48px #0006; }
+}
 .menu {
     position: fixed;
     inset: auto;

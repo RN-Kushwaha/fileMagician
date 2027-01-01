@@ -1,12 +1,12 @@
 .mailWorkspace pre {
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
     max-height: 28rem;
     overflow: auto;
 }
 
 #mailPreviewHtml {
     width: 100%;
+    box-sizing: border-box;
     height: 24rem;
     background: white;
     border: 1px solid var(--line);
@@ -16,19 +16,4 @@
     width: min(100%, 375px);
 }
 
-#mailJobs, #mailCaptured, #mailChecks {
-    padding-inline-start: 1.25rem;
-}
-
-#mailMode {
-    padding-inline: 8px;
-}
-
-.mailWorkspace button {
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
-
-.mailWorkspace :is(p, ul, ol) {
-    max-width: 100%;
-}
+#mailChecks { padding-inline-start: 1.25rem; }

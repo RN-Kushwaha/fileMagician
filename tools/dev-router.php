@@ -43,7 +43,7 @@ if ($path !== '/_dev/terminal-auth') {
         && str_starts_with($file, $public . '/assets/') && is_file($file)
         && preg_match('/\.(css|js|png|jpe?g|gif|avif|ico|svg|mp4|ogv|webm|webp|woff2)$/iD', $file))) return false;
     // Missing assets get plain 404s; all application routes use the dispatcher.
-    if (!str_starts_with($path, '/api/') && !str_starts_with($path, '/files/') && !str_starts_with($path, '/review/') && !str_starts_with($path, '/image/') && ($decodedPath === '/assets'
+    if (!preg_match('~^/(?:project/[^/]+/)?(?:stage/[a-f0-9]{32}/)?(?:api|files|review|image|database)/~', $path) && ($decodedPath === '/assets'
         || str_starts_with($decodedPath, '/assets/')
         || preg_match('~\.(?:avif|bmp|css|gif|ico|jpe?g|js|json|map|mjs|mp[34]|ogg|otf|pdf|png|svg|ttf|wasm|webm|webp|woff2?)$~iD', $decodedPath))) {
         header_remove('X-Powered-By');
@@ -53,6 +53,7 @@ if ($path !== '/_dev/terminal-auth') {
     }
     $_SERVER['SCRIPT_NAME'] = '/index.php';
     unset($_SERVER['PATH_INFO']);
+    require_once __DIR__ . '/release-version.php';
     require __DIR__ . '/../public/index.php';
     exit;
 }

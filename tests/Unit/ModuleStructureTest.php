@@ -55,7 +55,7 @@ final class ModuleStructureTest extends TestCase
         self::assertEqualsCanonicalizing(['files','uploads','source','activity','server','databaseApi','formInbox','releaseApi','assistant'],
             $access('writesProject'));
         self::assertEqualsCanonicalizing(['manager','image','server','database','mail','releases'], $access('redirectToProjects'));
-        self::assertEqualsCanonicalizing(['login','logout','session','projects','builderMedia','builder','builderDraft','notes'],
+        self::assertEqualsCanonicalizing(['login','logout','session','updates','projects','builderMedia','builder','builderDraft','notes'],
             array_values(array_diff(array_keys($routes), $access('requiresProject'))));
     }
 

@@ -37,7 +37,7 @@ final class DatabaseTest extends SiteTest
         self::assertSame(['connections'=>[['id'=>'env-0', 'name'=>'Site database', 'schema'=>'site_schema']]], json_decode($body, true));
         $site->request($endpoint, ['operation'=>'tables', 'connection'=>'5'], 404);
         $site->request($endpoint, ['operation'=>'test', 'host'=>'invalid host'], 400);
-        foreach (['SHOW TABLES', 'SELECT * FROM records; SELECT * FROM records', 'SELECT COUNT(*) FROM records'] as $sql) {
+        foreach (['SHOW TABLES', 'SELECT * FROM records; SELECT * FROM records', 'SELECT COUNT(*) FROM records INTO OUTFILE \'x\''] as $sql) {
             $site->request($endpoint, ['operation'=>'query', 'connection'=>'env-0', 'sql'=>$sql], 400);
         }
         $site->request($endpoint, ['operation'=>'write'], 400);
@@ -177,6 +177,12 @@ final class DatabaseTest extends SiteTest
             [$id] = $rows['rowIds'];
             self::assertMatchesRegularExpression('/^[0-9]+$/D', $id);
             self::assertSame([[$id, 'Original', 'default note', '8']], $rows['rows']);
+            $join = ['operation'=>'query','connection'=>'env-1',
+                'sql'=>"SELECT users.name, no_key.name FROM users LEFT JOIN no_key ON users.name = no_key.name WHERE users.name = 'Original'"];
+            $joined = json_decode($site->request($api, $join), true);
+            self::assertSame([['Original',null]],$joined['rows']);
+            self::assertFalse($joined['previewOnly']);
+            self::assertNotEmpty(json_decode($site->request($api, $join + ['explain'=>'1']), true)['steps']);
             $identity = ['id'=>$id];
             $before = json_decode($site->request($api, $form + $identity + ['action'=>'edit']), true);
             self::assertTrue($before['columns'][0]['auto']);

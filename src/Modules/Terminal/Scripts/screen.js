@@ -4,6 +4,12 @@
  */
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import terminalCss from '@xterm/xterm/css/xterm.css?inline';
+
+// Load the vendor rules once with the lazy terminal, before measuring the first pane.
+const terminalStyles = new CSSStyleSheet();
+terminalStyles.replaceSync(terminalCss);
+document.adoptedStyleSheets.push(terminalStyles);
 
 const clean = text => text.replace(/\r\n?/g,'\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g,'�');
 const segmenter = new Intl.Segmenter(undefined,{granularity:'grapheme'});

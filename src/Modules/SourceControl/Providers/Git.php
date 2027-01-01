@@ -13,10 +13,11 @@ final class Git
     private array $env = [];
     private string $parent = '';
     private const REF = 'refs/heads/checkpoints';
+    private const BATCH_SIZE = 16;
 
     public function __construct(private string $dir) {}
 
-    private function run(array $args, $input = null, $output = null): string
+    private function run(array $args, $input = null, $output = null, array $descriptors = []): string
     {
         $env = $this->env + [
             'PATH'=>getenv('PATH') ?: '/usr/bin:/bin', 'LC_ALL'=>'C',
@@ -25,7 +26,7 @@ final class Git
             'GIT_COMMITTER_NAME'=>'FileMagician', 'GIT_COMMITTER_EMAIL'=>'workspace@localhost',
         ];
         $process = @proc_open(['git', '--git-dir=' . $this->dir, '-c', 'core.hooksPath=/dev/null', ...$args],
-            [0=>$input ?? ['file','/dev/null','r'], 1=>$output ?? ['pipe','w'], 2=>['file','/dev/null','w']], $pipes, '/', $env);
+            [0=>$input ?? ['file','/dev/null','r'], 1=>$output ?? ['pipe','w'], 2=>['file','/dev/null','w'], ...$descriptors], $pipes, '/', $env);
         if (!$process) throw new RuntimeException('Git could not start.', 503);
         $result = '';
         if ($output === null) {
@@ -47,12 +48,17 @@ final class Git
         }
     }
 
-    public function baseline(): array
+    /** History needs the trusted head for reachability, but does not need the entire tree. */
+    public function loadHead(): void
     {
         $ref = $this->dir . '/' . self::REF;
-        if (!is_file($ref) && !is_file($this->dir . '/packed-refs')) return ['id'=>'','message'=>'','files'=>[]];
+        if (!is_file($ref) && !is_file($this->dir . '/packed-refs')) return;
         $this->parent = trim($this->run(['rev-parse',self::REF]));
-        return $this->checkpoint($this->parent);
+    }
+
+    public function baseline(): array
+    {
+        return $this->parent === '' ? ['id'=>'','message'=>'','files'=>[]] : $this->checkpoint($this->parent);
     }
 
     private function requireCheckpoint(string $id): void
@@ -103,6 +109,26 @@ final class Git
         $this->run(['cat-file','blob',$file['hash']], null, $stream);
     }
 
+    /** Pass only checked, open files to Git. Never ask Git to resolve a workspace path. */
+    private function writeBlobs(array $paths, callable $open): array
+    {
+        $streams = $args = [];
+        try {
+            foreach ($paths as $index => $path) {
+                $streams[] = $open($path);
+                $args[] = '/dev/fd/' . (3 + $index);
+            }
+            $result = count($streams) === 1
+                ? $this->run(['hash-object','-w','--stdin'], $streams[0])
+                : $this->run(['hash-object','-w','--no-filters','--', ...$args], null, null, $streams);
+            $hashes = explode("\n", rtrim($result, "\n"));
+            if (count($hashes) !== count($paths)) throw Checkpoints::conflict();
+            return $hashes;
+        } finally {
+            foreach ($streams as $stream) fclose($stream);
+        }
+    }
+
     public function prepare(string $stage, array $files, array $selected, callable $open, string $message): string
     {
         if (!is_file($this->dir . '/HEAD')) {
@@ -113,19 +139,32 @@ final class Git
             'GIT_ALTERNATE_OBJECT_DIRECTORIES'=>$this->dir . '/objects'];
         if ($this->parent !== '') $this->run(['read-tree',$this->parent]);
         $remove = $add = '';
+        $writes = [];
         foreach ($selected as $path) {
             if (!isset($files[$path])) {
                 $remove .= '0 ' . str_repeat('0', 40) . "\t$path\0";
+            } else {
+                $writes[] = $path;
+            }
+        }
+        $limit = @is_dir('/dev/fd') ? self::BATCH_SIZE : 1;
+        for ($offset = 0; $offset < count($writes); ) {
+            $paths = array_slice($writes, $offset, $limit);
+            try {
+                $hashes = $this->writeBlobs($paths, $open);
+            } catch (RuntimeException $error) {
+                // Git may lack access to descriptor paths. Only immutable, unpublished blobs
+                // can be retried via stdin. Never retry a conflict or a ref update.
+                if (count($paths) === 1 || $error->getCode() !== 503) throw $error;
+                $limit = 1;
                 continue;
             }
-            $stream = $open($path);
-            try {
-                $hash = trim($this->run(['hash-object','-w','--stdin'], $stream));
-            } finally {
-                fclose($stream);
+            foreach ($paths as $index => $path) {
+                $hash = $hashes[$index];
+                if ($hash !== $files[$path]['hash']) throw Checkpoints::conflict();
+                $add .= "100644 $hash\t$path\0";
             }
-            if ($hash !== $files[$path]['hash']) throw Checkpoints::conflict();
-            $add .= "100644 $hash\t$path\0";
+            $offset += count($paths);
         }
         Snapshots::write("$stage/entries", $remove . $add);
         $entries = fopen("$stage/entries", 'rb');

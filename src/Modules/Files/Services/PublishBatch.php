@@ -58,17 +58,27 @@ final class PublishBatch
             'recoveryConflicts'=>$this->state['recoveryConflicts'] ?? []];
     }
 
-    public function preview(string $token): array
+    /** Open immutable blobs under the workspace lock. An unlink cannot change the open snapshot. */
+    public function openPreview(string $token): array
     {
         foreach ($this->state['queue'] as $entry) {
             if ($entry['token'] !== $token || $entry['kind'] !== 'text') continue;
             $live = $this->live($entry['id']);
             $conflict = $live['revision'] !== $entry['before'];
-            return ['content'=>base64_encode(file_get_contents($this->blob($token))),
-                'base'=>isset($entry['baseline']) ? base64_encode(file_get_contents($this->blob($entry['baseline']))) : '',
+            return ['content'=>$this->openBlob($token),
+                'base'=>isset($entry['baseline']) ? $this->openBlob($entry['baseline']) : '',
                 'conflict'=>$conflict];
         }
         throw new RuntimeException('Staged text was not found.', 404);
+    }
+
+    private function openBlob(string $token)
+    {
+        $path = $this->blob($token);
+        if (is_link($path) || !is_file($path) || filesize($path) > 16777216 || !($stream = fopen($path, 'rb'))) {
+            throw new RuntimeException('Staged text is unavailable.', 409);
+        }
+        return $stream;
     }
 
     private function blob(string $token): string

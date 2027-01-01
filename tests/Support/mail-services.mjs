@@ -17,6 +17,7 @@ const smtp = new SMTPServer({
         done();
     },
     onData(stream,session,done) {
+        appendFileSync('recipients.jsonl',JSON.stringify(session.envelope.rcptTo.map(item => item.address)) + '\n');
         stream.on('data',bytes => appendFileSync('accepted.eml',bytes));
         stream.on('end',() => done(null,'Accepted'));
     },
@@ -41,6 +42,13 @@ const web = https(credentials, async (req,res) => {
     if (req.method === 'GET' && req.url === (brevo ? '/v3/account' : '/server')) return send(200);
     if (req.method === 'POST' && req.url === (brevo ? '/v3/smtp/email' : '/email')) {
         const payload = JSON.parse(data);
+        if (payload.Subject === 'Hold provider acknowledgement') {
+            appendFileSync('accepted-pending', 'accepted\n');
+            // Simulate a provider accepting a message before the client loses its connection.
+            const timeout = setTimeout(() => send(200,{MessageID:'held',ErrorCode:0}),10000);
+            res.once('close', () => clearTimeout(timeout));
+            return;
+        }
         if (payload.Subject === 'A scheduled reply') {
             const header = payload.Headers?.find(item => item.Name === 'Message-ID');
             if (!header) return send(400);
@@ -54,6 +62,7 @@ const web = https(credentials, async (req,res) => {
 
 const folders = new Set(['INBOX']);
 let seen = false;
+let moved = false;
 const imap = tls(credentials, socket => {
     let readOnly = false;
     socket.on('error',() => socket.destroy());
@@ -72,7 +81,7 @@ const imap = tls(credentials, socket => {
         else if (cmd.startsWith('LOGIN ')) {
             if (!cmd.includes('fixture-password')) return write(tag + ' NO login');
         } else if (cmd.startsWith('LIST ')) {
-            for (const folder of folders) write('* LIST () "/" "' + folder + '"');
+            for (const folder of folders) write('* LIST (' + (folder === 'Trash' ? '\\Trash' : '') + ') "/" "' + folder + '"');
         } else if (cmd.startsWith('CREATE ')) folders.add(cmd.split('"')[1]);
         else if (cmd.startsWith('RENAME ')) {
             folders.delete(cmd.split('"')[1]);
@@ -84,7 +93,9 @@ const imap = tls(credentials, socket => {
             write('* OK [UIDVALIDITY ' + validity + '] valid');
         } else if (cmd.startsWith('UID SEARCH ')) {
             if (existsSync('interrupt')) return socket.destroy();
-            write('* SEARCH' + (seen && cmd.includes('UNSEEN') ? '' : ' 42'));
+            write('* SEARCH' + (moved || (seen && cmd.includes('UNSEEN')) ? '' : ' 42'));
+        } else if (cmd === 'UID MOVE 42 "Trash"' && !readOnly && folders.has('Trash')) {
+            moved = true;
         } else if (cmd.startsWith('UID FETCH 42 ')) {
             const header = cmd.includes('[HEADER]');
             const content = 'Subject: Service request\r\nFrom: alex@example.invalid\r\nMessage-ID: <reply@example.invalid>\r\nIn-Reply-To: <parent@example.invalid>\r\n\r\n' + (header ? '' : 'Test body\r\n');

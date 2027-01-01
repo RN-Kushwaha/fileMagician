@@ -14,3 +14,7 @@ export function writeLocalPreference(key, value) {
     localStorage.setItem(key, newValue);
     window.dispatchEvent(new StorageEvent('storage', {key, newValue}));
 }
+
+// Scope update checks to this installation when several share an origin.
+export const dailyUpdatesKey = () => 'dailyUpdates.' + document.body.dataset.routeBase;
+export const dailyUpdatesEnabled = () => preference(dailyUpdatesKey(), '1') !== '0';

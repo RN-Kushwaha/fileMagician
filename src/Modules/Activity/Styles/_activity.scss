@@ -54,59 +54,6 @@
         small { grid-column: 2; }
     }
 
-    .activityTableScroll {
-        overflow: auto;
-        margin-top: 4px;
-        border: 1px solid var(--line);
-        border-radius: 7px;
-    }
-    table { table-layout: fixed; font-size: 13px; }
-    .activityColumnMeasure {
-        position: fixed;
-        inset: 0 auto auto 0;
-        visibility: hidden;
-        table-layout: auto;
-        width: max-content;
-        white-space: nowrap;
-    }
-    table :is(th, td) { padding: 4px 10px; vertical-align: middle; border-bottom: 1px solid var(--line); }
-    table th { position: relative; padding-inline-end: 14px; background: var(--paper); color: var(--muted); font-size: 12px; white-space: nowrap; }
-    table td { overflow-wrap: anywhere; }
-    .activitySort {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-        min-height: 24px;
-        padding: 0;
-        border: none;
-        color: inherit;
-        background: transparent;
-        font: inherit;
-        &:hover, th[aria-sort] & { color: var(--accent); }
-        svg { width: 12px; height: 12px; }
-    }
-    .activityColumnGrip {
-        position: absolute;
-        inset: 0 0 0 auto;
-        width: 10px;
-        min-height: 0;
-        padding: 0;
-        border: 0;
-        border-radius: 0;
-        background: transparent;
-        cursor: col-resize;
-        touch-action: none;
-        &::after {
-            content: '';
-            position: absolute;
-            inset: 5px 3px 5px auto;
-            width: 1px;
-            background: var(--line);
-        }
-        &:is(:hover, :focus-visible, :active)::after { width: 2px; background: var(--accent); }
-    }
-    table tbody tr:last-child td { border-bottom: 0; }
-    .activityRecord:hover { background: var(--hover); }
     .activityTimestamp, .activityActions, .activityBadge { white-space: nowrap; }
     .activityTimestamp small { overflow: hidden; text-overflow: ellipsis; }
     .activityActions { display: flex; align-items: center; justify-content: flex-start; gap: 2px; }

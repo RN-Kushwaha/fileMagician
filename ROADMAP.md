@@ -1,5 +1,7 @@
 # fileMagician roadmap
 
+For the next architecture work, start with [File Manager and companion applications](#file-manager-and-companion-applications). The [application boundaries](ARCHITECTURE.md#application-boundaries) define ownership and the [performance budgets](ARCHITECTURE.md#performance-budgets) define the release targets.
+
 ## Forms, email and subscribers
 
 Phase 1 follows milestones P0–P5 in this section.
@@ -183,7 +185,7 @@ Subscriber statuses include **Pending, Active, Unsubscribed, Bounced, Complained
 
 ### 5. Unified inbox and submission management
 
-Expand the current Form inbox into a communication workspace with SQLite storage and a file-based fallback.
+Expand the current Form inbox into a communication workspace with private SQLite storage.
 
 ```text
 ┌──────────────┬──────────────────────┬─────────────────────┐
@@ -266,7 +268,7 @@ Provide an email client inside fileMagician. Users could connect accounts such a
 
 ### 8. SQLite storage and delivery queue
 
-Introduce a shared private storage system for the following records.
+A private SQLite database per site stores the following records.
 
 - Mail accounts
 - Templates and revisions
@@ -278,7 +280,7 @@ Introduce a shared private storage system for the following records.
 - Scheduled messages
 - Suppression lists
 
-A delivery queue would allow failed messages to be retried without losing the original form submission.
+The delivery queue allows failed messages to be retried without losing the original form submission.
 
 | Environment | Processing |
 | --- | --- |
@@ -352,7 +354,7 @@ Prioritize transactional email, form workflows, template design and local testin
 
 ## Implementation notes
 
-The diagram in section 10 shows the original product concept. Its branches describe responsibilities. Save the submission before dispatching mail, keep file storage available when SQLite is missing and route local captures away from live transports. Incoming replies enter through a connected mailbox or webhook and join the conversation in Mail.
+The diagram in section 10 shows the original product concept. Its branches describe responsibilities. Save the submission in SQLite before dispatching mail and route local captures away from live transports. Incoming replies enter through a connected mailbox or webhook and join the conversation in Mail.
 
 | Brainstorm section | Tracker coverage |
 | --- | --- |
@@ -377,7 +379,7 @@ The diagram in section 10 shows the original product concept. Its branches descr
 
 ### Submission storage and delivery recovery
 
-The PHP receiver and Form inbox share private, per-deployment storage keyed by the absolute deployment path. File storage is the default. A new inbox can use SQLite when PDO SQLite is available. Keep draft deletion separate from submission deletion and support portable inbox backups for site moves.
+The PHP receiver and Form inbox share private, per-deployment storage keyed by the absolute deployment path. Mail and forms require PDO SQLite. Keep draft deletion separate from submission deletion and support portable inbox backups for site moves.
 
 | Records | What must remain linked |
 | --- | --- |
@@ -399,7 +401,7 @@ Save the enquiry before contacting any provider. Recover interrupted work withou
 
 ### Phase 1 deployment decisions
 
-- Keep file storage as the default and offer SQLite for empty inboxes. Both storage options support portable backups for site moves. The pre-production scope excludes legacy JSON migration.
+- Use a fresh site database without migrating legacy files. Support portable inbox backups for site moves.
 - Resolve a named connection through the deployed site's owner-only settings. A site can explicitly inherit named connections and environment defaults from its project root. The exported PHP receiver locates settings with the existing absolute-path key. An editor on another subdomain can specify the public site's document root through private host configuration.
 - Bundle PHPMailer for TLS SMTP and MIME. Treat transport acceptance as a handoff. A claim that expires in flight requires operator review. Keep capture jobs out of live transports and require explicit live replay. Intake previews use a durable intent tied to the stored submission.
 - The Phase 1 Mail Catcher can inspect links and captured attachments. Opening a subscription link shows a confirmation prompt. [Deployment and operation](DEPLOY.md#configure-mail-for-an-exported-site)
@@ -492,7 +494,7 @@ See [Page Builder forms on shared hosting](README.md#page-builder-forms-on-share
 | --- | --- | --- | --- |
 | F01 | Form designer | Drag, click or reorder 12 field types. Configure labels, widths, choices, required fields, limits and conditional visibility. | Done |
 | F02 | Submission routing | Contact forms, newsletter blocks and shared footer signups support external URLs or an exported PHP receiver. Preview never submits. | Done |
-| F03 | Hosted capture | The standalone receiver validates fields, applies spam and rate checks and saves JSON outside the web root without a database or shell. | Done |
+| F03 | Hosted capture | The standalone receiver validates fields, applies spam and rate checks and saves submissions in SQLite outside the web root. | Done |
 | F04 | Form inbox | Open a deployed folder in the current workspace, view submissions, filter unread entries, mark read or unread and delete with confirmation. Respect read-only projects. | Done |
 | F05 | Signup export | Download unique newsletter addresses as CSV, excluding contact submissions. Existing records contain no proof of email ownership. | Done |
 
@@ -500,7 +502,7 @@ See [Page Builder forms on shared hosting](README.md#page-builder-forms-on-share
 
 | ID | Feature | Completion criteria | Status |
 | --- | --- | --- | --- |
-| S01 | Optional SQLite storage | Store submissions, answers, timestamps and status by deployed site. Keep private file storage usable on hosts without SQLite. Both the exported receiver and inbox use the selected store. | Done |
+| S01 | SQLite storage | The manager, worker and exported receiver share one private database per deployment for submissions, settings, templates, audiences and delivery data. | Done |
 | S02 | Backup and recovery | Preserve IDs and read state, verify totals, restore backups without duplicates, and document moving a site to a different path. | Done |
 | S03 | Outgoing queue | Save the submission before delivery. Track each action separately, prevent duplicate dispatch on retries, recover interrupted jobs and flag uncertain outcomes for review. | Done |
 | S04 | Shared hosting execution | Support immediate sending, request-triggered retries, manual processing, optional cron and a background worker. Show the active method and last run. Explain timing limits when no scheduler is available. | Done · [Local verification](#phase-1-verification) |
@@ -585,7 +587,7 @@ Review all safeguards in [9. Security and trust](#9-security-and-trust) and appl
 | Content safety | Escape dynamic values for their destination. Sanitize and isolate incoming HTML, block remote images by default and handle attachments safely. |
 | Privacy | Configure retention and deletion for submissions, messages and logs. Preserve necessary suppression records. Document what backups include. |
 | Local testing | Demonstrate capture without external traffic, test invalid inputs and failed delivery, and verify that retries do not duplicate submissions or messages. |
-| Shared hosting | Test a fresh ZIP deployment without Git, shell, cron or SQLite. Test fresh deployments with both storage options, shared layouts, external endpoints and PHP delivery disabled. |
+| Shared hosting | Test a fresh ZIP deployment with PDO SQLite and without Git, shell or cron. Check errors when SQLite is missing, shared layouts, external endpoints and PHP delivery disabled. |
 
 ### Hosted release checks
 
@@ -707,23 +709,258 @@ Use disposable workspaces and synthetic data. Preserve the existing UI, accessib
 
 | ID | Feature | Completion criteria | Status |
 | --- | --- | --- | --- |
-| PERF701 | Automated benchmarks | Run the same fixtures against two release ZIPs. Report first and repeated request timings, peak memory, transfer sizes and the test environment, including OPcache status. | Planned |
-| PERF702 | GitHub Actions checks | Compare pull requests with their base revision, publish the results and flag reproducible regressions using thresholds calibrated on the runner. | Planned |
-| PERF703 | PHP execution and memory budgets | Set and test elapsed-time and peak-memory limits for folder reads, search, ZIP creation and extraction. Report which operation exceeded its budget and by how much. | Planned |
-| PERF704 | Browser profiling | Track heap usage, retained DOM nodes, listeners and long tasks across repeated navigation, editing and comparison sessions. Verify cleanup after closing each tool. | Planned |
-| PERF705 | Large-workspace stress tests | Exercise folders with 5,000, 10,500 and 20,000 entries. Check pagination, sorting, filtering, keyboard navigation, selection and behavior beyond the supported limit. | Planned |
-| PERF706 | Concurrent requests | Measure lock wait times and request latency under simultaneous reads and writes in the same and separate workspaces. Check conflicts, interruption recovery and isolation. | Planned |
+| PERF701 | Automated benchmarks | Run the same fixtures against two release ZIPs. Report first and repeated request timings, peak memory, transfer sizes and the test environment, including OPcache status. | Complete · `make benchmark-compare` runs paired release ZIPs |
+| PERF702 | GitHub Actions checks | Compare pull requests with their base revision, publish the results and flag reproducible regressions using thresholds calibrated on the runner. | Implemented · [PR comparison and artifacts](.github/workflows/performance.yml), first hosted run pending |
+| PERF703 | PHP execution and memory budgets | Set and test elapsed-time and peak-memory limits for folder reads, search, ZIP creation and extraction. Report which operation exceeded its budget and by how much. | Complete · [time and memory budgets](tests/Feature/WorkloadBudgetTest.php) |
+| PERF704 | Browser profiling | Track heap usage, retained DOM nodes, listeners and long tasks across repeated navigation, editing and comparison sessions. Verify cleanup after closing each tool. | Complete · [Chromium cleanup profile](tests/Browser/BrowserProfileTest.php) |
+| PERF705 | Large-workspace stress tests | Exercise folders with 5,000, 10,500 and 20,000 entries. Check pagination, sorting, filtering, keyboard navigation, selection and behavior beyond the supported limit. | Complete · [large folder matrix](tests/Browser/LargeFolderTest.php) |
+| PERF706 | Concurrent requests | Measure lock wait times and request latency under simultaneous reads and writes in the same and separate workspaces. Check conflicts, interruption recovery and isolation. | Complete · [mixed requests](tests/Feature/WorkspaceContentionTest.php) and conflict, quota and recovery checks in `make benchmark` |
 
 ### P8 · Advanced runtime efficiency
 
 | ID | Feature | Completion criteria | Status |
 | --- | --- | --- | --- |
-| PERF801 | Progressive folder rendering | Show usable rows before all pages arrive. Preserve global sorting, filtering, selection and keyboard focus. Discard stale pages after navigation or directory changes. | Planned |
-| PERF802 | Workspace locking | Use P7 contention measurements to shorten lock hold times where safe. Verify concurrent operations preserve atomic writes, quota accounting and recovery. | Planned |
-| PERF803 | Incremental search indexing | Reduce repeat directory scans while detecting additions, edits, moves, deletions and ignore-rule changes. Recheck access and verify indexed results against a fresh scan. | Planned |
-| PERF804 | Thumbnail caching | Reduce repeated image reads and decoding. Verify cache hits, invalidation after replacement, access revocation, memory limits and recovery from damaged entries. | Planned |
-| PERF805 | SQLite queries and indexes | Profile activity, inbox and history queries on large synthetic datasets. Verify query plans, read and write costs, pagination and behavior when SQLite is unavailable. | Planned |
-| PERF806 | Incremental file refresh | Update affected rows and tree branches after file operations. Preserve selection and scroll position, and fall back to a full refresh when the current view cannot be reconciled safely. | Planned |
+| PERF801 | Progressive folder rendering | Show usable rows before all pages arrive. Preserve global sorting, filtering, selection and keyboard focus. Discard stale pages after navigation or directory changes. | Complete · interactive first page, then full sorted snapshot |
+| PERF802 | Workspace locking | Use P7 contention measurements to shorten lock hold times where safe. Verify concurrent operations preserve atomic writes, quota accounting and recovery. | Complete · staging plans, private copies and backup downloads share read access. Live mutations remain exclusive |
+| PERF803 | Incremental search indexing | Reduce repeat directory scans while detecting additions, edits, moves, deletions and ignore-rule changes. Recheck access and verify indexed results against a fresh scan. | Complete · [verified incremental search](tests/Feature/WorkspaceIndexTest.php) skips stable folders containing only non-text files |
+| PERF804 | Thumbnail caching | Reduce repeated image reads and decoding. Verify cache hits, invalidation after replacement, access revocation, memory limits and recovery from damaged entries. | Complete · [warm reads, rewrites and memory](tests/Feature/LargeInputTest.php) and [access and cache recovery](tests/Feature/FilesTest.php) |
+| PERF805 | SQLite queries and indexes | Profile activity, inbox and history queries on large synthetic datasets. Verify query plans, read and write costs, pagination and behavior when SQLite is unavailable. | Complete · [query plans, paging and write costs](tests/Feature/SqlitePerformanceTest.php) |
+| PERF806 | Incremental file refresh | Update affected rows and tree branches after file operations. Preserve selection and scroll position, and fall back to a full refresh when the current view cannot be reconciled safely. | Complete · [mutation and row reuse checks](tests/Browser/RuntimeBudgetTest.php) |
+| PERF807 | Batched schema comparison | Bound each request, preserve per-table access checks and compare the same definitions as individual reads. | Complete · [API parity](tests/Feature/DatabaseToolsTest.php) and [request budget](tests/Browser/DatabaseWorkbenchUiTest.php) |
+| PERF808 | Frontend assets | Reduce initial script requests, packaged JavaScript and shared CSS. Check static dependencies and compressed transfer sizes in the production build. | Complete · [build budgets](tools/asset-budgets.mjs) |
+
+## Performance optimization
+
+Use the [P7 benchmarks](#p7--performance-monitoring-and-regression-prevention) to reproduce the audit findings before starting the [P8 optimizations](#p8--advanced-runtime-efficiency).
+
+### P1 results
+
+Local medians of five warm operations on disposable SQLite databases with PHP 8.5.13 on macOS arm64. Run `make benchmark` in the checkout to repeat the query plans and timings.
+
+| Operation | Previous | Current |
+| --- | ---: | ---: |
+| Activity, first 31 of 50,000 events | 16.27 ms | 0.034 ms |
+| Activity, offset 45,000 | 41.05 ms | 1.23 ms |
+| History, first 31 of 4,000 versions | 1.07 ms | 0.025 ms |
+| Insert and delete 500 Activity events in one transaction | 1.99 ms | 2.83 ms |
+| Inbox, offset 4,900 of 5,000 messages | 29.98 ms | 0.57 ms |
+| Inbox, natural sender sort | 43.35 ms | 35.02 ms |
+
+The time indexes trade extra write cost and storage for faster reads. Chronological inbox pages use SQLite JSON support when available. Text search and natural sender ordering still scan matching content.
+
+Comparing two identical 100-table SQLite schemas fell from 205 HTTP requests to 13. The final three Chromium runs had a median of 80 ms, previously 442 ms. This measures local request overhead. Each database adapter still reads its own catalog per table.
+
+In Chromium, creating a folder in a 100-file directory with another branch expanded took **one listing request**, down from four. The file pane and tree share that response. The [browser test](tests/Browser/RuntimeBudgetTest.php) verifies unchanged DOM rows, scroll position, selection across rename and full refresh for a loaded subtree. Refreshing a large affected folder still reads all its pages.
+
+| Release asset measurement | Previous | Current |
+| --- | ---: | ---: |
+| Shared appearance JavaScript | 23,018 bytes, 8 requests | 15,136 bytes, 5 requests |
+| Initial manager JavaScript including shared scripts | 194,702 bytes, 28 requests | 192,724 bytes, 25 requests |
+| All packaged JavaScript | 5,343,868 bytes | 5,320,570 bytes |
+| Shared stylesheet | 184,990 bytes | 184,727 bytes |
+
+Run `FM_BENCHMARK=1 npm run build` for raw sizes and gzip totals. The production build now enforces at most 26 static JavaScript requests per measured page. The paired release check flagged no repeatable regression for folder reads, search, ZIP creation or extraction.
+
+### P0 results
+
+The [benchmark guide](ARCHITECTURE.md#runtime-performance) covers the two-ZIP comparison, fixed budgets and browser checks. Local measurements used PHP 8.5.13 on macOS arm64 with CLI OPcache off and disposable data. Each timing below is the median of three loopback runs. Use a fresh comparison on the target host before setting deployment expectations.
+
+| Operation | Previous | Current |
+| --- | ---: | ---: |
+| Other root read during staging | 2,560 ms | 4.8 ms |
+| Other root read during backup | 223 ms | 4.9 ms |
+| 5,000 entries, first usable list | 68 ms | 30 ms |
+| 10,500 entries, first usable list | 169 ms | 40 ms |
+| 20,000 entries, first usable list | 420 ms | 52 ms |
+| 20,000 entries, complete list | 420 ms | 410 ms |
+
+Each reader used an independent session and PHP worker sharing private state. Reads started 25 ms into operations on 4,000 files of 4 KiB. These are request times. The underlying jobs still take time and can delay writers. Keep bounded background work and interruption tests in Phase 4.
+
+The Chromium measurements used a 1440 × 900 viewport. The list accepts focus, selection and opening on page one. Select all waits for the validated full listing. The server still scans the directory on each continuation. P1 covers mutation refresh. Incremental indexing remains separate work.
+
+### Audit findings A–E
+
+The initial PHP 8.5 CLI audit used a disposable workspace on macOS arm64 with 4,000 repetitive 4 KiB text files. The table describes behavior before Phase 1. Timings exclude HTTP and hosting overhead. Most figures are medians of three runs. Staging, ZIP creation and the uncached thumbnail were single runs.
+
+| Finding | Cost and impact |
+| --- | --- |
+| **A · Global workspace lock** | Opening a workspace for a non-GET request takes an exclusive `workspace.lock`, even for read-only POSTs such as search. Network calls, sidebar preparation and streaming a ZIP backup can delay unrelated projects sharing the lock. |
+| **B · Git process creation** | A checkpoint launches `git hash-object -w --stdin` for each selected non-deleted file. A separate test of 100 non-writing `git hash-object --stdin` invocations took 1.24 s. This measures subprocess work only and excludes the rest of a checkpoint. |
+| **C · Repeated filesystem scans** | The first quota reservation on saves and uploads scans workspace and private history. Checkpoint status hashes eligible files. Release staging rechecks live files, copies twice and verifies the result. Search can visit 5,000 entries and read 16 MiB per request. |
+| **D · Peak memory** | An uncached 12 MP thumbnail took 49.21 ms and added 47.1 MiB of peak memory. A cache hit took 0.82 ms and added 0.03 MiB. Encoding a 16 MiB text response as Base64 and JSON took about 84 ms and added 42.7 MiB. Concurrent requests multiply that pressure. |
+| **E · Blocking requests** | PHP-FPM workers stay busy while waiting for SQL, AI, IMAP, updates and form delivery. Configured timeouts allow up to 1,800 s for SQL, 40 s for AI, 15 s overall for IMAP and 20 s per release download attempt. Actual wait times were not measured. A form submission can run up to eight immediate delivery jobs. |
+
+For **C**, staging took **2.74 s** including replanning. Separate measurements were 506 ms for ZIP creation, 344 ms for source control status, 268 ms for release planning, 174 ms for a new search term, 17 ms for storage usage and 16 ms for one page of 2,048 folder entries.
+
+### Recommended architecture · PHP only for now
+
+Keep the [modular PHP backend](ARCHITECTURE.md#architecture), existing browser UI, API contracts and standalone ZIP. All four phases use PHP. Shared hosts must be able to run the optimized application without a Rust or Go executable, a new PHP extension or a persistent service.
+
+- **Requests** pass through the existing PHP dispatcher for authentication, CSRF and project access. Module services enforce operation permissions and use the workspace and storage layers for path validation, locking, quotas and recovery.
+- **Expensive operations** use bounded batches, streaming and reusable scan results in those services. Treat optional SQLite indexes as disposable caches. Recheck access and validate current filesystem state before writes.
+- **Long jobs** reuse the same PHP services from a PHP CLI worker where available. On hosts without cron or a worker, let an authorized request advance a bounded batch and report progress. Document that work pauses between requests.
+
+### Where Rust could make the biggest difference
+
+The audit measured PHP only. Consider a separate Rust experiment later if profiling the optimized PHP implementation still shows significant CPU or memory costs.
+
+| Priority | Candidate | What to measure |
+| --- | --- | --- |
+| First | Workspace search and indexing (C) | A single batched scan could reduce per-file PHP work for filtering paths, validating text and matching content. Compare new searches and index rebuilds on large workspaces. |
+| Next | Checkpoint status, release comparisons and storage usage (C) | Compare one pass that collects metadata and hashes eligible files with the optimized PHP scan. Separate time spent processing entries from time waiting on disk. The 17 ms usage scan alone offers little room for process startup. |
+| Conditional | Thumbnails, archives and large responses (D) | Test whether streaming reduces peak memory after caching and concurrency limits are in place. GD and ZIP already use native libraries. Keeping the same Base64 response still incurs encoding and transfer costs. |
+
+Shorter locks (A), fewer Git invocations (B) and bounded external waits (E) remain PHP priorities. Changing languages alone leaves those delays in place.
+
+Any future experiment should start with one read-only operation. Compare end-to-end latency, CPU and combined PHP and helper memory, including startup and data transfer. Require repeatable gains and identical results for permissions, symlinks, project boundaries and quotas. Keep PHP as the fallback, verify any signed helper outside the web root and never automatically replay failed writes.
+
+### Implementation plan
+
+#### 1. Optimize the PHP request path
+
+- [x] Reproduce the A–C baseline on disposable fixtures. Record elapsed time, CPU, peak memory, lock wait and hold times, subprocess counts and time to first response under single and concurrent requests.
+- [x] **A** Share workspace locks for search and replacement previews. Release the workspace lock before mail delivery, mailbox access and streaming a completed ZIP. Test independent and overlapping project roots, atomic writes, quotas and interrupted recovery (PERF706, PERF802).
+- [x] **B** Batch up to 16 authorized file handles per Git hashing process. Verify each hash before publication. Fall back to per-file stdin if descriptor paths are unavailable and retain snapshots without Git.
+- [x] **C** Stream checkpoint directory entries and hash only selected files on save. Reuse the quota walk to count the upload destination's children. Preserve full status scans, folder limits, quota accounting and publish checks.
+- [x] **D** Keep lazy thumbnail requests, limit generation to two workers per installation and recheck the cache after waiting. Verify replacement, corruption, access revocation and memory under load (PERF804).
+- [x] **E** Default editor SELECTs to 30 seconds with explicit overrides up to 1,800 seconds within the profile limit. Verify timeouts and cancellation on SQLite, PostgreSQL, MySQL and MariaDB. See the [deployment notes](DEPLOY.md#building-and-inspecting-queries).
+
+##### Phase 1 measurements for A–C
+
+Local PHP 8.5 on macOS arm64, 4,000 files of 4 KiB each. Search used two loopback PHP servers and separate sessions. Checkpoint saves used distinct file contents and excluded the preceding status request. These measurements do not predict shared-host performance.
+
+| Operation | Before | After |
+| --- | --- | --- |
+| One new-term search, median of three | 198 ms total, 193 ms holding the lock | 187 ms total, 184 ms holding the lock |
+| Two simultaneous searches, median of three pairs | First response at 203 ms, both complete at 427 ms, second lock wait 199 ms | First response at 276 ms, both complete at 276 ms, lock waits below 1 ms |
+| Combined PHP CPU time for the pair and peak memory per request | 425 ms and 2.39 MiB | 547 ms and 2.39 MiB |
+| Save 1, 16 and 100 selected files, one run each | 641, 918 and 2,365 ms | 229, 239 and 450 ms |
+| Save 100 files in Git | 100 hashing processes, 4,100 workspace file opens | 7 hashing processes, 200 workspace file opens |
+| Upload quota and destination checks, median of five | 2 destination walks, 27.6 ms | 1 destination walk, 20.1 ms |
+
+Concurrent searches finished sooner as a pair but used more CPU and delayed the first result. Include both metrics in P7 load tests before increasing search concurrency.
+
+##### Phase 1 checks for D and E
+
+Four local PHP workers requested 12 MP JPEG thumbnails at once. Four requests for the same cold preview dropped from four decodes to one. For distinct images, simultaneous decodes dropped from four to two at about 47 MiB of extra peak memory per decoding worker. The final response took 145 ms versus 95 ms before the cap in this run. Warm previews required no decodes.
+
+On each database engine, test a long SELECT with explicit cancellation and again with a one-second timeout. Check that the handle expires and the next query succeeds. SQLite checks the deadline during scans and after execution. Internal sorting may delay interruption.
+
+#### 2. Optimize PHP workspace scans and indexing
+
+- [x] **C** Benchmark PHP search, storage usage and checkpoint status with and without an optional SQLite metadata index. Include initial indexing, repeated queries, updates and full rebuilds (PERF803).
+- [x] **C** Verify results against fresh scans after external edits, moves, deletions, permission changes and ignore-rule changes. Test recovery from a stale or damaged index and operation without SQLite.
+
+Run `make benchmark` for the [scan comparison](tests/Feature/WorkspaceIndexTest.php). Local PHP 8.5.13 results in milliseconds for 2,000 text files of 8 KiB each follow. Repeat shows the median of five calls. Update rewrites 100 files, then waits for the filesystem clock to advance. Rebuild drops only the test caches. Initial, update and rebuild are single observations with a warm filesystem, including any index writes.
+
+| Operation | Initial | Repeat | Update | Rebuild |
+| --- | ---: | ---: | ---: | ---: |
+| Text search, fresh | 99.5 | 82.6 | 85.5 | 82.2 |
+| Text search, file cache | 86.6 | 50.7 | 50.9 | 84.6 |
+| Text search, SQLite | 93.9 | 49.7 | 56.2 | 91.3 |
+| Storage usage, fresh | 5.1 | 4.6 | 6.2 | 5.1 |
+| Storage usage, SQLite | 13.5 | 11.2 | 15.1 | 13.6 |
+| Snapshot status, fresh | 189.3 | 189.3 | 198.8 | 184.5 |
+| Snapshot status, SQLite | 239.6 | 56.9 | 69.0 | 238.4 |
+
+For PERF803, repeated text search over a folder of 2,000 JPEG filenames took 0.22–0.30 ms with the file cache (previously 25.16 ms) and 0.40–0.46 ms with SQLite (previously 27.96 ms). Each timing is the median of five warm calls in a local run. Both indexes count skipped entries toward the 5,000-entry cap. Folders with possible text matches or subdirectories still need a walk to detect external edits and permission changes.
+
+Repeated status benefits most. SQLite search performs similarly to the existing file cache. Storage already has the size from each required stat, so the indexed variant stays in the benchmark. See [runtime performance](ARCHITECTURE.md#runtime-performance) for validation and fallback behavior.
+
+#### 3. Reduce the cost of large operations
+
+- [x] **C** Profile checkpoint hashing, live versus draft comparisons, staging copies and backup verification. Remove redundant work while preserving conflict detection, publish verification, rollback and recovery after interruption.
+- [x] **C, D** Bound memory during image processing, ZIP creation and extraction. Test large inputs, archive limits, cancellation and cleanup of partial output.
+- [x] **D** Stream the Base64 field in editable `get_content` responses after releasing the workspace lock. Verify JSON bytes, padding, revisions and the 16 MiB limit. In a local PHP 8.5 loopback test, peak PHP memory for a 16 MiB read fell from 48.6 to 18.8 MiB. Median time to first byte fell from 103 to 73 ms over three warm runs.
+- [x] **D** Stream staged comparisons and history previews after releasing the workspace. Local PHP 8.5 loopback peak memory fell from 27.2 to 3.0 MiB for two 4 MiB staged versions and from 7.6 to 4.9 MiB for two 1 MiB history versions. Check the [repeatable budgets](ARCHITECTURE.md#runtime-performance) before changing the response format or adding a Rust helper.
+- [x] **A, B** Shorten Activity session locks, share the workspace lock for release inspections, skip redundant Git tree loads and reuse history pages. Verify compressed source listings and unchanged file responses.
+
+The [16 MiB profile](tests/Feature/LargeOperationProfileTest.php) uses 128 files of 128 KiB each. In local PHP 8.5.13 runs, snapshot save fell from 254 to 177 ms and verified staging from 422 to 340 ms. Live versus draft comparison took 145 ms. Restoring and verifying the ZIP took 134 ms including readback, close to the initial 131 ms. These single observations are diagnostic, not timing thresholds.
+
+[Large input checks](tests/Feature/LargeInputTest.php) measured extra peak PHP allocations of 16.2 MiB for a 16 MiB image save with the request already loaded, 47.1 MiB for a 12 MP preview and under 64 KiB each for creating and extracting a 32 MiB compressible file. PHP allocation counters exclude native library allocations.
+
+For PERF804, the median of five warm reads of an 8 MiB padded PNG fell from 31.53 ms to 0.080–0.087 ms across local runs on PHP 8.5.13. The cache rechecks access and uses a stable file fingerprint to skip hashing unchanged bytes. Files changed in the same second as generation require a digest check until their timestamps settle and a subsequent read verifies the content. The tests cover identical sizes and restored modification times.
+
+#### 4. Move long-running work out of requests
+
+- [x] **A, E** Limit scheduled mail delivery to one scheduler per site, five jobs per pass and a 30-second window to start deliveries. Add an optional once-daily update check via PHP CLI. Keep manual delivery and browser checks available.
+- [x] **A, E** Extend bounded background processing to archive and staging jobs. Bound CPU, memory and retries. Provide a shared-hosting fallback without a persistent worker or cron.
+- [x] Test progress reporting, cancellation, timeouts and restart recovery. Verify retries cannot duplicate deliveries or publish changes twice, and unrelated requests remain responsive during slow external calls.
+
+The [optional worker and browser fallback](DEPLOY.md#archive-and-staging-jobs) handle archive creation, extraction, backup, test restores and staging preparation. Live publication still requires explicit approval. [Job lifecycle](tests/Feature/WorkspaceJobLifecycleTest.php) and [recovery tests](tests/Feature/WorkspaceJobRecoveryTest.php) cover busy locks, browser-to-worker handoff, expiry and interruption at publication. [Browser tests](tests/Browser/WorkspaceJobProgressTest.php) exercise progress and cancellation at three viewport sizes. A [stalled mail provider test](tests/Feature/MailTransportTest.php) checks that unrelated requests proceed and an uncertain delivery cannot be retried automatically.
+
+## File Manager and companion applications
+
+**Status — Planned.** Make browsing, searching, creating, editing and organizing files the primary experience. Database Manager, Mail Studio (including email templates) and Page Builder should grow independently without adding startup work to a folder listing. Keep every feature available in one shared-hosting ZIP. Preserve existing routes, bookmarks, project permissions, save modes, CLI workflows and standalone site exports.
+
+**Starting point.** The reviewed ZIP contained a 1,065,321-byte `index.php`. Database services and repositories accounted for about 319 KB, Mail with PHPMailer about 250 KB and Page Builder PHP about 21 KB. A temporary Database split reduced the entry to about 747 KB. The prototype measured CLI initialization only. Recheck HTTP performance against a fresh baseline before release.
+
+The initial manager import graph measured 193,686 bytes across 25 scripts with no JavaScript modules from the three companion applications. The global stylesheet measured 184,339 bytes. Keep that JavaScript separation and split the CSS. Page Builder gets its own boundary because authoring a site has a different lifecycle from editing an HTML file, even while its PHP footprint is small.
+
+### Phase 1 · Establish ownership and baselines
+
+- [ ] Map HTTP routes, CLI commands, settings actions, PHP declarations, templates, browser imports, styles and workers to the [application owners](ARCHITECTURE.md#application-boundaries). Include indirect loads through shared toolbars, return URLs and the exported receiver.
+- [ ] Save a trusted baseline ZIP and build report. Measure entry size, total PHP, ZIP size, initial JS and CSS, requests, cold and warm timings and peak memory. Run the [existing benchmarks](ARCHITECTURE.md#runtime-performance) with OPcache off and on using disposable workspaces.
+- [ ] Add regression fixtures for login, listing, search, create, rename, open, save, conflicting edits, read-only projects, staged publication and downloads. Record the modules loaded by each request using test-only instrumentation.
+
+**Exit check.** A second developer can reproduce the baseline and identify which application owns every dependency loaded on a fresh manager visit.
+
+### Phase 2 · Build and install versioned modules safely
+
+- [ ] Extend the [PHP linker](tools/bundle.php) to produce the entry and a fixed set of modules using one symbol map. Resolve shared dependencies once. Fail builds on cycles, duplicate declarations, missing routes or unowned code. Keep the form receiver on its own dependency graph.
+- [ ] Generate fixed route and CLI mappings to stable filenames under `modules/<build-id>/`. Authorize requests before loading a module. Allow only linker-generated module loads in packaged manager PHP. Keep the standalone receiver free of runtime includes. Test direct requests, unexpected paths, missing files and an unrelated working directory.
+- [ ] Extend [workspace exclusions](src/Core/Storage/WorkspacePaths.php), release inventory, signing, staging, preflight, activation and rollback together. Test a shared document root, subfolder installs, overlapping projects, symlinks, local edits, interrupted upgrades and requests spanning a version switch.
+- [ ] Choose and document the upgrade path from the single-PHP package. Test it against the previous release. Keep the existing distribution until the [module update contract](ARCHITECTURE.md#module-packaging-and-updates) passes end to end.
+
+**Exit check.** A packaged fixture loads its module only on demand. A missing or modified module blocks activation. A failed post-switch probe restores the previous working build without touching user files.
+
+### Phase 3 · Extract the three companion applications
+
+Implement one extraction at a time. Verify behavior and compare the packaged build after each step.
+
+| Order | Work | Acceptance criteria |
+| --- | --- | --- |
+| 1. Database Manager | Move workspace controllers, views, adapters, SQL tools, transfers, backups and reports into `database.php`. Keep the manager's own SQLite storage in Core. Map isolated SQLite reads, debugging and scheduled reports and backups explicitly. | Entry below 1,000,000 bytes. File operations and account storage work without loading Database. Exercise SQLite workspace boundaries, cancellation, reviewed writes, backup and restore, plus disposable PostgreSQL, MySQL and MariaDB fixtures. |
+| 2. Mail Studio | Move inbox, mailboxes, campaigns, subscribers, email designer, templates, delivery and provider dependencies into `mail.php`. Replace direct Settings and Forms dependencies with explicit contracts. Separate shared canvas controls from Builder internals. | Verify retention settings, template preview, captured delivery, queue recovery and inbox access. Export a site and exercise submission and worker delivery without the manager. Normal file browsing loads no mail transport. |
+| 3. Page Builder | Move visual authoring, components, draft handling, views and export coordination into `builder.php`. Keep media selection and mail-template handoff explicit. | Account and project drafts reopen with revision checks. Exported forms work independently. Opening, editing and saving an HTML file leaves Builder unloaded. No Builder request starts the mail designer automatically. |
+
+**Exit check.** All three applications remain available from existing navigation. The packaged entry is at most 600,000 bytes. Compare total PHP bytes and first-use timings to the baseline and investigate duplicated code or regressions.
+
+### Phase 4 · Isolate browser assets and enforce budgets
+
+- [ ] Split the global Sass entry into shared foundations and page-specific styles for Manager, Builder, Database and Mail. Assign the remaining screens and deferred tools their own required styles. Preserve cascade order, themes, focus indicators and layout at mobile, tablet and desktop widths.
+- [ ] Update [Vite](vite.config.mjs), [asset linking](tools/bundle-assets.php), page headers, fingerprinting and the updater inventory to support multiple stylesheets. Keep browser content hashes. Load each screen's styles before first paint and defer editor assets until use.
+- [ ] Extend [asset tests](tests/Unit/asset-build.test.mjs) to reject cross-application imports and budget violations. In packaged browser tests, capture network requests on a cold visit, after idle and after opening each tool. Check for unexpected preloads, background requests and duplicate downloads.
+
+**Exit check.** Enforce the [manager budgets](ARCHITECTURE.md#performance-budgets) in CI. A Builder-only dependency change must leave the manager's initial dependency set and transfer size unchanged. Verify clean and fallback routes at the site root and in subfolders.
+
+### Phase 5 · Introduce the file editor registry
+
+- [ ] Define a small registry for filename patterns, extensions, verified types, capabilities, size limits and deferred loaders. Keep selection, save policy, conflicts, dirty state and recovery in the manager. Provide a safe fallback for unsupported or mismatched content.
+- [ ] Migrate existing text, Markdown, CSV, Office, PDF, image, audio, video and archive actions incrementally. Reuse the [language definitions](src/Modules/Editor/Scripts/languages.js) and [document tools](src/Modules/Documents/Scripts/). Keep editors keyboard accessible and expose loading, error, retry and cancellation states.
+- [ ] Test switching files during loading, unsaved changes, revoked permissions and failed writes. Release listeners, buffers, workers and object URLs on close. Verify that opening one format does not fetch unrelated engines.
+
+**Exit check.** Existing formats retain their current capabilities and limits. Repeated open, edit and close cycles pass the [browser cleanup profile](tests/Browser/BrowserProfileTest.php). The initial folder view downloads no editor engine.
+
+### Phase 6 · Expand file editing coverage
+
+- [ ] **Code and configuration.** Cover HTML, CSS, JavaScript, TypeScript, PHP, plain text, `.htaccess`, YAML, XML, JSON and Markdown. Add Rust and Go language modes on demand. Test large files, line endings, encoding, validation and exact save round trips.
+- [ ] **Tabular data.** Preserve CSV grid and source editing. Add TSV coverage. Keep XLS/XLSX edits clearly labeled as displayed-value copies until workbook tests prove preservation of formulas, types, formatting and untouched sheets. Never silently replace a richer original with a lossy export.
+- [ ] **Documents, images and archives.** Extend PDF viewing toward annotations and copy export, improve image workflows and add ZIP browsing. Reuse existing access checks, archive limits and recovery guarantees.
+
+**Exit check.** Publish a tested capability matrix per format covering preview, edit, creation, in-place save, copy export and known losses. Include malformed, encrypted, oversized and unsupported inputs.
+
+### Phase 7 · Add video and audio authoring
+
+- [ ] Start with playback, metadata, seeking and thumbnail previews. Detect browser codec support before offering an action. Keep download available if playback or processing is unsupported.
+- [ ] Add trimming, cropping and export to a new file, then creation from selected clips and audio. Show format, quality, expected output and progress before publication. Preserve the original on cancellation or failure.
+- [ ] Load codecs and processing workers only when requested. Bound concurrent work, memory, duration and output size. Test cancellation, cleanup, quota failures, interrupted saves and responsiveness while navigating another folder.
+
+**Exit check.** Create, preview, edit, export and reopen a short fixture on supported browsers. Verify graceful fallback on unsupported devices and zero codec downloads during ordinary file operations.
+
+### Release checks for the migration
+
+Run `npm run release`, `make test`, `make benchmark` and `FM_TEST_RELEASE=1 make benchmark`. Compare trusted ZIPs with `make benchmark-compare BASE_ZIP=/path/base.zip CANDIDATE_ZIP=/path/candidate.zip`. Extend the comparison beyond listing, search and ZIP workloads to include file creation, open, save and companion startup. Record skipped environments separately. Require parity, isolation, rollback and performance evidence before marking a phase complete.
 
 ## Frontend and backend diagnostics and optional telemetry
 

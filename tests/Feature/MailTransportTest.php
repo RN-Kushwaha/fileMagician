@@ -7,6 +7,7 @@ use FileMagician\Modules\Mail\Providers\ImapMailbox;
 use FileMagician\Modules\Mail\Providers\TemplateLink;
 use FileMagician\Modules\Mail\Providers\Transport;
 use FileMagician\Modules\Forms\Repositories\FormStorage;
+use FileMagician\Modules\Forms\Repositories\SiteDatabase;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -57,6 +58,53 @@ final class MailTransportTest extends Tests\SiteTest
         parent::tearDown();
     }
 
+    public function testInterruptedDeliveryReleasesQueueAndCannotBeSentTwice(): void
+    {
+        $site = $this->signedIn();
+        $queue = new DeliveryQueue($this->state);
+        $id = $queue->enqueue('fixture@example.invalid','Hold provider acknowledgement','Test','','postmark',true);
+        $script = <<<'PHP'
+            require 'vendor/php/autoload.php';
+            define('FIXTURE_PORTS',json_decode($argv[1],true));
+            define('FIXTURE_CA',$argv[2]);
+            require 'tests/Support/mail-loopback.php';
+            (new FileMagician\Modules\Mail\Services\DeliveryQueue($argv[3]))->run('manual',$argv[4]);
+            PHP;
+        $worker = proc_open([PHP_BINARY,'-r',$script,json_encode(FIXTURE_PORTS),FIXTURE_CA,$this->state,$id],
+            [1=>['pipe','w'],2=>['redirect',1]],$pipes,self::PROJECT);
+        self::assertIsResource($worker);
+        $accepted = $this->home.'/accepted-pending';
+        try {
+            $until = microtime(true)+5;
+            while (!is_file($accepted) && microtime(true)<$until && proc_get_status($worker)['running']) usleep(10000);
+            self::assertFileExists($accepted);
+            // The first sender is still awaiting a reply. Neither a second queue
+            // writer nor an authenticated folder read should need that reply.
+            $next = $queue->enqueue('second@example.invalid','Other work','Test','','',false,captureOnly:true);
+            self::assertSame('captured',$queue->run('manual',$next)['state']);
+            $site->files('get_node',['id'=>'#']);
+            self::assertSame('attempting',$queue->run('manual',$id)['state']);
+            self::assertTrue(proc_get_status($worker)['running']);
+        } finally {
+            proc_terminate($worker);
+            fclose($pipes[1]);
+            proc_close($worker);
+        }
+        $job = $queue->get($id);
+        $job['lease'] = time()-1;
+        SiteDatabase::open($this->state)->put('mail_jobs',$id,$job);
+        self::assertSame('uncertain',$queue->run('worker',$id)['state']);
+        self::assertSame('uncertain',$queue->run('manual',$id)['state']);
+        try {
+            $queue->change($id,'retry');
+            self::fail('An unacknowledged delivery must not be retried.');
+        } catch (RuntimeException $error) {
+            self::assertSame(409,$error->getCode());
+        }
+        self::assertSame(1,$queue->get($id)['attempts']);
+        self::assertSame("accepted\n",file_get_contents($accepted));
+    }
+
     public function testAuthenticatedTransportsAndHttpsLinkChecks(): void
     {
         $queue = new DeliveryQueue($this->state);
@@ -69,6 +117,27 @@ final class MailTransportTest extends Tests\SiteTest
         self::assertStringContainsString('Fixture text',file_get_contents($this->home . '/accepted.eml'));
         self::assertStringContainsString('Broken link',TemplateLink::check(['type'=>'button','url'=>'https://mail.example.invalid/missing']));
         self::assertStringContainsString('Reachable',TemplateLink::check(['type'=>'image','url'=>'https://mail.example.invalid/logo']));
+    }
+
+    public function testGroupEnvelopeKeepsBlindCopiesPrivateAndRejectsPartialSmtpDelivery(): void
+    {
+        $queue = new DeliveryQueue($this->state);
+        $to = 'a@example.invalid, b@example.invalid';
+        $cc = 'copy@example.invalid';
+        $bcc = 'blind@example.invalid';
+        $id = $queue->enqueue($to,'Group','Text','','smtp',true,action:'compose-test',cc:$cc,bcc:$bcc);
+        self::assertSame('accepted',$queue->run('immediate',$id)['state']);
+        $source = file_get_contents($this->home . '/accepted.eml');
+        self::assertStringContainsString('To: ' . $to,$source);
+        self::assertStringContainsString('Cc: ' . $cc,$source);
+        self::assertStringNotContainsString($bcc,$source);
+        self::assertSame(['a@example.invalid','b@example.invalid',$cc,$bcc],
+            json_decode(file_get_contents($this->home . '/recipients.jsonl'),true,flags:JSON_THROW_ON_ERROR));
+        self::assertSame(4,SiteDatabase::open($this->state)->get('settings', 'quota')['counts']['smtp']);
+
+        $id = $queue->enqueue($to,'Rejected','Text','','smtp',true,action:'reply-test',bcc:'rejected@example.invalid');
+        self::assertSame('failed',$queue->run('immediate',$id)['state']);
+        self::assertSame($source,file_get_contents($this->home . '/accepted.eml'));
     }
 
     public function testAuthenticationLimitsFallbackAndConfirmedReplay(): void
@@ -144,7 +213,7 @@ final class MailTransportTest extends Tests\SiteTest
         $id = $queue->enqueue('alex@example.invalid','A scheduled reply','Body','','postmark',true,
             submission:$submission,action:'reply-fixture',notBefore:time()+60);
         self::assertSame('queued',$queue->run('cron',$id)['state']);
-        FormStorage::save($this->state . '/mail-' . $id . '.job',['next'=>time()-1]+$queue->get($id));
+        SiteDatabase::open($this->state)->put('mail_jobs', $id, ['next'=>time()-1]+$queue->get($id));
         $sent = $queue->run('cron',$id);
         self::assertSame('accepted',$sent['state']);
         self::assertSame($sent['messageId'],trim(file_get_contents($this->home . '/message-id')));
@@ -180,7 +249,7 @@ final class MailTransportTest extends Tests\SiteTest
         self::assertCount(1,$jobs);
         $job = $jobs[0];
         self::assertSame('queued',$queue->run('cron',$job['id'])['state']);
-        FormStorage::save($this->state . '/mail-' . $job['id'] . '.job',['next'=>time()-1]+$job);
+        SiteDatabase::open($this->state)->put('mail_jobs', $job['id'], ['next'=>time()-1]+$job);
         self::assertSame('queued',$queue->run('manual',$job['id'])['state']);
         self::assertSame('accepted',$queue->run('cron',$job['id'])['state']);
         self::assertSame('finished',$campaigns->list()[0]['state']);
@@ -236,6 +305,14 @@ final class MailTransportTest extends Tests\SiteTest
             }
         }
         self::assertSame('2',$mail->refresh('team','INBOX',$revision)['validity']);
+        try {
+            $mail->trash('team','INBOX','42',$revision,'2');
+            self::fail('Ambiguous Trash destination accepted.');
+        } catch (RuntimeException $error) { self::assertSame(409,$error->getCode()); }
+        $mail->editFolder('team',$revision,'Trash');
+        $mail->trash('team','INBOX','42',$revision,'2');
+        self::assertSame([],$mail->list()['team']['snapshot']['items']);
+        self::assertSame([],$mail->refresh('team','INBOX',$revision)['items']);
         $mail->remove('team');
         self::assertSame([],$mail->list());
     }

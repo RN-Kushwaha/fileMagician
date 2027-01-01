@@ -4,16 +4,26 @@ declare(strict_types=1);
 use PHPUnit\Framework\Attributes\DataProvider;
 use Playwright\Configuration\PlaywrightConfig;
 use Playwright\PlaywrightFactory;
+use Tests\Client;
 use Tests\SiteTest;
 
 final class DatabaseEmptyStateTest extends SiteTest
 {
     public static function modes(): iterable { yield 'clean routes' => [true]; yield 'query fallback' => [false]; }
 
+    private function cleanRouteServer(array $settings = []): Client
+    {
+        if (getenv('FM_TEST_RELEASE') === '1') {
+            return $this->server($settings + ['FM_TEST_ROOT'=>$this->unpack()],
+                router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'));
+        }
+        return $this->server($settings, router:realpath(self::PROJECT . '/tools/dev-router.php'));
+    }
+
     #[DataProvider('modes')]
     public function testEmptyCatalogWithoutSqlite(bool $clean): void
     {
-        $site = $this->server(['FM_SQLITE'=>'0'], router:$clean ? realpath(self::PROJECT . '/tools/dev-router.php') : null);
+        $site = $clean ? $this->cleanRouteServer(['FM_SQLITE'=>'0']) : $this->server(['FM_SQLITE'=>'0']);
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {
             $browser = $driver->chromium()->launch();
@@ -36,7 +46,7 @@ final class DatabaseEmptyStateTest extends SiteTest
             self::assertTrue($page->locator('#dbNewQuery')->isDisabled());
             self::assertTrue($page->locator('#dbSchemaToggle')->isDisabled());
             self::assertTrue($page->locator('#dbQueryView')->isHidden());
-            self::assertStringContainsString('Add a MySQL or MariaDB connection', $page->locator('#dbConnectionsStatus')->textContent());
+            self::assertStringContainsString('Add a MySQL, MariaDB, PostgreSQL or SQLite connection', $page->locator('#dbConnectionsStatus')->textContent());
             $page->click('#dbEmptyAdd');
             $page->waitForSelector('#dbConnectionDialog[open]');
             self::assertSame([], $page->pageErrors());
@@ -46,7 +56,7 @@ final class DatabaseEmptyStateTest extends SiteTest
 
     public function testCatalogFailureAndConnectionRetry(): void
     {
-        $site = $this->server(router:realpath(self::PROJECT . '/tools/dev-router.php'));
+        $site = $this->cleanRouteServer();
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {
             $browser = $driver->chromium()->launch();

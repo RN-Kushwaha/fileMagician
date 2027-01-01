@@ -53,7 +53,7 @@ export function startTableInspector(request, openRows, closeDiagramInspector, sc
 
         if (active.diagram) {
             const fields = element('ul');
-            fields.className = 'databaseInspectColumnList';
+            fields.className = 'dbInspectColumnList';
             for (const column of data.columns) {
                 const control = element('button', column.name);
                 control.type = 'button';

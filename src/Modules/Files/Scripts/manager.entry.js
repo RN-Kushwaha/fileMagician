@@ -1,4 +1,4 @@
-import { routeUrl, workspaceItemFromUrl } from '../../../Shared/Scripts/routes.js';
+import { routeUrl, workspaceItemFromUrl, workspacePanelFromUrl } from '../../../Shared/Scripts/routes.js';
 /**
  * Connect the explorer to the text editor, upload panel and previews. A selection
  * counter prevents late responses from replacing the current view.
@@ -8,7 +8,7 @@ import { createIcons, FileClock, ChevronDown, TextSearch, ListChecks, FileDiff, 
 import { startTree, refreshTree, revealFolder } from './tree.ts';
 import { byId, fail, fileEvents, metadata, request, setStatusDetails, show, statusSeparator } from '../../../Shared/Scripts/api.js';
 import { activateOpenTab, goToEditorLine, loadAce, newTab, openEditor, refreshRestoredTab } from '../../Editor/Scripts/editor.js';
-import { parentOf, recordLocation, renderFolderPath, showFolder, startFolders } from '../../Uploads/Scripts/uploads.js';
+import { parentOf, refreshFolderChanges, recordLocation, renderFolderPath, showFolder, startFolders } from '../../Uploads/Scripts/uploads.js';
 import { switchSidebar } from './sidebar.js';
 import { preference } from '../../../Shared/Scripts/preferences.js';
 import { binding, matchesShortcut, shortcutLabel } from '../../../Shared/Scripts/keybindings.js';
@@ -19,6 +19,7 @@ import { showSkeleton } from '../../../Shared/Scripts/loading.js';
 import { mediaPreview } from './media-preview.js';
 import { copyLinks, copyPathActions } from './clipboard.js';
 import { closeProfile, startProfile } from '../../Auth/Scripts/profile.js';
+import { startUpdates } from '../../../Shared/Scripts/updates.js';
 import { startSettingsDrawer } from '../../../Shared/Scripts/systemView.js';
 import { allowDiscardingDrafts } from '../../../Shared/Scripts/session.js';
 import { lazyAction } from '../../../Shared/Scripts/lazyAction.js';
@@ -125,13 +126,11 @@ async function select(node) {
     const version = advanceSelection();
     const {signal} = navigation;
     const current = () => selection === version;
-    if (node.type !== 'file') {
-        if (await showFolder(node.id, {current, signal, historyIndex:node.historyIndex})) {
-            directory = node.id;
-            revealFolder(node.id);
-        }
-        return;
-    }
+    const folder = async () => {
+        const opened = () => { directory = node.id; };
+        if (await showFolder(node.id, {current, signal, opened, historyIndex:node.historyIndex})) revealFolder(node.id);
+    };
+    if (node.type !== 'file') return folder();
     if (node.historyIndex !== undefined && activateOpenTab(node.id, node.historyIndex)) return;
     const pending = byId('fileLoading');
     let finish;
@@ -154,13 +153,7 @@ async function select(node) {
     }
     if (!current()) return;
     const { type, content, info } = data;
-    if (type === 'folder') {
-        if (await showFolder(node.id, {current, signal, historyIndex:node.historyIndex})) {
-            directory = node.id;
-            revealFolder(node.id);
-        }
-        return;
-    }
+    if (type === 'folder') return folder();
     directory = node.parent;
     renderFolderPath(directory);
     const details = metadata(info);
@@ -265,8 +258,11 @@ byId('new-tab').onclick = byId('newFile').onclick = async () => {
 byId('sidebarExplorer').onclick = () => switchSidebar('sidebarExplorer');
 byId('sidebarWorkspace').onclick = () => switchSidebar('sidebarExplorer');
 const settingsDrawer = startSettingsDrawer();
+let restoringPanel = false;
 for (const id of ['sidebarWorkspace', 'sidebarExplorer', 'sidebarSource', 'sidebarBookmarks', 'sidebarNotes', 'consoleButton']) {
-    byId(id)?.addEventListener('click', () => hidePanel(settingsDrawer), true);
+    byId(id)?.addEventListener('click', () => {
+        if (!restoringPanel) hidePanel(settingsDrawer);
+    }, true);
 }
 const logout = byId('logoutForm');
 let confirmedLogout = false;
@@ -280,6 +276,7 @@ logout.onsubmit = async event => {
     }
 };
 startProfile();
+startUpdates();
 let source;
 function sourceControl() {
     return source ??= import('../../SourceControl/Scripts/panel.js').then(({startSourceControl}) =>
@@ -318,8 +315,12 @@ function restoreLocation(entry) {
 
 // recordLocation normalizes the URL as soon as the first folder opens.
 const initialReview = reviewFromUrl();
-const initialPanel = new URLSearchParams(location.search).get('panel');
-const treeReady = startTree(select, refreshPanel);
+const initialPanel = workspacePanelFromUrl();
+const treeReady = startTree(select, (parents, changes) => {
+    if (!parents) return refreshPanel();
+    const version = selection;
+    return refreshFolderChanges(parents, changes, () => version === selection && !byId('uploader').hidden);
+});
 const initialLocation = workspaceItemFromUrl() ? treeReady.then(() => restoreLocation()) : restoreLocation();
 Promise.all([treeReady, initialLocation]).then(async () => {
     window.addEventListener('popstate', event => {
@@ -327,8 +328,27 @@ Promise.all([treeReady, initialLocation]).then(async () => {
         if (review) { sourceControl().then(refresh => refresh.restoreReview(review)).catch(fail); return; }
         restoreLocation(event.state?.workspace).catch(fail);
     });
+    try {
+        if (sessionStorage.getItem('fm-job:' + routeUrl('files',{operation:'job_status'}))) {
+            const { resumeJob } = await import('../../../Shared/Scripts/workspaceJobs.js');
+            const job = await resumeJob();
+            if (job) {
+                refreshTree();
+                refreshPanel();
+                if (job.kind === 'backup') {
+                    const { downloadBackup } = await import('./workspace-backup.js');
+                    await downloadBackup(job.id);
+                }
+            }
+        }
+    } catch (error) { fail(error); }
     // A reload can reopen the published path even when the previous tab was a draft.
     const control = {source:'sidebarSource', bookmarks:'sidebarBookmarks', terminal:'consoleButton'};
     if (initialReview) { await (await sourceControl()).restoreReview(initialReview); return; }
-    if (Object.hasOwn(control, initialPanel)) byId(control[initialPanel]).click();
+    if (Object.hasOwn(control, initialPanel)) {
+        // Restoring a panel beneath the settings drawer should leave the drawer open.
+        restoringPanel = true;
+        try { byId(control[initialPanel]).click(); }
+        finally { restoringPanel = false; }
+    }
 }).catch(fail);

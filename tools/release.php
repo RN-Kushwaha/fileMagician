@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+use FileMagician\Modules\Server\Services\UpdatePackage;
+
 /**
  * Publish a shared-hosting ZIP and its SHA-256 checksum. Only the compiled
  * entry point, static assets, starter library, server rules and license notices enter the release.
@@ -66,10 +68,19 @@ if ($override !== false && $override !== '') {
 }
 $marker = 'namespace {const FM_PACKAGED=true;';
 if (!str_contains($program, $marker)) throw new RuntimeException('Cannot embed release version.');
-$program = str_replace($marker, $marker . 'const FM_VERSION=' . var_export($version, true)
+$key = $buildKind === 'tag' ? (string)getenv('FM_UPDATE_PUBLIC_KEY') : '';
+if ($key !== '' && (strlen((string)base64_decode($key, true)) !== 32 || base64_encode(base64_decode($key)) !== $key)) {
+    throw new RuntimeException('Expected a base64 Ed25519 update public key.');
+}
+$inventory = [];
+foreach ($assets as $source => $target) $inventory[$target] = hash_file('sha256', 'public/' . $source);
+$program = substr_replace($program, 'const FM_VERSION=' . var_export($version, true)
     . ';const FM_BUILD_KIND=' . var_export($buildKind, true) . ';const FM_BUILD_ID=' . var_export($buildId, true)
     . ';const FM_RELEASE_TAG=' . var_export($buildKind === 'tag' ? $gitTag : '', true)
-    . ';', $program);
+    . ';const FM_UPDATE_KEY=' . var_export($key, true)
+    . ";const FM_ENTRY_HASH='" . str_repeat('0', 64) . "';const FM_UPDATE_INVENTORY='" . UpdatePackage::inventory($inventory) . "';",
+    strpos($program, $marker) + strlen($marker), 0);
+$program = UpdatePackage::seal($program);
 $stage = tempnam('dist', 'fileMagician-');
 if (!$stage) throw new RuntimeException('Cannot stage release.');
 try {
@@ -102,6 +113,7 @@ try {
     }
     if (!$zip->close()) throw new RuntimeException('Could not finish release.');
     $checksum = hash_file('sha256', $stage . '.zip') . '  fileMagician.zip' . PHP_EOL;
+    if (is_file($output . '.sig') && !unlink($output . '.sig')) throw new RuntimeException('Cannot clear stale release signature.');
     if (file_put_contents($stage . '.sha256', $checksum) !== strlen($checksum)
         || !rename($stage . '.zip', $output) || !rename($stage . '.sha256', $output . '.sha256')) {
         throw new RuntimeException('Could not publish ZIP and checksum.');
@@ -113,4 +125,4 @@ try {
         if (is_file($temp)) unlink($temp);
     }
 }
-echo "Created $output and its SHA-256 checksum.", PHP_EOL;
+echo "Created $output and its SHA-256 checksum. Bundled index.php is ", strlen($program), " bytes.", PHP_EOL;

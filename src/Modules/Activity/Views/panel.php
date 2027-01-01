@@ -6,7 +6,7 @@ if (!defined('FM_PUBLIC')) {
 }
 ?>
 <section class="activityPage" id="activity" data-activity-view="<?= $escape($view) ?>" aria-label="<?= $escape($pageTitle) ?>">
-    <?php if (!$indexed): ?>
+    <?php if ($shortcutScope !== ''): ?>
         <p id="shortcutNotice" role="note" hidden>Bookmarks and recent files are saved only in this browser. Clearing site data removes both lists. Your files stay on the server.</p>
     <?php endif ?>
     <form id="activityFilters">

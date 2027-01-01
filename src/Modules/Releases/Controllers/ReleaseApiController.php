@@ -3,9 +3,13 @@ declare(strict_types=1);
 
 namespace FileMagician\Modules\Releases\Controllers;
 
+use FileMagician\Core\Http\PreviewResponse;
+use FileMagician\Core\Jobs\WorkspaceJobs;
 use FileMagician\Core\Storage\StageLocation;
+use FileMagician\Core\Storage\State;
 use FileMagician\Core\Storage\ActiveRelease;
 use FileMagician\Modules\Files\Services\PublishBatch;
+use FileMagician\Modules\Files\Services\Workspace;
 use FileMagician\Modules\Releases\Services\DatabaseIsolation;
 use FileMagician\Modules\Releases\Services\DirectoryPublisher;
 use FileMagician\Modules\Releases\Services\FilePublisher;
@@ -36,22 +40,47 @@ final class ReleaseApiController
         return StageLocation::scope(realpath(\FileMagician\Core\Storage\State::workspace()) ?: '');
     }
 
-    private static function handle(): array
+    private static function handle(): array|PreviewResponse
     {
         $action = self::field('action');
         $id = self::field('id');
         if ($action === 'create') {
             StageLocation::validate($id);
             $plan = $_SESSION['releasePlans'][$id] ?? null;
+            if (isset($plan['job'])) {
+                $completed = (new WorkspaceJobs())->status($plan['job']);
+                if ($completed['kind'] !== 'stage_plan' || $completed['status'] !== 'completed'
+                    || $completed['result']['id'] !== $id) throw ReleaseTree::changed();
+                $plan['revision'] = $completed['result']['revision'];
+            }
             if (!$plan || $plan['expires'] <= time() || $plan['revision'] !== self::field('revision')
                 || $plan['scope'] !== self::scope()) {
                 throw new RuntimeException('Review a new staging plan before creating a copy.', 409);
             }
             unset($_SESSION['releasePlans'][$id]);
         }
+        if (self::field('background') === '1' && in_array($action, ['plan','create','compare'], true)) {
+            if ($action === 'plan') $id = bin2hex(random_bytes(16));
+            StageLocation::validate($id);
+            $fields = compact('id') + ['revision'=>self::field('revision'), 'name'=>self::field('name')];
+            $job = (new WorkspaceJobs())->start('stage_' . $action, $fields);
+            if ($action === 'plan') {
+                $plans = array_slice($_SESSION['releasePlans'] ?? [], -9, null, true);
+                $plans[$id] = ['scope'=>self::scope(), 'job'=>$job['id'], 'expires'=>time()+900];
+                $_SESSION['releasePlans'] = $plans;
+            }
+            session_write_close();
+            return $job;
+        }
         if ($action !== 'plan') session_write_close();
-        $workspace = workspace();
+        $workspace = in_array($action, ['list','details','diff','compare','isolation','plan','create'], true)
+            ? Workspace::configured(readOnly:true) : workspace();
         $store = new ReleaseStore($workspace->path('/'));
+        // Copies read the live tree and write only private, unpublished paths. Serialize
+        // quota checks and creation within this scope. Only ready records can be selected.
+        if ($action === 'plan' || $action === 'create') {
+            $copyLock = State::lock(basename($store->dir) . '.lock', $action === 'create');
+        }
         $tree = new ReleaseTree($store->live);
         $staging = new Staging($store, $tree);
         $publisher = new FilePublisher($store, $tree, $workspace);
@@ -69,7 +98,7 @@ final class ReleaseApiController
                 $stage['path'] = StageLocation::destination($store->dir, $stage['id']);
                 $stage['editor'] = routeUrl('manager', ['stage'=>$stage['id']]);
                 $stage['assistant'] = routeUrl('assistant', ['stage'=>$stage['id']]);
-                unset($stage['version'], $stage['identity'], $stage['policy'], $stage['preview']['challenge']);
+                unset($stage['job'], $stage['version'], $stage['identity'], $stage['policy'], $stage['preview']['challenge']);
             }
             foreach ($releases as &$release) {
                 unset($release['target'], $release['oldIdentity'], $release['newIdentity']);
@@ -120,21 +149,10 @@ final class ReleaseApiController
         if ($action === 'remove') return $staging->remove($stage);
         if ($action === 'isolation') return DatabaseIsolation::check($store->live,$store->stagePath($stage));
         if ($action === 'preview') return $staging->preview($stage, self::field('url'), self::field('code'));
-        if ($action === 'diff') return $staging->diff($stage, self::field('path'));
+        if ($action === 'diff') return new PreviewResponse($staging->diff($stage, self::field('path')), ['base','live','stage']);
         if ($action === 'compare') {
             $review = $staging->compare($stage);
-            $review['directory'] = false;
-            if ($directory) {
-                try {
-                    $directory->candidate($review);
-                    $review['directory'] = true;
-                } catch (RuntimeException $error) {
-                    $review['reason'] = $error->getMessage();
-                }
-            }
-            $review['count'] = count($review['changes']);
-            unset($review['changes'], $review['live']);
-            return $review;
+            return Staging::review($review, $directory);
         }
         if ($action === 'publish') {
             $review = $staging->compare($stage);

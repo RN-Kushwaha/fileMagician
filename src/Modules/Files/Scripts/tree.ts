@@ -1,5 +1,5 @@
 import { rowWindow } from './rowWindow';
-import { folderNodes, invalidateFolders, listingNodes } from './folderReads.js';
+import { folderNodes, invalidateFolders, listingNodes, parentOf } from './folderReads.js';
 import { projectId } from '../../../Shared/Scripts/routes.js';
 import { makeFileDraggable, makeFolderDropTarget } from './drag.js';
 /**
@@ -41,7 +41,9 @@ let version = 0;
 let showHidden = localStorage.getItem('folderHidden') === 'true';
 let clipboard: { id: string; copy: boolean } | undefined;
 let onSelect: (node: TreeNode) => Promise<void>;
-let onChange: () => void;
+interface Change { from?: string; to?: string }
+let onChange: (parents?: Set<string>, changes?: Change[]) => Promise<unknown> | void;
+let updating = false;
 
 export function hasNode(id: string) {
     return nodes.has(id);
@@ -133,6 +135,64 @@ async function refresh() {
 
 export function refreshTree() {
     refresh().catch(fail);
+}
+
+export function fileChange(operation: string, data: {id?: string}, result: {id?: string}): Change {
+    if (operation === 'delete_node') return {from:data.id};
+    if (!result.id || operation === 'extract') return {};
+    return {from:['rename_node','move_node'].includes(operation) ? data.id : undefined, to:result.id};
+}
+
+// Re-read only known, affected parents. A removed subtree or overlapping refresh
+// needs the full traversal so no descendant survives under an obsolete path.
+async function reconcile(changes: Change[]) {
+    if (updating || pendingLoads.size || !children.has('/') || !changes.length) return false;
+    const parents = new Set<string>();
+    for (const {from,to} of changes) {
+        if (!from && !to) return false;
+        if (from) {
+            if (children.has(from) || from === selected || selected.startsWith(from + '/')) return false;
+            parents.add(parentOf(from));
+        }
+        if (to) parents.add(parentOf(to));
+    }
+    if (parents.size > 16) return false;
+    const branches = [...parents].filter(id => children.has(id) || (expanded.has(id) && nodes.has(id)));
+    updating = true;
+    invalidateFolders();
+    const generation = ++version;
+    try {
+        // Start the pane first. Its in-flight detail request also supplies the tree.
+        const [, results] = await Promise.all([onChange(parents, changes), Promise.all(branches.map(async id =>
+            ({id, entries:(await folderNodes(id)).nodes as Entry[]})))]);
+        if (generation !== version) return true;
+        const removed: string[] = [];
+        for (const {id,entries} of results) {
+            const types = new Map(entries.map(entry => [entry.id, entry.type]));
+            for (const old of children.get(id) ?? []) {
+                if (types.get(old.id) === old.type) continue;
+                if (children.has(old.id) || old.id === selected) return false;
+                removed.push(old.id);
+            }
+        }
+        for (const id of removed) nodes.delete(id);
+        for (const {id,entries} of results) storeBranch(id,entries);
+        render();
+        return true;
+    } catch {
+        // Retry through the normal refresh path, which reports persistent errors.
+        return generation !== version;
+    } finally {
+        updating = false;
+    }
+}
+
+export async function refreshChanges(changes: Change[]) {
+    try {
+        if (!await reconcile(changes)) {
+            await Promise.all([refresh(), onChange()]);
+        }
+    } catch (error) { fail(error); }
 }
 
 function remember() {
@@ -320,10 +380,11 @@ async function change(operation: string, fields: Record<string, string>, destina
         if (destination) expanded.add(destination);
         if (operation === 'move_node' || operation === 'delete_node') clipboard = undefined;
         remember();
+        if (!follow && await reconcile([fileChange(operation, fields, result)])) return;
         await refresh();
         if (follow && nodes.has(selected)) select(nodes.get(selected)!);
         else if (!nodes.has(selected)) select(nodes.get(destination ?? '/') ?? nodes.get('/')!);
-        else onChange();
+        else await onChange();
     } catch (error) { fail(error); }
 }
 

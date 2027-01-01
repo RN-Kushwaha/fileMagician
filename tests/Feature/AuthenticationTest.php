@@ -91,8 +91,8 @@ final class AuthenticationTest extends SiteTest
         $file = $this->home . '/sess_' . explode('=', $client->cookie)[1];
         $session = preg_replace('/last\|i:\d+;/', "last|i:$seen;", file_get_contents($file));
         file_put_contents($file, $session);
-        if (is_file($this->home . '/state/database.sqlite')) {
-            $db = new PDO('sqlite:' . $this->home . '/state/database.sqlite');
+        if (is_file($this->home . '/state/system.sqlite')) {
+            $db = new PDO('sqlite:' . $this->home . '/state/system.sqlite');
             $db->exec("UPDATE sessions SET seen=$seen");
         }
 
@@ -301,9 +301,11 @@ ROUTER);
         }
     }
 
-    public function testLoginLimitSpansCookiesAndExpires(): void
+    #[\PHPUnit\Framework\Attributes\TestWith(['0'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['1'])]
+    public function testLoginLimitSpansCookiesAndExpires(string $sqlite): void
     {
-        $client = $this->server();
+        $client = $this->server(['FM_SQLITE'=>$sqlite]);
         $login = $client->request('?route=login');
         self::assertSame(1, preg_match('/name="loginCsrf" value="([a-f0-9]+)"/', $login, $token));
         $client->cookie = '';
@@ -316,7 +318,14 @@ ROUTER);
         }
         $client->signIn($this->password, status:429);
         self::assertGreaterThan(0, (int)$client->headers['retry-after']);
-        file_put_contents($this->home . '/state/login.json', '[1,2,3,4,5]');
+        if ($sqlite === '1') {
+            self::assertFileDoesNotExist($this->home . '/state/login.json');
+            $db = new PDO('sqlite:' . $this->home . '/state/system.sqlite');
+            self::assertSame(1,$db->exec("UPDATE settings SET value='[1,2,3,4,5]' WHERE name='limits.login'"));
+        } else {
+            self::assertSame(0600, fileperms($this->home . '/state/login.json') & 0777);
+            file_put_contents($this->home . '/state/login.json', '[1,2,3,4,5]');
+        }
         $client->login($this->password);
     }
 }

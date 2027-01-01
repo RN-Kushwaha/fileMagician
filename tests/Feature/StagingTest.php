@@ -381,7 +381,7 @@ final class StagingTest extends SiteTest
         if (!extension_loaded('pdo_sqlite')) self::markTestSkipped('SQLite unavailable');
         $site = $this->signedIn();
         $stage = $this->stage($site);
-        $db = new PDO('sqlite:' . $this->home . '/state/database.sqlite');
+        $db = new PDO('sqlite:' . $this->home . '/state/users.sqlite');
         $stageScope = hash('sha256',$stage['path']);
         $liveScope = hash('sha256',realpath($this->workspace));
         foreach ([$stageScope,$liveScope] as $scope) {

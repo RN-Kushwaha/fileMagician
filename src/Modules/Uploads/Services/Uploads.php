@@ -106,7 +106,7 @@ final class Uploads
             $bytes += $size;
             $validated[] = [$name, $tmp, $size, $revision];
         }
-        if (!$stageUpload) $this->workspace->storage->reserve($bytes, count($validated));
+        if (!$stageUpload) $this->workspace->reserveUpload($directory, $bytes, count($validated));
 
         $files = [];
         $batch = $stageUpload ? new PublishBatch($this->workspace) : null;

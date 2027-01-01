@@ -40,7 +40,8 @@ final class AuthenticationRoutesTest extends SiteTest
         self::assertContains('workspace', json_decode($folders, true, flags:JSON_THROW_ON_ERROR)['folders']);
         $created = $site->request('login', ['token'=>$setupToken] + $fields, 201);
         self::assertSame(1, preg_match('/id="setupBackupCodes"[^>]*>([^<]+)<\/textarea>/', $created, $codes));
-        self::assertFileExists($state . '/account.json');
+        self::assertFileDoesNotExist($state . '/account.json');
+        self::assertFileExists($state . '/users.sqlite');
 
         $restarted = $this->server($options, hosting:true, router:$router);
         $login = $restarted->request('login');
@@ -136,19 +137,25 @@ final class AuthenticationRoutesTest extends SiteTest
         self::assertStringContainsString('name="back" value="' . htmlspecialchars($back) . '"', $form);
         $site->signIn($this->password, ['back'=>$back], 'login');
         self::assertSame($back, $site->headers['location']);
-        self::assertStringContainsString('Image editor', $site->request($image));
+        $site->request($image, status:302);
+        self::assertSame($back, $site->headers['location']);
+        self::assertStringContainsString('Image editor', $site->request(ltrim($back, '/')));
         self::assertStringContainsString('Image editor', $site->request('image/scratch/Edited%20%2B%20copy.png'));
     }
 
     public function testSettingsDrawerKeepsItsDestinationAfterSignIn(): void
     {
-        foreach (['?settings=json'=>'?settings=json', 'files/scratch/readme.txt?settings=image'=>'files/scratch/readme.txt?settings=image', 'server/history?settings=shortcuts'=>'server/history?settings=shortcuts'] as $path => $destination) {
+        foreach (['?settings=json'=>'settings/json', 'files/scratch/readme.txt?settings=image'=>'files/scratch/readme.txt?settings=image', 'server/history?settings=shortcuts'=>'server/history?settings=shortcuts'] as $path => $destination) {
             $site = $this->server(router: realpath(self::PROJECT . '/tools/dev-router.php'));
             $site->request($path, status: 302);
             self::assertSame('/login?back=' . rawurlencode('/' . $destination), $site->headers['location']);
             $site->signIn($this->password, ['back'=>'/' . $destination], 'login');
             self::assertSame('/' . $destination, $site->headers['location']);
-            self::assertStringContainsString('id="settingsDrawer"', $site->request($path));
+            if ($path !== $destination) {
+                $site->request($path, status:302);
+                self::assertSame('/' . $destination, $site->headers['location']);
+            }
+            self::assertStringContainsString('id="settingsDrawer"', $site->request($destination));
         }
     }
 

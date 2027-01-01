@@ -2,10 +2,15 @@
 declare(strict_types=1);
 
 use FileMagician\Modules\Mail\Repositories\Connections;
+use FileMagician\Modules\Mail\Repositories\TemplateStore;
 use FileMagician\Modules\Mail\Services\DeliveryQueue;
+use FileMagician\Modules\Mail\Services\Threads;
+use FileMagician\Modules\Mail\Services\EmailTemplate;
+use FileMagician\Modules\Mail\Services\TemplateStarters;
 use FileMagician\Modules\Mail\Providers\TemplateLink;
 use FileMagician\Modules\Forms\Repositories\FormEntries;
 use FileMagician\Modules\Forms\Repositories\FormStorage;
+use FileMagician\Modules\Forms\Repositories\SiteDatabase;
 use PHPUnit\Framework\TestCase;
 
 final class FormDeliveryTest extends TestCase
@@ -40,6 +45,240 @@ final class FormDeliveryTest extends TestCase
     {
         return ['form'=>'Support','page'=>'index.html','kind'=>'form','received'=>gmdate('c'),
             'answers'=>[['name'=>'message','label'=>'Message','value'=>'Need help']]];
+    }
+
+    public function testConversationOrderIsAppliedBeforePagination(): void
+    {
+        mkdir($this->state, 0700, true);
+        $entries = new FormEntries($this->state);
+        foreach (range(1, 26) as $index) {
+            $entry = $this->submission();
+            $entry['answers'][] = ['name'=>'name','label'=>'Name','value'=>'Sender ' . $index];
+            $entry['answers'][] = ['name'=>'subject','label'=>'Subject','value'=>'Topic ' . (27 - $index)];
+            $entries->add((1700000000 + $index) . '-' . str_repeat('a', 24), $entry);
+        }
+        $threads = new Threads($this->state);
+        $first = $threads->list('inbox', 'help', 0, 'sender', 'asc');
+        $last = $threads->list('inbox', 'help', 25, 'sender', 'asc');
+        self::assertTrue($first['more']);
+        self::assertFalse($last['more']);
+        self::assertSame('Sender 1', $first['items'][0]['sender']);
+        self::assertSame('Sender 26', $last['items'][0]['sender']);
+        self::assertSame('Topic 26', $threads->list('inbox', '', 0, 'subject', 'desc')['items'][0]['subject']);
+        self::assertSame('Sender 1', $threads->list('inbox', '', 0, 'received', 'asc')['items'][0]['sender']);
+        $id = $first['items'][0]['id'];
+        $threads->mark([$id], true);
+        $threads->save($id, ['starred'=>'1','labels'=>'priority']);
+        self::assertSame([$id], array_column($threads->list('starred', 'priority', 0)['items'], 'id'));
+        self::assertFalse($threads->list('unread', '', 0)['more']);
+        self::assertSame([], $threads->list('unread', 'priority', 0)['items']);
+    }
+
+    public function testStarterLayoutsAreEditableAndSafeToRender(): void
+    {
+        self::assertSame('classic', EmailTemplate::normalize([])['layout']);
+        self::assertSame('classic', EmailTemplate::normalize(['layout'=>['poster']])['layout']);
+        $fields = TemplateStarters::examples() + [
+            'site.name'=>'Sample', 'name'=>'Alex', 'submission.answers'=>'Answer', 'submission.id'=>'SAMPLE-001',
+            'email'=>'alex@example.invalid', 'verification_url'=>'https://example.invalid/verify',
+            'unsubscribe_url'=>'https://example.invalid/leave',
+        ];
+        $layouts = [];
+        foreach (TemplateStarters::gallery($fields) as $starter) {
+            $template = EmailTemplate::normalize($starter['template']);
+            $layouts[$template['layout']] = true;
+            $rendered = EmailTemplate::render($template, $fields);
+            self::assertSame([], $rendered['warnings'], $template['name']);
+            self::assertSame($starter['preview'], $rendered['html']);
+            self::assertLessThan(64000, strlen($rendered['html']));
+            self::assertStringContainsString('width=device-width', $rendered['html']);
+            self::assertStringNotContainsString('<script', $rendered['html']);
+            self::assertNotSame('', $rendered['text']);
+            self::assertStringNotContainsString('SAMPLE-001', json_encode($template));
+            self::assertStringNotContainsString('example.invalid', json_encode($template));
+        }
+        self::assertCount(9, $layouts);
+        $unsafe = EmailTemplate::render(['layout'=>'banner','accent'=>'"><img>', 'preheader'=>'{{name}}',
+            'blocks'=>[['type'=>'header','text'=>'Hello']]], ['name'=>'<img>']);
+        self::assertSame('<img>', $unsafe['preheader']);
+        self::assertStringNotContainsString('<img>', $unsafe['html']);
+        self::assertStringContainsString('background:#244eaa', $unsafe['html']);
+    }
+
+    public function testHeadingAndHighlightSurviveStorageAndEscapeFields(): void
+    {
+        $template = ['subject'=>'Your bill','accent'=>'#fffcee','layout'=>'banner','blocks'=>[
+            ['type'=>'header','text'=>'Invoice','second'=>'{{name}}','artwork'=>'tiles'],
+            ['type'=>'highlight','text'=>'Amount due','second'=>'{{balance}}'],
+            ['type'=>'button','text'=>'View invoice','url'=>'https://example.invalid/receipt'],
+        ]];
+        $store = new TemplateStore($this->state);
+        $record = $store->save('',0,$template);
+        $saved = $store->get($record['id'])['template'];
+        self::assertSame('tiles',$saved['blocks'][0]['artwork']);
+        self::assertStringStartsWith("{{name}}\nInvoice\n\nAmount due\n{{balance}}",EmailTemplate::editableText($saved));
+        $rendered = EmailTemplate::render($saved, ['name'=>'<b>North</b>','balance'=>'<img>']);
+        self::assertStringStartsWith("<b>North</b>\nInvoice\n\nAmount due\n<img>", $rendered['text']);
+        self::assertStringContainsString('&lt;b&gt;North&lt;/b&gt;',$rendered['html']);
+        self::assertStringContainsString('&lt;img&gt;',$rendered['html']);
+        self::assertStringContainsString('background:#fffcee;color:#000000',$rendered['html']);
+        $saved['blocks'][0]['artwork'] = 'url(https://example.invalid/untrusted)';
+        self::assertStringNotContainsString('untrusted',EmailTemplate::render($saved,[])['html']);
+    }
+
+    public function testTemplateRichTextAndCustomSourceKeepTokensAndFilterUntrustedContent(): void
+    {
+        $store = new TemplateStore($this->state);
+        $template = ['subject'=>'Hello {{name}}','blocks'=>[
+            ['type'=>'text','text'=>'Hi {{name}}', 'rich'=>'<b onclick="bad()">Hi <i>{{name}}</i></b><br><u>Welcome</u><script>bad()</script>'],
+            ['type'=>'button','text'=>'Details','url'=>'{{details_url}}','when'=>'member','equals'=>'yes'],
+        ]];
+        $first = $store->save('',0,$template);
+        $input = $first['template'];
+        $fields = ['name'=>'A & <B>','details_url'=>'https://example.org/details'];
+        $message = EmailTemplate::render($input,$fields);
+        self::assertSame("Hi A & <B>\nWelcome",$message['text']);
+        self::assertStringContainsString('<b>Hi <i>A &amp; &lt;B&gt;</i></b><br><u>Welcome</u>', $message['html']);
+        self::assertStringNotContainsString('bad()', $message['html']);
+        self::assertSame("Hi {{name}}\nWelcome",EmailTemplate::editableText($input));
+        $source = EmailTemplate::authoring($input,'source');
+        self::assertStringContainsString('{{name}}',$source);
+        self::assertStringContainsString('href="{{details_url}}"',$source);
+        self::assertStringNotContainsString('data-field', $source);
+        $input['customHtml'] = str_replace('Welcome','Cheers',$source)
+            . '<tr><td style="color:#145522;background:url(https://example.org/img);position:fixed" onclick="bad()">'
+            . '<a href="javascript:bad()">Click</a><script>bad()</script></td></tr>';
+        $saved = $store->save($first['id'],1,$input);
+        $custom = $store->get($saved['id'])['template'];
+        self::assertSame($input['customHtml'],EmailTemplate::authoring($custom,'source'));
+        $message = EmailTemplate::render($custom,$fields);
+        self::assertStringContainsString('Cheers',$message['text']);
+        self::assertStringContainsString('color:#145522',$message['html']);
+        foreach (['Details','javascript:', 'bad()', 'onclick', 'url(', 'position:fixed', 'data-if'] as $unsafe) {
+            self::assertStringNotContainsString($unsafe,$message['html']);
+        }
+        $member = EmailTemplate::render($custom,$fields + ['member'=>'yes']);
+        self::assertStringContainsString('href="https://example.org/details"', $member['html']);
+        self::assertStringContainsString('Details (https://example.org/details)',$member['text']);
+        self::assertStringNotContainsString('data-if', $member['html']);
+        $restored = $store->save($first['id'],2,[],1);
+        self::assertSame($first['template'],$restored['template']);
+    }
+
+    public function testCustomSourceRetainsMultilineFieldsAndDynamicLinks(): void
+    {
+        $template = ['subject'=>'Message','blocks'=>[
+            ['type'=>'text','text'=>'{{submission.answers}}'],
+            ['type'=>'html','text'=>'<a href="{{destination}}">Details</a>'],
+        ]];
+        $template['customHtml'] = EmailTemplate::authoring($template,'source');
+        self::assertStringContainsString('Details ({{destination}})',EmailTemplate::editableText($template));
+        $message = EmailTemplate::render($template, [
+            'submission.answers'=>"One\nTwo & three", 'destination'=>'https://example.org/a?x=1&y=2',
+        ]);
+        self::assertStringContainsString('One<br>Two &amp; three',$message['html']);
+        self::assertStringContainsString('href="https://example.org/a?x=1&amp;y=2"',$message['html']);
+        self::assertStringContainsString("One\nTwo & three",$message['text']);
+        $message = EmailTemplate::render($template,['destination'=>'javascript:invalid()']);
+        self::assertStringNotContainsString('javascript:', $message['html']);
+    }
+
+    public function testDocumentSourceProtectsHeadAndPreservesConditionalBodyAndPlainText(): void
+    {
+        $template = ['subject'=>'Test','preheader'=>'Reference {{id}}','blocks'=>[
+            ['type'=>'header','text'=>'Hi {{name}}'],
+            ['type'=>'text','text'=>'Secret {{detail}}','when'=>'member','equals'=>'yes'],
+        ]];
+        $source = EmailTemplate::authoring($template,'document');
+        self::assertStringStartsWith('<!doctype html>', $source);
+        self::assertStringContainsString('Hi {{name}}', $source);
+        self::assertStringContainsString('{{email.preheader}}', $source);
+        $template['customHtml'] = str_replace(['</head>','Hi {{name}}'], [
+            '<title>Studio</title><style>h1{color:#012345} @media (max-width:480px){.cell{padding:6px!important}}'
+            . 'p{background:url(https://example.invalid/x)}</style><base href="https://example.invalid/">'
+            . '<meta http-equiv="refresh" content="0;url=https://example.invalid"><script>bad()</script></head>',
+            '<i onclick="bad()">Welcome {{name}}</i>',
+        ], $source);
+        $template['fullDocument'] = true;
+        $store = new TemplateStore($this->state);
+        $saved = $store->save('',0,$template)['template'];
+        self::assertSame($template['customHtml'],EmailTemplate::authoring($saved,'document'));
+        $fields = ['name'=>'A & <B>', 'member'=>'no', 'id'=>'123'];
+        $message = EmailTemplate::render($saved,$fields);
+        self::assertStringContainsString('<title>Studio</title>', $message['html']);
+        self::assertStringContainsString('h1{color:#012345}', $message['html']);
+        self::assertStringContainsString('@media (max-width:480px){.cell{padding:6px!important}}', $message['html']);
+        self::assertStringContainsString('Reference 123', $message['html']);
+        self::assertStringContainsString('<i>Welcome A &amp; &lt;B&gt;</i>', $message['html']);
+        self::assertSame('Welcome A & <B>', $message['text']);
+        self::assertSame('Welcome {{name}}', EmailTemplate::editableText($saved));
+        foreach (['Secret', 'bad()', '<script', '<base', '<meta http-equiv', 'https://example.invalid', 'data-if'] as $unsafe) {
+            self::assertStringNotContainsString($unsafe,$message['html']);
+        }
+        self::assertNotEmpty($message['warnings']);
+        $fields['member'] = 'yes';
+        $fields['detail'] = 'example';
+        self::assertStringContainsString('Secret example',EmailTemplate::render($saved,$fields)['html']);
+        unset($template['customHtml'], $template['fullDocument']);
+        $template['customHead'] = '<style>h1{font-size:35px}</style><script>bad()</script>';
+        $template['blocks'][0]['text'] = 'Changed in Design';
+        $message = EmailTemplate::render($template,$fields);
+        self::assertStringContainsString('Changed in Design', $message['html']);
+        self::assertStringContainsString('h1{font-size:35px}', $message['html']);
+        self::assertStringNotContainsString('bad()', $message['html']);
+    }
+
+    public function testGeneratedSourcesPreserveAllStarterLayouts(): void
+    {
+        $fields = TemplateStarters::examples() + ['name'=>'Alex', 'email'=>'alex@example.org','site.name'=>'Studio','form.name'=>'Contact',
+            'submission.id'=>'REF-1','submission.answers'=>'Hello','verification_url'=>'https://example.org/verify',
+            'unsubscribe_url'=>'https://example.org/leave'];
+        foreach (TemplateStarters::gallery($fields) as $starter) {
+            $template = $starter['template'];
+            $template['customHtml'] = EmailTemplate::authoring($template,'source');
+            $message = EmailTemplate::render($template,$fields);
+            self::assertSame([], $message['warnings'], $template['name']);
+            self::assertStringContainsString('<h1 class="headline"', $message['html']);
+            self::assertStringNotContainsString('{{',$message['html']);
+            self::assertNotEmpty($message['text']);
+            $template['customHtml'] = EmailTemplate::authoring($template,'document');
+            $template['fullDocument'] = true;
+            $document = EmailTemplate::render($template,$fields);
+            self::assertSame([], $document['warnings'], $template['name']);
+            self::assertSame(1, substr_count($document['html'], '<html'));
+            self::assertStringContainsString('<!--[if mso]>', $document['html']);
+            self::assertStringContainsString('@media only screen and (max-width:520px)', $document['html']);
+            self::assertStringNotContainsString('{{', $document['html']);
+            self::assertStringNotContainsString('font-size:', $document['text']);
+        }
+    }
+
+    public function testTemplateGalleryAndVersionCheckedDeletion(): void
+    {
+        $store = new TemplateStore($this->state);
+        $draft = ['name'=>'Saved design', 'blocks'=>[['type'=>'header','text'=>'Hi {{name}}']]];
+        $first = $store->save('',0,$draft);
+        $id = $first['id'];
+        $store->save($id,1,$draft + ['subject'=>'Update']);
+        $other = $store->save('',0,$draft);
+        self::assertArrayNotHasKey('preview',$store->list()[0]);
+        $gallery = $store->list(static fn($item) => EmailTemplate::render($item,['name'=>'<Alex>'])['html']);
+        self::assertStringContainsString('Hi &lt;Alex&gt;', $gallery[0]['preview']);
+        foreach ([['../invalid',2,400],[$id,1,409],[str_repeat('0',32),2,404]] as [$key,$version,$status]) {
+            try {
+                $store->delete($key,$version);
+                self::fail('An invalid delete request succeeded.');
+            } catch (RuntimeException $error) {
+                self::assertSame($status,$error->getCode());
+            }
+        }
+        self::assertCount(2,$store->get($id)['versions']);
+        $store->delete($id,2);
+        self::assertSame(0, SiteDatabase::open($this->state)->run(
+            'SELECT count(*) FROM template_versions WHERE template_id=?', [$id])->fetchColumn());
+        self::assertSame([$other['id']],array_column($store->list(),'id'));
+        $this->expectExceptionCode(404);
+        $store->get($id);
     }
 
     public function testTemplateVersionsAndRenderingHaveOneEscapingBoundary(): void
@@ -267,15 +506,16 @@ final class FormDeliveryTest extends TestCase
             self::assertCount(1,$jobs);
             $job = $jobs[0];
             preg_match('/subscription=([a-f0-9]{64})/',$queue->get($job['id'],true)['text'],$token);
-            $path = $this->state . '/subscription-link-' . hash('sha256',$token[1]) . '.state';
-            FormStorage::save($path,['expires'=>time()-1] + FormStorage::read($path));
+            $db = SiteDatabase::open($this->state);
+            $digest = hash('sha256',$token[1]);
+            $db->put('subscription_links', $digest, ['expires'=>time()-1] + $db->get('subscription_links', $digest));
             self::assertNull($subscribers->visit($token[1],true));
             self::assertFalse($subscribers->allows($job['subscriber'],$job['action']));
-            $member = $this->state . '/subscriber-' . $job['subscriber'] . '.state';
-            FormStorage::save($member,['lastVerification'=>time()-901] + FormStorage::read($member));
+            $member = $job['subscriber'];
+            $db->put('subscribers', $member, ['lastVerification'=>time()-901] + $db->get('subscribers', $member));
             $signup();
             self::assertCount(2,$queue->summary()['jobs']);
-            self::assertFileDoesNotExist($path);
+            self::assertFalse($db->has('subscription_links', $digest));
             self::assertCount(1,$subscribers->list('pending'));
         } finally {
             putenv('FM_MAIL_MODE');
@@ -361,12 +601,27 @@ final class FormDeliveryTest extends TestCase
                 }
             }
             $queue->run('cron');
+            $db = SiteDatabase::open($this->state);
+            $links = $db->count('subscription_links');
+            $jobsBefore = $db->count('mail_jobs');
+            $db->run("CREATE TEMP TRIGGER fail_second BEFORE INSERT ON mail_jobs
+                WHEN (SELECT count(*) FROM mail_jobs) > $jobsBefore BEGIN SELECT RAISE(ABORT, 'full'); END");
+            try {
+                $campaigns->schedule($preview,$preview['revision'],$start - 60,60,true);
+                self::fail('A partial campaign must roll back.');
+            } catch (RuntimeException $error) {
+                self::assertSame(503, $error->getCode());
+            }
+            $db->run('DROP TRIGGER fail_second');
+            self::assertSame($jobsBefore, $db->count('mail_jobs'));
+            self::assertSame($links, $db->count('subscription_links'));
+            self::assertSame([], $campaigns->list());
             $first = $campaigns->schedule($preview,$preview['revision'],$start - 60,60,true);
             $trial = array_values(array_filter($queue->summary()['jobs'],static fn($job) => ($job['campaign'] ?? '') === $first));
             self::assertCount(2,$trial);
             foreach ($trial as $job) {
                 $job['next'] = time() - 1;
-                FormStorage::save($this->state . '/mail-' . $job['id'] . '.job',$job);
+                SiteDatabase::open($this->state)->put('mail_jobs', $job['id'], $job);
             }
             self::assertSame('captured',$queue->run('cron',$trial[0]['id'])['state']);
             self::assertSame('queued',$queue->run('cron',$trial[1]['id'])['state']);
@@ -379,7 +634,7 @@ final class FormDeliveryTest extends TestCase
             $jobs = array_values(array_filter($queue->summary()['jobs'],static fn($job) => ($job['campaign'] ?? '') === $campaign));
             foreach ($jobs as $job) {
                 $job['next'] = time() - 1;
-                FormStorage::save($this->state . '/mail-' . $job['id'] . '.job',$job);
+                SiteDatabase::open($this->state)->put('mail_jobs', $job['id'], $job);
             }
             self::assertNull($queue->run('cron'));
             $campaigns->change($campaign,'scheduled');
@@ -394,6 +649,44 @@ final class FormDeliveryTest extends TestCase
             self::assertSame('finished',$campaigns->list()[0]['state']);
         } finally {
             putenv('FM_MAIL_MODE');
+        }
+    }
+
+    public function testReadableMailboxBodiesExcludeAttachmentsAndMarkup(): void
+    {
+        $mail = \FileMagician\Modules\Mail\Providers\ImapMailbox::class;
+        $message = "Content-Type: multipart/mixed;\r\n boundary=\"msg\"\r\n\r\n--msg\r\n"
+            . "Content-Type: text/plain\r\nContent-Disposition: attachment\r\n\r\nPrivate attachment\r\n--msg\r\n"
+            . "Content-Type: text/plain\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHello=21\r\n--msg--\r\n";
+        self::assertSame('Hello!', $mail::bodyText($message));
+        self::assertSame('Hi & bye',$mail::bodyText("Content-Type: text/html\n\n<style>p{}</style><p>Hi &amp; bye</p><img src=x>"));
+        self::assertSame('Hello',$mail::bodyText("Content-Transfer-Encoding: base64\n\nSGVsbG8="));
+        self::assertSame('',$mail::bodyText("Content-Type: application/octet-stream\n\nData"));
+    }
+
+    public function testInboxSummaryAndReadStateShareSubmissionStorage(): void
+    {
+        $entry = $this->submission() + ['replyAddress'=>'alex@example.invalid'];
+        $entry['answers'][] = ['name'=>'name','label'=>'Name','value'=>'Alex'];
+        $id = FormStorage::receive($this->site,$entry);
+        $threads = new \FileMagician\Modules\Mail\Services\Threads($this->state);
+        $threads->save($id,['notes'=>'For staff only']);
+        $item = $threads->list('inbox','alex@example',0)['items'][0];
+        self::assertSame('Alex',$item['sender']);
+        self::assertSame('Need help',$item['preview']);
+        self::assertArrayNotHasKey('notes',$item);
+        $threads->mark([$id],true);
+        self::assertSame([], $threads->list('unread','',0)['items']);
+        self::assertTrue($threads->list('inbox','',0)['items'][0]['read']);
+        self::assertSame('For staff only',$threads->find($id)['metadata']['notes']);
+        $threads->mark([$id],false);
+        self::assertSame([$id], (new FormEntries($this->state))->ids(true));
+        try {
+            $threads->mark([$id,'compose'],true);
+            self::fail('Invalid batch accepted.');
+        } catch (RuntimeException $error) {
+            self::assertSame(409,$error->getCode());
+            self::assertSame([$id], (new FormEntries($this->state))->ids(true));
         }
     }
 
@@ -432,8 +725,8 @@ final class FormDeliveryTest extends TestCase
         $restored = FormStorage::receive($this->site,$this->submission());
         $threads->move([$old,$busy,$new,$restored],'trash');
         foreach ([$old,$busy,$restored] as $id) {
-            $path = $this->state . '/mail-thread-' . $id . '.state';
-            FormStorage::save($path,['trashedAt'=>time()-40*86400]+FormStorage::read($path));
+            $db = SiteDatabase::open($this->state);
+            $db->put('mail_threads', $id, ['trashedAt'=>time()-40*86400]+$db->get('mail_threads', $id));
         }
         $threads->save($restored,['folder'=>'archive']);
         $queue->enqueue('user@example.invalid','Future','Body','','',false,submission:$busy,action:'reply',
@@ -443,7 +736,7 @@ final class FormDeliveryTest extends TestCase
         self::assertSame(1,$threads->purgeTrash());
         self::assertSame(0,$threads->purgeTrash());
         self::assertNull((new FormEntries($this->state))->read($old));
-        self::assertFileDoesNotExist($this->state . '/mail-thread-' . $old . '.state');
+        self::assertFalse($db->has('mail_threads', $old));
         self::assertCount(2,$threads->list('trash','',0)['items']);
         self::assertCount(1,$threads->list('archive','',0)['items']);
         $draft = $threads->save('compose',['draft'=>'Draft','subject'=>'Example','format'=>'html',
@@ -482,6 +775,16 @@ final class FormDeliveryTest extends TestCase
         self::assertStringContainsString('text/html',$eml);
     }
 
+    public function testOutgoingMailKeepsUtf8ForMultilingualHeaders(): void
+    {
+        $subject = 'お問い合わせ 감사합니다';
+        $eml = \FileMagician\Modules\Mail\Providers\Transport::templateEml([
+            'subject'=>$subject, 'text'=>'こんにちは', 'html'=>'', 'charset'=>'ISO-2022-JP',
+        ], 'owner@example.invalid');
+        self::assertStringContainsString('Subject: =?UTF-8?B?' . base64_encode($subject) . '?=', $eml);
+        self::assertStringContainsString('Content-Type: text/plain; charset=UTF-8', $eml);
+    }
+
     public function testOnlyUnambiguousRepliesAreAssociatedAndBulkMovesKeepNotes(): void
     {
         $id = FormStorage::receive($this->site,$this->submission());
@@ -499,7 +802,7 @@ final class FormDeliveryTest extends TestCase
         // Simulate a prior SMTP acceptance without contacting a provider.
         unset($sent['mime']);
         $sent['state'] = 'accepted';
-        FormStorage::save($this->state . '/mail-' . $job . '.job', $sent);
+        SiteDatabase::open($this->state)->put('mail_jobs', $job, $sent);
         self::assertArrayNotHasKey('submission',$threads->associate([['from'=>'other@example.invalid'] + $item],'support')[0]);
         self::assertSame($id,$threads->associate([$item],'support')[0]['submission']);
         $threads->associate([$item],'support');
@@ -537,8 +840,8 @@ final class FormDeliveryTest extends TestCase
         $list = new \FileMagician\Modules\Mail\Services\Subscribers($this->state);
         $list->import('news',[$email]);
         $job = $queue->enqueue($email,'Subject','Body','','',false,submission:$id,action:'reply',captureOnly:true);
-        $path = $this->state . '/mail-' . $job . '.job';
-        FormStorage::save($path,['provider'=>'postmark','providerId'=>'provider-id','state'=>'accepted'] + $queue->get($job));
+        $db = SiteDatabase::open($this->state);
+        $db->put('mail_jobs', $job, ['provider'=>'postmark','providerId'=>'provider-id','state'=>'accepted'] + $queue->get($job));
         $delivery = ['RecordType'=>'Delivery','MessageID'=>'provider-id','Recipient'=>$email];
         $events->receive(['Recipient'=>'other@example.invalid']+$delivery);
         self::assertEmpty($queue->get($job)['history']);
@@ -557,7 +860,7 @@ final class FormDeliveryTest extends TestCase
         $event = ['event'=>'delivered','email'=>$email,'message-id'=>'provider-id'];
         $brevo->receive($event);
         self::assertCount(2,$queue->get($job)['history']);
-        FormStorage::save($path,['provider'=>'brevo','providerId'=>'<ref@example.invalid>','events'=>[],'history'=>[]]+$queue->get($job));
+        $db->put('mail_jobs', $job, ['provider'=>'brevo','providerId'=>'<ref@example.invalid>','events'=>[],'history'=>[]]+$queue->get($job));
         $event['message-id'] = 'ref@example.invalid';
         $brevo->receive($event);
         $brevo->receive($event);
@@ -566,6 +869,50 @@ final class FormDeliveryTest extends TestCase
         self::assertSame(['delivered','soft-bounce','complained'],array_keys($queue->get($job)['events']));
         Connections::update($this->state,['clearPostmarkSecret'=>'1']);
         self::assertFalse($events->authorized($server));
+    }
+
+    public function testGroupCaptureAndProviderRecipients(): void
+    {
+        $queue = new DeliveryQueue($this->state);
+        $id = $queue->enqueue('a@example.org, b@example.org,A@example.org,','Group','Text','','',false,
+            action:'compose-test',captureOnly:true,cc:'c@example.org, d@example.org',bcc:'e@example.org,f@example.org');
+        self::assertSame('captured',$queue->run('immediate',$id)['state']);
+        $job = $queue->get($id,true);
+        self::assertSame(6,$job['recipientCount']);
+        self::assertStringContainsString('To: a@example.org, b@example.org',$job['mime']);
+        self::assertStringContainsString('Cc: c@example.org, d@example.org',$job['mime']);
+        self::assertStringNotContainsString('Bcc:',$job['mime']);
+        foreach (['e@example.org','f@example.org'] as $private) {
+            self::assertStringNotContainsString($private,$job['mime']);
+            self::assertStringNotContainsString($private,json_encode($queue->summary(),JSON_THROW_ON_ERROR));
+        }
+        $connection = ['sender'=>'Team','from'=>'sender@example.org','replyTo'=>''];
+        $postmark = \FileMagician\Modules\Mail\Providers\ProviderTransport::payload($job,['mode'=>'postmark'] + $connection);
+        $brevo = \FileMagician\Modules\Mail\Providers\ProviderTransport::payload($job,['mode'=>'brevo'] + $connection);
+        foreach (['To'=>'a,b','Cc'=>'c,d','Bcc'=>'e,f'] as $key=>$names) {
+            $addresses = array_map(static fn($name) => $name . '@example.org',explode(',',$names));
+            self::assertSame(implode(', ',$addresses),$postmark[$key]);
+            self::assertSame($addresses,array_column($brevo[strtolower($key)],'email'));
+        }
+    }
+
+    public function testInvalidCopyListsCannotQueuePartialMessages(): void
+    {
+        $queue = new DeliveryQueue($this->state);
+        $tooMany = implode(',',array_map(static fn($i) => $i . '@example.org',range(1,50)));
+        foreach ([
+            ['','copy@example.org',''],['a@example.org,broken','',''],['a@example.org','b@example.org','B@example.org'],
+            ['a@example.org',"b@example.org\r\nBcc: injected@example.org",''],['a@example.org','','broken'],
+            ['a@example.org','',$tooMany],['a@example.org','',"\nother@example.org"],
+        ] as [$to,$cc,$bcc]) {
+            try {
+                $queue->enqueue($to,'Test','Body','','',false,action:'compose-test',cc:$cc,bcc:$bcc);
+                self::fail('Invalid recipients accepted.');
+            } catch (RuntimeException $error) {
+                self::assertSame(400,$error->getCode());
+            }
+        }
+        self::assertSame([],$queue->summary()['jobs']);
     }
 
     public function testProviderPayloadsAndMailboxCredentialsStayPrivate(): void
@@ -604,44 +951,119 @@ final class FormDeliveryTest extends TestCase
         self::assertSame('Hello world', \FileMagician\Modules\Mail\Providers\ImapMailbox::mailHeaders("Subject: Hello\r\n world\r\nFrom: visitor@example.invalid\r\n\r\nBody")['subject']);
     }
 
-    public function testNewSqliteInboxReceivesAndRestoresSubmissions(): void
+    public function testRichMessagesKeepFormattingAndEscapeSignature(): void
     {
-        if (!FormEntries::sqliteAvailable()) self::markTestSkipped('PDO SQLite unavailable.');
-        FormStorage::locked($this->state, 'limits', function () {
-            $entries = new FormEntries($this->state);
-            self::assertSame('files', $entries->backend());
-            $entries->enableSqlite();
-            self::assertSame('sqlite', $entries->backend());
-        });
-
-        $id = FormStorage::receive($this->site, $this->submission());
-        FormStorage::locked($this->state, 'limits', function () use ($id) {
-            $entries = new FormEntries($this->state);
-            self::assertFileDoesNotExist($this->state . '/' . $id . '.json');
-            self::assertSame($this->submission()['answers'], $entries->read($id)['answers']);
-            $entries->change($id, 'read');
-            self::assertSame([$id . '-read'], $entries->ids());
-            self::assertSame([], $entries->ids(true));
-            $records = iterator_to_array($entries->backup());
-            self::assertSame(['added'=>0,'skipped'=>1,'total'=>1], $entries->restore($records));
-            $entries->change($id . '-read', 'delete');
-            self::assertSame(['added'=>1,'skipped'=>0,'total'=>1], $entries->restore($records));
-            self::assertSame([$id . '-read'], $entries->ids());
-        });
+        $message = EmailTemplate::richMessage('<b>Hello</b><br><u>{{name}}</u><ul><li>First</li><li>Second</li></ul>'
+            . '<script>bad()</script><a href="javascript:void(0)" onclick="bad()">Unsafe</a>'
+            . '<a href="https://example.org" style="position:absolute">Open</a>', '<img src=x>');
+        self::assertStringContainsString('<b>Hello</b><br><u>{{name}}</u>', $message['html']);
+        self::assertStringContainsString('&lt;img src=x&gt;', $message['html']);
+        self::assertStringNotContainsString('bad()', $message['html']);
+        self::assertStringNotContainsString('javascript:', $message['html']);
+        self::assertStringNotContainsString('position:absolute', $message['html']);
+        self::assertStringContainsString("First\nSecond", $message['text']);
+        self::assertStringContainsString('Open (https://example.org)', $message['text']);
+        $this->expectException(RuntimeException::class);
+        EmailTemplate::richMessage(str_repeat('x',32001),'');
     }
 
-    public function testActiveFileInboxCannotSwitchStorage(): void
+    public function testNewSqliteInboxReceivesAndRestoresSubmissions(): void
     {
         $id = FormStorage::receive($this->site, $this->submission());
-        try {
-            FormStorage::locked($this->state, 'limits', fn() => (new FormEntries($this->state))->enableSqlite());
-            self::fail('Expected a storage conflict for an active file inbox.');
-        } catch (\RuntimeException $error) {
-            self::assertSame(409, $error->getCode());
-        }
+        self::assertSame(['mail.sqlite'], array_values(array_diff(scandir($this->state), ['.', '..'])));
+        self::assertSame(0600, fileperms($this->state . '/mail.sqlite') & 0777);
         $entries = new FormEntries($this->state);
-        self::assertSame('files', $entries->backend());
-        self::assertSame([$id], $entries->ids());
+        self::assertFileDoesNotExist($this->state . '/' . $id . '.json');
+        self::assertSame($this->submission()['answers'], $entries->read($id)['answers']);
+        $entries->change($id, 'read');
+        self::assertSame([$id . '-read'], $entries->ids());
+        self::assertSame([], $entries->ids(true));
+        $records = iterator_to_array($entries->backup());
+        self::assertSame(['added'=>0,'skipped'=>1,'total'=>1], $entries->restore($records));
+        $entries->change($id . '-read', 'delete');
+        self::assertSame(['added'=>1,'skipped'=>0,'total'=>1], $entries->restore($records));
+        self::assertSame([$id . '-read'], $entries->ids());
+    }
+
+    public function testLegacyDataIsNeitherImportedNorModified(): void
+    {
+        mkdir($this->state, 0700);
+        $id = '1700000000-' . str_repeat('a',24);
+        $template = str_repeat('a',32);
+        $legacy = [
+            "$id.json"=>json_encode($this->submission(), JSON_THROW_ON_ERROR),
+            "email-template-$template.state"=>json_encode(['id'=>$template,'version'=>1,'template'=>['name'=>'Legacy']], JSON_THROW_ON_ERROR),
+            'inbox.sqlite'=>'legacy database',
+            'mail-settings.state'=>'{"connections":{"legacy":true}}',
+        ];
+        foreach ($legacy as $file=>$data) file_put_contents($this->state . '/' . $file, $data);
+        $entries = new FormEntries($this->state);
+        self::assertSame([], $entries->ids());
+        self::assertSame([], (new TemplateStore($this->state))->list());
+        self::assertNull(SiteDatabase::open($this->state)->get('settings','settings'));
+        $new = FormStorage::receive($this->site, $this->submission());
+        self::assertSame([$new], $entries->ids());
+        foreach ($legacy as $file=>$data) self::assertSame($data, file_get_contents($this->state . '/' . $file));
+    }
+
+    public function testSubmissionAndMailIntentShareOneTransaction(): void
+    {
+        $db = SiteDatabase::open($this->state);
+        try {
+            FormStorage::receive($this->site, $this->submission(), ['invalid'=>"\xff"]);
+            self::fail('Invalid mail data should abort the transaction.');
+        } catch (JsonException) {
+            self::assertSame([], (new FormEntries($this->state))->ids());
+            self::assertSame(0, $db->run('SELECT count(*) FROM submission_limits')->fetchColumn());
+        }
+        $id = FormStorage::receive($this->site, $this->submission(), ['actions'=>[]]);
+        self::assertTrue($db->has('intake', $id));
+        (new FormEntries($this->state))->change($id, 'delete');
+        self::assertFalse($db->has('intake', $id));
+    }
+
+    public function testDatabaseRefusesLinkedJournal(): void
+    {
+        mkdir($this->state, 0700);
+        symlink($this->site . '/other', $this->state . '/mail.sqlite-journal');
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionCode(503);
+        SiteDatabase::open($this->state);
+    }
+
+    public function testDatabaseFailureNeverFallsBackToFiles(): void
+    {
+        mkdir($this->state, 0700);
+        $path = $this->state . '/mail.sqlite';
+        file_put_contents($path, 'invalid database');
+        chmod($path, 0600);
+        try {
+            FormStorage::receive($this->site, $this->submission());
+            self::fail('The receiver must report a storage error.');
+        } catch (RuntimeException $error) {
+            self::assertSame(503, $error->getCode());
+        }
+        self::assertSame('invalid database', file_get_contents($path));
+        self::assertSame(['mail.sqlite'], array_values(array_diff(scandir($this->state), ['.', '..'])));
+    }
+
+    public function testInboxPaginationAndFailedRestoreKeepReadState(): void
+    {
+        $entries = new FormEntries($this->state);
+        $first = '1700000000-' . str_repeat('a',24);
+        $next = '1700000001-' . str_repeat('b',24);
+        $entries->add($first . '-read', $this->submission());
+        $entries->add($next, $this->submission());
+        self::assertSame(1, $entries->total(true));
+        self::assertSame([$next], array_column(iterator_to_array($entries->records(true)), 'id'));
+        self::assertSame([$first . '-read'], array_column(iterator_to_array($entries->records(false, 1, 1)), 'id'));
+        try {
+            $entries->restore([['id'=>'1700000002-' . str_repeat('c',24), 'entry'=>$this->submission()], []]);
+            self::fail('A partial backup should be rolled back.');
+        } catch (RuntimeException $error) {
+            self::assertSame(400, $error->getCode());
+        }
+        self::assertSame([$next, $first . '-read'], $entries->ids());
     }
 
     public function testCaptureFailureRetryAndUncertainRecoveryAreIndependentOfSubmission(): void
@@ -670,7 +1092,7 @@ final class FormDeliveryTest extends TestCase
 
         $interrupted = $queue->enqueue('owner@example.org','Other','Body','','preview',false);
         $saved = $queue->get($interrupted);
-        FormStorage::save($this->state . '/mail-' . $interrupted . '.job', array_replace($saved, [
+        SiteDatabase::open($this->state)->put('mail_jobs', $interrupted, array_replace($saved, [
             'state'=>'attempting','lease'=>time() - 1,
         ]));
         self::assertSame('uncertain', $queue->run('manual', $interrupted)['state']);
@@ -687,12 +1109,12 @@ final class FormDeliveryTest extends TestCase
         $id = FormStorage::receive($this->site, $this->submission(), ['to'=>'owner@example.org','reference'=>'live']);
         $queue = new DeliveryQueue($this->state);
         self::assertSame([], $queue->summary()['jobs']);
-        $intent = $this->state . '/mail-intake-' . $id . '.intent';
-        $copy = FormStorage::read($intent);
+        $db = SiteDatabase::open($this->state);
+        $copy = $db->get('intake', $id);
         $job = $queue->materializeIntake();
         self::assertNotNull($job);
-        self::assertFileDoesNotExist($intent);
-        FormStorage::save($intent, $copy);
+        self::assertFalse($db->has('intake', $id));
+        $db->put('intake', $id, $copy);
         self::assertSame($job, $queue->materializeIntake());
         self::assertSame('captured', $queue->run('manual', $job)['state']);
         self::assertCount(1, $queue->summary()['jobs']);
@@ -712,7 +1134,7 @@ final class FormDeliveryTest extends TestCase
             $site = Connections::update($dir, ['action'=>'saveDefaults','inheritProject'=>'1'], $this->state);
             self::assertSame(['smtp'], $site['inherited']);
             self::assertSame('smtp', $site['hosted']);
-            self::assertSame([], FormStorage::read($dir . '/mail-settings.state')['connections']);
+            self::assertSame([], SiteDatabase::open($dir)->get('settings', 'settings')['connections']);
             self::assertStringNotContainsString('secret', json_encode($site, JSON_THROW_ON_ERROR));
             Connections::update($dir, ['action'=>'saveConnection','reference'=>'smtp',
                 'name'=>'Capture override','mode'=>'capture','from'=>'local@example.org']);

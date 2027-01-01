@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace FileMagician\Core\Storage;
 
 use FileMagician\Core\Configuration\Config;
+use FileMagician\Core\Configuration\SettingsRepository;
 use FileMagician\Core\Configuration\Projects;
 use RuntimeException;
 
@@ -119,11 +120,8 @@ final class State
 
     private static function workspaceSelection(): ?array
     {
-        $file = self::directory() . '/workspace.json';
-        clearstatcache(true, $file);
-        if (is_link($file)) throw new RuntimeException('Invalid workspace selection.');
-        if (!is_file($file)) return null;
-        $selection = json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
+        $selection = SettingsRepository::read('config.workspace');
+        if ($selection === null) return null;
         if (!is_string($selection['path'] ?? null) || !str_starts_with($selection['path'], '/')
             || !is_string($selection['version'] ?? null)) {
             throw new RuntimeException('Invalid workspace selection.');
@@ -252,14 +250,21 @@ final class State
     }
 
     /** Atomically save the selection while the caller holds the configuration lock. */
-    public static function saveWorkspace(string $path): void
+    public static function saveWorkspace(string $path, ?string $mode = null): void
     {
-        $state = self::directory();
         $version = bin2hex(random_bytes(16));
-        $stage = $state . '/workspace-' . $version;
-        $data = json_encode(compact('path', 'version'), JSON_THROW_ON_ERROR);
-        if (!Storage::replaceStagedFile($stage, $state . '/workspace.json', $data)) {
-            throw new RuntimeException('Could not save the workspace.');
+        SettingsRepository::save('config.workspace', compact('path', 'version'), $mode);
+    }
+
+    private static function assertPrivateState(string $path): void
+    {
+        self::assertPrivate($path);
+        foreach (['FM_FORM_ROOT','FM_ROOT'] as $key) {
+            $configured = Config::get($key);
+            $root = $configured ? (realpath($configured) ?: $configured) : null;
+            if ($root && str_starts_with(strtolower($path) . '/', strtolower(rtrim($root,'/')) . '/')) {
+                throw new RuntimeException('State must be outside the site and workspace.', 503);
+            }
         }
     }
 
@@ -272,7 +277,8 @@ final class State
         $ancestor = rtrim($path,'/');
         while (($parent = realpath($ancestor)) === false && $ancestor !== '/') $ancestor = dirname($ancestor);
         if ($parent === false) throw new RuntimeException('Cannot verify the private state directory.');
-        self::assertPrivate(rtrim($parent,'/') . substr($path,strlen(rtrim($ancestor,'/'))));
+        $candidate = rtrim($parent,'/') . substr($path,strlen(rtrim($ancestor,'/')));
+        self::assertPrivateState($candidate);
         if (!is_dir($path) && !@mkdir($path, 0700, true) && !is_dir($path)) {
             throw new RuntimeException('Cannot create state directory.');
         }
@@ -282,15 +288,20 @@ final class State
             str_starts_with($dir, $project . '/')) || str_starts_with($project . '/', $dir . '/')) {
             throw new RuntimeException('Invalid state directory.');
         }
-        self::assertPrivate($dir);
+        if ($dir !== $candidate) self::assertPrivateState($dir);
+        if (fileperms($dir) & 0077) throw new RuntimeException('Check private storage permissions.', 503);
         return $dir;
     }
 
-    /** Keep this handle open for the lifetime of the protected operation. */
-    public static function lock(string $name, bool $write = true)
+    /** Keep the handle while working. Only nonblocking callers can receive null on contention. */
+    public static function lock(string $name, bool $write = true, bool $wait = true)
     {
         $file = @fopen(self::directory() . '/' . $name, 'c+b');
-        if (!$file || !flock($file, $write ? LOCK_EX : LOCK_SH)) {
+        if (!$file) throw new RuntimeException('Cannot lock private state.');
+        $mode = $write ? LOCK_EX : LOCK_SH;
+        if (!flock($file, $wait ? $mode : ($mode | LOCK_NB), $blocked)) {
+            fclose($file);
+            if (!$wait && $blocked) return null;
             throw new RuntimeException('Cannot lock private state.');
         }
         return $file;

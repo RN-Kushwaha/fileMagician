@@ -62,6 +62,22 @@ final class ReleaseVersionTest extends TestCase
         }
     }
 
+    public function testDevelopmentCheckoutRecognizesOnlyTagsInItsOwnHistory(): void
+    {
+        $this->git('init', '-q');
+        $this->git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '-qm', 'Release');
+        $this->git('tag', 'v0.1.3');
+        self::assertTrue(releaseIncludesTag($this->directory, 'v0.1.3'));
+        $this->git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '-qm', 'Development');
+        $this->git('tag', 'v0.1.4');
+        file_put_contents($this->directory . '/local.txt', 'local edits');
+        self::assertTrue(releaseIncludesTag($this->directory, 'v0.1.3'));
+        self::assertFalse(releaseIncludesTag($this->directory, 'v0.1.5'));
+        self::assertFalse(releaseIncludesTag($this->directory, 'v0.1.4~1'));
+        $this->git('checkout', '-q', '--detach', 'v0.1.3');
+        self::assertFalse(releaseIncludesTag($this->directory, 'v0.1.4'));
+    }
+
     public function testExactTagsRequireACleanCheckout(): void
     {
         self::assertNull(releaseGitTag($this->directory));
@@ -140,8 +156,11 @@ final class ReleaseVersionTest extends TestCase
         $this->git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'Release');
         $this->git('tag', 'v1.2.3');
         $assetNames = [];
-        $build = function (bool $gitAvailable = true, ?string $override = null) use (&$assetNames): string {
+        $seed = random_bytes(SODIUM_CRYPTO_SIGN_SEEDBYTES);
+        $public = sodium_crypto_sign_publickey(sodium_crypto_sign_seed_keypair($seed));
+        $build = function (bool $gitAvailable = true, ?string $override = null) use (&$assetNames, $public): string {
             $env = getenv();
+            $env['FM_UPDATE_PUBLIC_KEY'] = base64_encode($public);
             unset($env['FM_VERSION'], $env['GIT_DIR'], $env['GIT_WORK_TREE']);
             foreach (array_keys($env) as $name) if (str_starts_with($name, 'GIT_CONFIG_')) unset($env[$name]);
             if (!$gitAvailable) $env['PATH'] = '/nonexistent';
@@ -164,6 +183,17 @@ final class ReleaseVersionTest extends TestCase
         };
         self::assertSame('v1.2.3', releaseGitTag($this->directory), 'Status before build: ' . releaseGit(['status', '--porcelain', '--untracked-files=normal'], $this->directory));
         $program = $build();
+        self::assertStringContainsString("const FM_UPDATE_KEY='" . base64_encode($public) . "';", substr($program,0,512));
+        self::assertStringNotContainsString(base64_encode($seed), $program);
+        $signer = proc_open([PHP_BINARY,'tools/sign-release.php','v1.2.3'],
+            [['file','/dev/null','r'],['pipe','w'],['pipe','w']], $pipes, $this->directory,
+            ['FM_UPDATE_SIGNING_SEED'=>base64_encode($seed)] + getenv());
+        $output = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+        fclose($pipes[1]); fclose($pipes[2]);
+        self::assertSame(0, proc_close($signer), $output);
+        $zip = $this->directory . '/dist/fileMagician.zip';
+        $message = FileMagician\Modules\Server\Services\UpdatePackage::message('v1.2.3', $zip);
+        self::assertTrue(sodium_crypto_sign_verify_detached(file_get_contents($zip . '.sig'),$message,$public));
         $originalAssets = $assetNames;
         preg_match("/const FM_VERSION='([^']+)'/", $program, $match);
         self::assertSame('1.2.3', $match[1] ?? '', 'Status after build: ' . releaseGit(['status', '--porcelain', '--untracked-files=normal'], $this->directory));

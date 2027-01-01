@@ -11,11 +11,11 @@ use PhpParser\ParserFactory;
 /** Build-time transformations shared by the standalone PHP linker. */
 final class BundlePhp
 {
-    /** Only the manager defines FM_PACKAGED. Match an explicit guard before resolving includes and classes. */
+    /** The manager defines both constants before any linked module runs. */
     public static function withoutDevelopmentBlocks(string $source): string
     {
-        $guard = "!\\defined('FM_PACKAGED')";
-        if (!str_contains($source,$guard)) return $source;
+        $guards = ["!\\defined('FM_PACKAGED')", "!defined('FM_PUBLIC')", "PHP_SAPI !== 'cli' && !defined('FM_PUBLIC')"];
+        if (!str_contains($source, 'FM_PACKAGED') && !str_contains($source, 'FM_PUBLIC')) return $source;
 
         $tree = (new ParserFactory())->createForHostVersion()->parse($source);
         $output = '';
@@ -23,7 +23,7 @@ final class BundlePhp
         foreach ((new NodeFinder())->findInstanceOf($tree,If_::class) as $if) {
             if ($if->getStartFilePos() < $offset || $if->else || $if->elseifs) continue;
             $start = $if->cond->getStartFilePos();
-            if (substr($source,$start,$if->cond->getEndFilePos()-$start+1) !== $guard) continue;
+            if (!in_array(substr($source,$start,$if->cond->getEndFilePos()-$start+1), $guards, true)) continue;
             // Leave an empty statement in case the guard itself is a control-flow body.
             $output .= substr($source,$offset,$if->getStartFilePos()-$offset) . ';';
             $offset = $if->getEndFilePos()+1;

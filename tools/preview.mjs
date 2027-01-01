@@ -32,7 +32,7 @@ try {
 
     console.log('After opening the preview, find the setup code in:', env.FM_STATE);
     console.log('Ctrl+C stops the preview and deletes its account and files.');
-    const server = spawn('php', ['-d', 'session.save_path=' + site, '-S', '127.0.0.1:' + port, '-t', root],
+    const server = spawn('php', ['-d', 'session.save_path=' + site, '-S', 'localhost:' + port, '-t', root, 'tools/preview-router.php'],
         { env, stdio: 'inherit' });
     const stop = () => server.kill();
     process.on('SIGINT', stop);

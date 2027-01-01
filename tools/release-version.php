@@ -2,10 +2,10 @@
 declare(strict_types=1);
 
 /** Return a command's output, or null if Git is unavailable or the command fails. */
-function releaseGit(array $arguments, string $directory): ?string
+function releaseGit(array $arguments, string $directory, ?array $environment = null): ?string
 {
     if (!function_exists('proc_open')) return null;
-    $process = @proc_open(['git', ...$arguments], [0=>['pipe', 'r'], 1=>['pipe', 'w'], 2=>['pipe', 'w']], $pipes, $directory);
+    $process = @proc_open(['git', ...$arguments], [0=>['pipe', 'r'], 1=>['pipe', 'w'], 2=>['pipe', 'w']], $pipes, $directory, $environment);
     if (!is_resource($process)) return null;
     fclose($pipes[0]);
     $output = stream_get_contents($pipes[1]);
@@ -13,6 +13,18 @@ function releaseGit(array $arguments, string $directory): ?string
     fclose($pipes[1]);
     fclose($pipes[2]);
     return proc_close($process) === 0 && $output !== false && $error !== false ? trim($output) : null;
+}
+
+/** A local tag in HEAD's history rules out an upgrade, even with uncommitted edits. */
+function releaseIncludesTag(string $directory, string $tag): bool
+{
+    if (!preg_match('/^v?\d+\.\d+\.\d+$/D', $tag) || !file_exists($directory . '/.git')) return false;
+    // Ignore inherited repository overrides and prevent partial clones from fetching objects.
+    return releaseGit(['--no-replace-objects', '--git-dir=' . $directory . '/.git',
+        'merge-base', '--is-ancestor', 'refs/tags/' . $tag, 'HEAD'], $directory, [
+            'PATH'=>getenv('PATH') ?: '/usr/bin:/bin', 'GIT_CONFIG_NOSYSTEM'=>'1', 'GIT_CONFIG_GLOBAL'=>'/dev/null',
+            'GIT_NO_LAZY_FETCH'=>'1', 'GIT_ALLOW_PROTOCOL'=>'none',
+        ]) === '';
 }
 
 /** Normalize a SemVer tag or return null for an invalid version. */

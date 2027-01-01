@@ -12,7 +12,30 @@ final class RouteParityTest extends TestCase
         define('FM_PUBLIC', __DIR__);
         require __DIR__ . '/../../src/Core/Routing/urls.php';
         $config = routeConfig();
+        self::assertSame('/projects/releases', buildRouteUrl('releases', [], $config, '/', true));
+        self::assertSame('/projects/releases/site-1', buildRouteUrl('releases', ['project'=>'site-1'], $config, '/', true));
+        $template = ['view'=>'templates', 'template'=>str_repeat('b', 32)];
+        self::assertSame('/mail/templates/edit/' . $template['template'], buildRouteUrl('mail', $template, $config, '/', true));
+        self::assertSame('/?route=mail&view=templates&template=' . $template['template'], buildRouteUrl('mail', $template, $config, '/', false));
         $cases = [
+            ['releases', ['project'=>'site-1', 'workspace'=>str_repeat('a', 32)]],
+            ['releases', ['project'=>'../site']],
+            ['releases', ['workspace'=>str_repeat('c', 32)]],
+            ['builder', ['scope'=>'account', 'site'=>str_repeat('a',32), 'page'=>'about-us']],
+            ['builder', ['page'=>'../private']],
+            ['database', ['db'=>'site_db','table'=>'R&D #1','id'=>'23','action'=>'edit']],
+            ['database', ['db'=>'café','view'=>'schema','entity'=>'100%']],
+            ['database', ['db'=>'demo','view'=>'query','query'=>'2','action'=>'edit-connection']],
+            ['database', ['db'=>'..','table'=>'a/b','id'=>'["a","b"]']],
+            ['database', ['db'=>'demo','table'=>'a\b']],
+            ['mail', ['view'=>'history','submission'=>'1234567890-' . str_repeat('b',24)]],
+            ['manager', ['panel'=>'bookmarks']], ['manager', ['settings'=>'backup']],
+            ['mail', ['view'=>'connections', 'folder'=>'web site']],
+            ['mail', $template + ['folder'=>'web site', 'preview'=>'mobile']],
+            ['mail', ['view'=>'templates', 'template'=>'starter-form-notification']],
+            ['mail', ['view'=>'templates', 'template'=>'new']],
+            ['mail', ['view'=>'templates', 'template'=>'../private']],
+            ['projects', ['view'=>'new']], ['projects', ['edit'=>'site-1', 'from'=>'home']],
             ['manager', []], ['manager', ['open'=>'scratch/a #%.js']],
             ['manager', ['review'=>'scratch/a #%.js', 'line'=>'12']],
             ['image', ['image'=>'scratch/a #%.png']],
@@ -52,6 +75,14 @@ final class RouteParityTest extends TestCase
         foreach ($scenarios as $i => $scenario) {
             foreach ($cases as $j => [$route, $params]) {
                 $php = buildRouteUrl($route, $params, $scenario['config'], $scenario['base'], $scenario['clean']);
+                if ($scenario['clean'] && in_array($route, [...$config['scopedPages'], 'projects', 'releases'], true)) {
+                    $relative = substr(parse_url($php, PHP_URL_PATH), strlen($scenario['base']));
+                    $page = pagePath($relative, $scenario['config']);
+                    self::assertSame($route, $page['route'] ?? null, $php);
+                    parse_str((string)parse_url($php, PHP_URL_QUERY), $query);
+                    $restored = $page + $query;
+                    foreach ($params as $key=>$value) self::assertSame($value, $restored[$key] ?? null, $php);
+                }
                 $normalise = static function (string $url) use ($route, $params, $scenario): array {
                     $parts = parse_url($url);
                     parse_str($parts['query'] ?? '', $query);

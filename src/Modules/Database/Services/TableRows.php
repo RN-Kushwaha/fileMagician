@@ -10,7 +10,7 @@ final class TableRows
 {
     private const FIELD_LIMIT = 65536;
     private const ID_LIMIT = 512;
-    private const APPROXIMATE_KEYS = ['float', 'double', 'real'];
+    private const APPROXIMATE_KEYS = ['float', 'double', 'real', 'float4', 'float8', 'bytea'];
 
     public static function supportsEngine(?string $engine): bool
     {
@@ -46,7 +46,7 @@ final class TableRows
         return is_string($id) && strlen($id) <= self::ID_LIMIT && preg_match('/^[^\x00-\x1f\x7f]*$/uD', $id) === 1;
     }
 
-    public static function identityWhere(array $primary, mixed $id): array
+    public static function identityWhere(TableData $data, array $primary, mixed $id): array
     {
         if (!$primary) throw new RuntimeException('Row actions require a supported primary key.', 400);
         $keys = self::validId($id) ? (count($primary) === 1 ? [$id] : json_decode($id, true, 4)) : null;
@@ -57,9 +57,13 @@ final class TableRows
         foreach ($primary as $index => $name) {
             $value = $keys[$index];
             if (!self::validId($value)) throw new RuntimeException('Invalid row identifier.', 400);
-            $column = MySqlBrowser::quote($name);
+            $column = $data->quote($name);
             // The indexed predicate narrows the lookup. Compare the exact stored spelling as well.
-            $where[] = "$column = ? AND BINARY CAST($column AS CHAR) = BINARY ?";
+            $where[] = match ($data->driver) {
+                'mysql' => "$column = ? AND BINARY CAST($column AS CHAR) = BINARY ?",
+                'pgsql' => "$column = ? AND {$column}::text = ?",
+                'sqlite' => "$column = ? AND CAST($column AS TEXT) = ? COLLATE BINARY",
+            };
             array_push($params, $value, $value);
         }
         return [implode(' AND ', $where), $params];
@@ -71,38 +75,52 @@ final class TableRows
         return "SHA2(CONCAT_WS(':', " . implode(', ', $parts) . '), 256)';
     }
 
-    public static function action(PDO $pdo, string $qualified, ?string $engine, #[\SensitiveParameter] array $input, bool $write): array
+    public static function blob(PDO $pdo,TableData $data,array $input): array
+    {
+        $name = $input['column'] ?? null;
+        $offset = filter_var($input['offset'] ?? 0,FILTER_VALIDATE_INT);
+        $revision = $input['revision'] ?? '';
+        if (!is_string($name) || empty($data->columns[$name]['binary']) || $offset===false || $offset<0 || $offset>=16777216
+            || !is_string($revision) || strlen($revision)!==64) throw new RuntimeException('Invalid binary field or offset.',400);
+        $identity = self::identityColumns($data->primary,$data->columns);
+        [$where,$params] = self::identityWhere($data,$identity,$input['id'] ?? null);
+        $id = $data->quote($name);
+        $version = $data->versionExpression(array_map($data->quote(...),array_combine(array_keys($data->columns),array_keys($data->columns))));
+        $chunk = 'substr('.$id.','.($offset+1).',262144)';
+        if ($data->driver==='pgsql') $chunk = "encode($chunk,'base64')";
+        $query = $pdo->prepare('SELECT '.$data->bytes($id,true).", $chunk FROM $data->qualified WHERE $where AND $version=? LIMIT 1");
+        $query->execute([...$params,$revision]);
+        $row = $query->fetch(PDO::FETCH_NUM);
+        if (!$row || $row[0]===null) throw new RuntimeException('Value unavailable or changed. Reopen this row.',409);
+        $length = (int)$row[0];
+        if ($length>16777216) throw new RuntimeException('Use a native tool for binary fields above 16 MiB.',413);
+        return ['length'=>$length,'chunk'=>$data->driver==='pgsql'?str_replace("\n",'',$row[1]):base64_encode($row[1])];
+    }
+
+    public static function action(PDO $pdo, TableData $data, #[\SensitiveParameter] array $input, bool $write): array
     {
         $action = $input['action'] ?? null;
         if (!in_array($action, ['insert', 'edit', 'duplicate', 'delete'], true)) {
             throw new RuntimeException('Unknown row action.', 400);
         }
-        if (!self::supportsEngine($engine)) throw new RuntimeException('This table engine does not support row editing here.', 400);
-        $fields = $pdo->query('SHOW FULL COLUMNS FROM ' . $qualified)->fetchAll(PDO::FETCH_ASSOC);
-        if (!$fields || count($fields) > 128) throw new RuntimeException('Row editing requires access to a table of at most 128 columns.', 400);
-
-        $columns = $identifiers = [];
-        foreach ($fields as $field) {
-            [$name, $label, $type, $identifier, $binary, $generated, $auto] = MySqlBrowser::columnMetadata($field);
-            $nullable = $field['Null'] === 'YES';
-            $columns[$name] = compact('name', 'label', 'type', 'auto', 'generated', 'nullable', 'binary')
-                + ['hasDefault'=>$field['Default'] !== null || $nullable || $auto];
-            $identifiers[$name] = $identifier;
-        }
-        $primary = self::identityColumns(MySqlBrowser::primaryColumns($pdo, $qualified), $columns);
-        // Compare the stored row, including hidden values and NULLs.
-        $version = self::versionExpression($identifiers);
+        if (!$data->insertable) throw new RuntimeException('This table does not support row editing.', 400);
+        $qualified = $data->qualified;
+        $columns = $data->columns;
+        $identifiers = [];
+        foreach ($columns as $field) $identifiers[$field['name']] = $data->quote($field['name']);
+        $primary = self::identityColumns($data->primary, $columns);
+        $version = $data->versionExpression($identifiers);
         if (array_key_exists('batch', $input)) {
-            if (!self::supportsBatch($engine) || !in_array($action, ['edit', 'delete'], true)) {
-                throw new RuntimeException('Bulk actions require an InnoDB table.', 400);
+            if (!$data->batchEditable || !in_array($action, ['edit', 'delete'], true)) {
+                throw new RuntimeException('Bulk actions require a transactional table.', 400);
             }
-            return self::batch($pdo, $qualified, $action, $columns, $identifiers, $primary, $version, $input, $write);
+            return self::batch($pdo, $data, $qualified, $action, $columns, $identifiers, $primary, $version, $input, $write);
         }
         $where = '';
         $params = [];
-        if ($action !== 'insert') [$where, $params] = self::identityWhere($primary, $input['id'] ?? null);
+        if ($action !== 'insert') [$where, $params] = self::identityWhere($data, $primary, $input['id'] ?? null);
 
-        if (!$write) return self::form($pdo, $qualified, $action, $columns, $identifiers, $primary, $where, $params, $version);
+        if (!$write) return self::form($pdo, $data, $qualified, $action, $columns, $identifiers, $primary, $where, $params, $version);
         if ($where !== '') {
             $revision = $input['revision'] ?? null;
             if (!is_string($revision) || !preg_match('/^[a-f0-9]{64}$/D', $revision)) {
@@ -112,13 +130,21 @@ final class TableRows
             $params[] = $revision;
         }
 
-        $changes = $action === 'delete' ? [] : self::changes($input['changes'] ?? '[]', $columns, $action);
-        $affected = self::write($pdo, $qualified, $action, $columns, $identifiers, $primary, $where, $params, $changes);
+        $changes = $action === 'delete' || (is_resource($input['blobStream'] ?? null) && ($input['changes'] ?? '[]')==='[]') ? [] : self::changes($input['changes'] ?? '[]', $columns, $action);
+        if (is_resource($input['blobStream'] ?? null)) {
+            $name = $input['column'] ?? null;
+            if (!is_string($name) || isset($changes[$name]) || !$data->batchEditable) {
+                throw new RuntimeException('Choose a distinct binary field on a transactional table.',400);
+            }
+            self::validateChanges([['name'=>$name,'mode'=>'binary','value'=>'']],$columns,$action);
+            $changes[$name] = ['binary',$input['blobStream']];
+        }
+        $affected = self::write($pdo, $data, $qualified, $action, $columns, $identifiers, $primary, $where, $params, $changes);
         if ($affected !== 1) throw new RuntimeException('This row changed or was removed. Reopen it and try again.', 409);
         return ['saved'=>true];
     }
 
-    private static function batch(PDO $pdo, string $table, string $action, array $columns, array $identifiers,
+    private static function batch(PDO $pdo, TableData $data, string $table, string $action, array $columns, array $identifiers,
         array $primary, string $version, #[\SensitiveParameter] array $input, bool $write): array
     {
         $batch = $input['batch'];
@@ -133,7 +159,7 @@ final class TableRows
         $cellCount = 0;
         foreach ($rows as $row) {
             $id = $row['id'] ?? null;
-            [$where, $params] = self::identityWhere($primary, $id);
+            [$where, $params] = self::identityWhere($data, $primary, $id);
             if (isset($targets[$id])) throw new RuntimeException('Select each row only once.', 400);
             $revision = $row['revision'] ?? null;
             if ($write && (!is_string($revision) || !preg_match('/^[a-f0-9]{64}$/D', $revision))) {
@@ -156,7 +182,7 @@ final class TableRows
                 $revisions[] = ['id'=>$id, 'revision'=>$revision];
                 continue;
             }
-            if (self::write($pdo, $table, $action, $columns, $identifiers, $primary, "$where AND $version = ?",
+            if (self::write($pdo, $data, $table, $action, $columns, $identifiers, $primary, "$where AND $version = ?",
                 [...$params, $revision], $rowChanges) !== 1) {
                 throw new RuntimeException('A selected row changed or was removed. Reopen the bulk action.', 409);
             }
@@ -165,7 +191,7 @@ final class TableRows
         return ['rows'=>$revisions, 'columns'=>array_values($editable)];
     }
 
-    private static function form(PDO $pdo, string $qualified, string $action, array $columns, array $identifiers,
+    private static function form(PDO $pdo, TableData $data, string $qualified, string $action, array $columns, array $identifiers,
         array $primary, string $where, array $params, string $version): array
     {
         $revision = null;
@@ -174,9 +200,11 @@ final class TableRows
             $projection = [$version];
             foreach ($columns as $name => $column) {
                 $identifier = $identifiers[$name];
+                $bytes = $data->bytes($identifier, $column['binary']);
+                $scalar = $data->driver === 'sqlite' ? "typeof($identifier) <> 'blob' AND " : '';
                 $projection[] = $column['binary'] || $action === 'delete' ? 'NULL'
-                    : "IF(OCTET_LENGTH($identifier) <= " . self::FIELD_LIMIT . ", $identifier, NULL)";
-                $projection[] = $action === 'delete' ? 'NULL' : "OCTET_LENGTH($identifier)";
+                    : "CASE WHEN $scalar $bytes <= " . self::FIELD_LIMIT . " THEN $identifier END";
+                $projection[] = $action === 'delete' ? 'NULL' : $bytes;
             }
             $query = $pdo->prepare('SELECT ' . implode(', ', $projection) . " FROM $qualified WHERE $where LIMIT 1");
             $query->execute($params);
@@ -191,7 +219,8 @@ final class TableRows
             $length = $stored[$position++] ?? null;
             $isKey = in_array($column['name'], $primary, true);
             $large = $length !== null && (int) $length > self::FIELD_LIMIT;
-            $result[] = $column + ['primary'=>$isKey, 'value'=>$value, 'large'=>$large];
+            if ($length !== null && $value === null && !$large) $column['binary'] = true;
+            $result[] = ['primary'=>$isKey, 'value'=>$value, 'large'=>$large,'bytes'=>$length] + $column;
         }
         return ['columns'=>$result, 'revision'=>$revision];
     }
@@ -213,7 +242,7 @@ final class TableRows
             $mode = $field['mode'] ?? null;
             $value = $field['value'] ?? null;
             if (!is_string($name) || !isset($columns[$name]) || isset($changes[$name])
-                || !in_array($mode, ['value', 'null', 'default'], true)) {
+                || !in_array($mode, ['value', 'null', 'default','binary'], true)) {
                 throw new RuntimeException('Invalid column or value mode.', 400);
             }
             $column = $columns[$name];
@@ -222,22 +251,29 @@ final class TableRows
                 || ($mode === 'value' && ($column['binary'] || !is_string($value) || strlen($value) > self::FIELD_LIMIT))) {
                 throw new RuntimeException('A value cannot be written to column ' . $name . '.', 400);
             }
+            if ($mode==='binary') {
+                if (!$column['binary'] || !in_array($column['type'],['binary','varbinary','tinyblob','blob','mediumblob','longblob','bytea'],true)
+                    || !is_string($value) || strlen($value)>699052 || ($value=base64_decode($value,true))===false || strlen($value)>524288) {
+                    throw new RuntimeException('Choose a binary field and a file up to 512 KiB.',400);
+                }
+            }
             $changes[$name] = [$mode, $value];
         }
         if ($action === 'edit' && !$changes) throw new RuntimeException('Change at least one field before saving.', 400);
         return $changes;
     }
 
-    private static function write(PDO $pdo, string $table, string $action, array $columns, array $identifiers,
+    private static function write(PDO $pdo, TableData $data, string $table, string $action, array $columns, array $identifiers,
         array $primary, string $where, array $conditions, #[\SensitiveParameter] array $changes): int
     {
-        $values = $expressions = $names = [];
+        $values = $expressions = $names = $binary = [];
         foreach ($columns as $name => $column) {
             $id = $identifiers[$name];
             if (isset($changes[$name])) {
                 [$mode, $value] = $changes[$name];
                 if ($mode === 'default' && $action !== 'edit') continue;
-                $expression = match ($mode) { 'default'=>'DEFAULT', 'null'=>'NULL', default=>'?' };
+                $expression = match ($mode) { 'default'=>$data->defaultSql((string) $name), 'null'=>'NULL', default=>'?' };
+                if ($mode==='binary') $binary[count($values)] = true;
                 if ($expression === '?') $values[] = $value;
             } elseif ($action === 'duplicate' && !$column['auto'] && !$column['generated'] && !in_array($column['name'], $primary, true)) {
                 $expression = $id;
@@ -248,6 +284,12 @@ final class TableRows
         if ($action === 'duplicate' && !$names) {
             foreach ($columns as $name => $column) {
                 if (!$column['auto']) continue;
+                if ($data->driver === 'pgsql') {
+                    $source = $pdo->prepare("SELECT 1 FROM $table WHERE $where FOR UPDATE");
+                    $source->execute($conditions);
+                    if (!$source->fetchColumn()) return 0;
+                    return $pdo->exec("INSERT INTO $table DEFAULT VALUES");
+                }
                 $names[] = $identifiers[$name];
                 $expressions[] = 'NULL';
                 break;
@@ -256,14 +298,18 @@ final class TableRows
         }
         $fields = implode(', ', $names);
         $expression = implode(', ', $expressions);
+        $limit = $data->driver === 'mysql' ? ' LIMIT 1' : '';
         $sql = match ($action) {
-            'insert' => "INSERT INTO $table ($fields) VALUES ($expression)",
+            'insert' => !$names && $data->driver !== 'mysql' ? "INSERT INTO $table DEFAULT VALUES" : "INSERT INTO $table ($fields) VALUES ($expression)",
             'duplicate' => "INSERT INTO $table ($fields) SELECT $expression FROM $table WHERE $where LIMIT 1",
-            'edit' => "UPDATE $table SET $expression WHERE $where LIMIT 1",
-            'delete' => "DELETE FROM $table WHERE $where LIMIT 1"
+            'edit' => "UPDATE $table SET $expression WHERE $where$limit",
+            'delete' => "DELETE FROM $table WHERE $where$limit"
         };
         $statement = $pdo->prepare($sql);
-        $statement->execute([...$values, ...$conditions]);
+        if ($binary) {
+            foreach ([...$values,...$conditions] as $i=>$value) $statement->bindValue($i+1,$value,isset($binary[$i])?PDO::PARAM_LOB:PDO::PARAM_STR);
+            $statement->execute();
+        } else $statement->execute([...$values, ...$conditions]);
         return $statement->rowCount();
     }
 }

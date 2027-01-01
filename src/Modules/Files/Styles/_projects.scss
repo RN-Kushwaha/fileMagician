@@ -1,36 +1,3 @@
-.projectPicker {
-    width: min(100%, 640px);
-    margin-inline: auto;
-    display: grid;
-    gap: 16px;
-}
-.projectPickerHeader, .projectList li {
-    display: flex;
-    align-items: start;
-    justify-content: space-between;
-    gap: 12px;
-}
-.projectPickerHeader h1 { margin: 0; }
-.projectList { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.projectList li, .projectAdd {
-    padding: 12px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--surface);
-}
-.projectList a { min-width: 0; overflow-wrap: anywhere; padding-block: 4px; font-weight: 600; }
-.projectList summary { cursor: pointer; }
-.projectList details form { margin-top: 8px; }
-.projectActions { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; }
-.projectAdd, .projectAdd > label {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-}
-.projectAdd { gap: 12px; }
-.projectAdd h2 { margin: 0; }
-.projectAdd button { justify-self: start; }
-.projectPicker code { overflow-wrap: anywhere; }
 #editorSaveStatus { align-self: center; color: var(--muted); font-size: 11px; white-space: nowrap; }
 #saveTab:has(span) { width: auto; padding-inline: 6px; gap: 4px; display: inline-flex; align-items: center; }
 #editorWorkflow { width: min(760px, 100vw); }

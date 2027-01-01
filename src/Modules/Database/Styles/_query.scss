@@ -1,11 +1,11 @@
-.databaseContent {
+.dbContent {
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
     min-height: 0;
     overflow: auto;
 }
-.databaseContent > .dbStatus { flex: none; }
+.dbContent > .dbStatus { flex: none; }
 #dbTableQueryEditor { flex: none; }
 .databaseQueryToolbar {
     display: flex;
@@ -28,7 +28,7 @@
     background: var(--database-raised);
 }
 #dbQueryHint { margin: 0; font-size: 11px; }
-#dbSql {
+.dbSql {
     box-sizing: border-box;
     width: 100%;
     min-height: 64px;
@@ -42,7 +42,7 @@
     color: var(--ink);
     font: 13px/1.5 ui-monospace, monospace;
 }
-#dbTableQueryEditor #dbSql { height: clamp(48px, 12dvh, 126px); min-height: 48px; }
+#dbTableQueryEditor .dbSql { height: clamp(48px, 12dvh, 126px); min-height: 48px; }
 .dbConsole {
     flex: none;
     min-width: 0;
@@ -77,4 +77,14 @@
     td:nth-child(3) { width: 48%; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, monospace; }
     td:first-child { white-space: nowrap; }
     td:last-child { overflow-wrap: anywhere; }
+}
+#dbProjection {
+    max-height: 24dvh;
+    overflow: auto;
+    label { display: flex; gap: 5px; align-items: center; font-size: 12px; min-height: 26px; }
+}
+#dbPlanSteps details { margin-inline-start: min(15%, var(--indent)); }
+#dbDistributionList {
+    details { flex: 1 1 12em; min-width: 0; border: 0; }
+    meter { accent-color: var(--accent); width: 9em; }
 }

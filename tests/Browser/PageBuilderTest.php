@@ -2033,10 +2033,12 @@ final class PageBuilderTest extends SiteTest
         } finally { $driver->close(); }
     }
 
-    public function testNamedBuilderProjectCanBeDeletedFromThePicker(): void
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    public function testNamedBuilderProjectCanBeDeletedFromThePicker(bool $clean): void
     {
-        $this->unpack();
-        $site = $this->server();
+        $app = $this->unpack();
+        $site = $clean ? $this->server(['FM_TEST_ROOT'=>$app], router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php')) : $this->server();
         $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
         try {
             $browser = $driver->chromium()->launch();
@@ -2050,14 +2052,18 @@ final class PageBuilderTest extends SiteTest
             $page->click('#builderNewProject');
             $page->locator('#builderProjectName')->fill('Draft to delete');
             $page->click('#builderProjectForm button[type=submit]');
-            $page->waitForFunction('() => new URLSearchParams(location.search).has("site")');
+            $page->waitForFunction($clean ? '() => location.pathname.includes("/sites/")' : '() => new URLSearchParams(location.search).has("site")');
             $page->waitForSelector('#builder[aria-busy=false]');
             $page->click('#builderDeleteProject');
             $page->click('.decision:not([inert]) button[aria-label="Cancel"]');
-            self::assertStringContainsString('site=', $page->url());
+            self::assertMatchesRegularExpression($clean ? '~/builder/account/sites/[a-f0-9]{32}/pages/home$~' : '~[?&]site=[a-f0-9]{32}~', $page->url());
+            $url = $page->url();
+            $page->reload();
+            $page->waitForSelector('#builder[aria-busy=false]');
+            self::assertSame($url, $page->url());
             $page->click('#builderDeleteProject');
             $page->click('.decision:not([inert]) button[aria-label="Delete project"]');
-            $page->waitForFunction('() => !new URLSearchParams(location.search).has("site")');
+            $page->waitForFunction($clean ? '() => !location.pathname.includes("/sites/")' : '() => !new URLSearchParams(location.search).has("site")');
             $page->waitForSelector('#builder[aria-busy=false]');
             self::assertSame(0,$page->locator('#builderProjectPicker option:text-is("Draft to delete")')->count());
             self::assertFalse($page->locator('#builderDeleteProject')->isVisible());
@@ -2167,7 +2173,11 @@ final class PageBuilderTest extends SiteTest
             $signup->locator('input[type=email]')->fill('subscriber@example.org');
             $signup->locator('button[type=submit]')->click();
             $signup->locator('[role=status]:has-text("received")')->waitFor();
-            self::assertCount(2,glob($this->home . '/.filemagician-forms-*/*.json'));
+            $database = $this->home . '/.filemagician-forms-' . hash('sha256', realpath($this->root . '/published')) . '/mail.sqlite';
+            self::assertFileExists($database);
+            self::assertSame([], glob($this->home . '/.filemagician-forms-*/*.json'));
+            $db = new PDO('sqlite:' . $database);
+            self::assertSame(2, $db->query('SELECT count(*) FROM entries')->fetchColumn());
             self::assertSame([],glob($this->root . '/published/*.json'));
             $site->request('?route=formInbox&folder=published',status:302);
             $site->login($this->password);
@@ -2205,7 +2215,7 @@ final class PageBuilderTest extends SiteTest
             $page->click('#inboxEntries button.danger');
             $page->click('.decision:not([inert]) [aria-label="Delete submission"]');
             $page->waitForSelector('#inboxStatus:has-text("No unread")');
-            self::assertCount(1,glob($this->home . '/.filemagician-forms-*/*.json'));
+            self::assertSame(1, $db->query('SELECT count(*) FROM entries')->fetchColumn());
             $guest->request($action,['tel'=>'hidden'] + $post);
             $viewer = $this->server(['FM_PROJECTS'=>json_encode([
                 'Published'=>['root'=>$this->root . '/published','mode'=>'readonly'],
@@ -2222,7 +2232,7 @@ final class PageBuilderTest extends SiteTest
             $viewer->request($url,['action'=>'delete','id'=>$inbox['items'][0]['id']],403);
             for ($i = 0; $i < 5; ++$i) $guest->request($action,$post);
             $guest->request($action,$post,429);
-            self::assertCount(7,glob($this->home . '/.filemagician-forms-*/*.json'));
+            self::assertSame(7, $db->query('SELECT count(*) FROM entries')->fetchColumn());
 
             $mail = '?route=formInbox&view=mail&folder=published';
             $history = json_decode($site->request($mail), true, flags:JSON_THROW_ON_ERROR);
@@ -2282,7 +2292,7 @@ final class PageBuilderTest extends SiteTest
             $site->request($mail, ['action'=>'test','reference'=>'preview','to'=>'check@example.org','subject'=>'Preview check',
                 'text'=>'Local preview ' . $reset, 'html'=>'<p>Open the <a href="http://localhost/check">test link</a></p><img src="https://example.org/blocked.png">',
                 'attachmentName'=>'sample.txt','attachmentBytes'=>base64_encode('Attachment body')]);
-            $site->request('?route=formInbox&folder=published', ['action'=>'enableSqlite'],409);
+            $site->request('?route=formInbox&folder=published', ['action'=>'enableSqlite'],400);
             $backup = $site->request('?route=formInbox&folder=published&list=backup');
             self::assertStringStartsWith("filemagician-form-inbox/1\n", $backup);
             self::assertStringNotContainsString('Retry check', $backup);
@@ -2293,9 +2303,10 @@ final class PageBuilderTest extends SiteTest
             mkdir($this->root . '/restored');
             copy($this->root . '/published/forms.php', $this->root . '/restored/forms.php');
             $page->locator('#inboxFolder')->fill('restored');
+            self::assertSame('all', $page->locator('#inboxFilter')->inputValue());
             $page->click('#builderFormInbox button[type=submit]');
-            $page->waitForSelector('#inboxBackend:has-text("Private file storage")');
-            $page->locator('#inboxEnableSqlite')->click();
+            $page->waitForSelector('#inboxStatus:has-text("No submissions yet")');
+            self::assertSame(0, $page->locator('#inboxEnableSqlite')->count());
             $page->waitForSelector('#inboxBackend:has-text("SQLite storage")');
             $page->locator('#inboxRestore')->setInputFiles($restoreFile);
             $page->waitForSelector('#inboxStatus:has-text("Restored 7 submissions")');
@@ -2309,7 +2320,7 @@ final class PageBuilderTest extends SiteTest
             self::assertSame('sqlite', $received['storage']);
             self::assertSame(8, $received['total']);
 
-            $page->goto($site->url . '?route=mail&folder=published');
+            $page->goto($site->url . '?route=mail&view=catcher&folder=published');
             $page->waitForSelector('#mailMode:has-text("Capture environment")');
             $page->getByRole('button',['name'=>'Retry check · check@example.org'])->click();
             $page->waitForSelector('#mailPreviewText:has-text("Keep the submission.")');
@@ -2335,6 +2346,257 @@ final class PageBuilderTest extends SiteTest
         }
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith(['chromium'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['firefox'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['webkit'])]
+    public function testEmailTemplateHistoryAndEditorLinks(string $engine): void
+    {
+        $app = $this->unpack();
+        $site = $this->server(['FM_TEST_ROOT'=>$app, 'FM_FORM_ROOT'=>$this->workspace],
+            router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'));
+        $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:8000, env:$this->browserEnvironment($engine)));
+        try {
+            $page = $driver->$engine()->launch()->newPage();
+            $page->setViewportSize(1440,900);
+            $library = $site->url . 'mail/templates';
+            $page->goto($library . '?template=starter-form-notification&panel=settings');
+            $page->locator('#inputEmail')->fill(self::EMAIL);
+            $page->locator('#inputPassword')->fill($this->password);
+            $page->click('[name=signin]');
+            $page->waitForSelector('#emailSettings:visible');
+            $page->click('#mailBack');
+            $page->waitForSelector('#emailLibrary:visible');
+            self::assertSame($library,$page->url());
+            $page->click('#mailForward');
+            $page->waitForSelector('#emailSettings:visible');
+            $page->click('#emailSaveDraft');
+            $page->waitForSelector('#emailStudio:not([aria-busy]) #emailVersion:visible');
+            self::assertMatchesRegularExpression('~/mail/templates/edit/[a-f0-9]{32}\?panel=settings$~',$page->url());
+            $editor = explode('?', $page->url())[0];
+            $page->click('#emailHtml');
+            $page->waitForSelector('#emailSource .ace_content');
+            $page->evaluate('() => { const e = ace.edit("emailSource"); e.setValue(e.getValue().replace("New submission","Changed heading"),-1); }');
+            $page->click('#emailPreviewKind [value=mobile]');
+            $page->click('#emailSaveDraft');
+            $page->waitForSelector('#emailStudio:not([aria-busy]) #emailVersion:has-text("Version 2")');
+            $link = $page->url();
+            self::assertSame($editor . '?mode=source&preview=mobile',$link);
+            $page->reload();
+            $page->waitForSelector('#emailSource .ace_content:visible');
+            $page->waitForSelector('#emailPreviewFrame[data-mobile]:visible');
+            $live = $page->frameLocator('#emailPreviewFrame');
+            $live->locator('h1:has-text("Changed heading")')->waitFor();
+            self::assertSame($link,$page->url());
+            $page->locator('#emailName')->fill('My draft');
+            $page->click('#emailVersion');
+            self::assertSame(2,$page->locator('#emailHistory time[datetime]')->count());
+            self::assertMatchesRegularExpression('/Version 2 .*\d{2}:\d{2}/',$page->locator('#emailHistory button')->first()->textContent());
+            $page->keyboard()->press('ArrowDown');
+            $page->keyboard()->press('Enter');
+            $past = $page->frameLocator('#emailVersionPreview iframe');
+            $past->locator('h1:has-text("New submission")')->waitFor();
+            self::assertSame('',$page->locator('#emailVersionPreview iframe')->getAttribute('sandbox'));
+            self::assertStringContainsString('unsaved edits',$page->locator('#emailRestoreHint')->textContent());
+            $page->keyboard()->press('Escape');
+            $page->waitForSelector('#emailVersionPreview',['state'=>'hidden']);
+            self::assertSame('My draft',$page->locator('#emailName')->inputValue());
+            self::assertStringContainsString('Changed heading',$page->evaluate('ace.edit("emailSource").getValue()'));
+            foreach ([320,768,1440] as $width) {
+                $page->setViewportSize($width,850);
+                $page->click('#emailVersion');
+                $page->waitForSelector('#emailHistory:visible');
+                self::assertTrue($page->evaluate('() => { const el = document.querySelector("#emailHistory"); const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && el.scrollWidth <= el.clientWidth; }'));
+                $page->click('#emailHistory button:has-text("Version 1")');
+                $past->locator('h1:has-text("New submission")')->waitFor();
+                self::assertTrue($page->evaluate('() => { const el = document.querySelector("#emailVersionPreview"); return el.scrollWidth <= el.clientWidth && el.offsetWidth <= innerWidth; }'));
+                if ($width !== 1440) $page->click('#emailVersionPreview header button');
+            }
+            $page->click('#emailRestoreVersion');
+            $page->waitForSelector('#emailStudio:not([aria-busy]) #emailVersion:has-text("Version 3")');
+            $live->locator('h1:has-text("New submission")')->waitFor();
+            self::assertTrue($page->locator('#emailDesign')->isEnabled());
+            $page->click('#mailBack');
+            $page->waitForSelector('#emailLibrary:visible');
+            self::assertSame($library,$page->url());
+            $page->click('#mailForward');
+            $page->waitForSelector('#emailVersion:has-text("Version 3")');
+            $page->click('#emailVersion');
+            self::assertSame(3,$page->locator('#emailHistory button')->count());
+            $page->goto($library . '?template=' . basename($editor));
+            $page->waitForSelector('#emailVersion:has-text("Version 3")');
+            self::assertSame($editor,$page->url());
+            $page->click('#mailBack');
+            $page->waitForSelector('#emailLibrary:visible');
+            self::assertSame($library,$page->url());
+            $page->goto($library . '?template=' . str_repeat('0',32));
+            $page->waitForSelector('#emailDesignerStatus:has-text("no longer exists")');
+            self::assertSame($library,$page->url());
+            self::assertSame([],$page->pageErrors());
+        } finally {
+            $driver->close();
+        }
+    }
+
+    public function testRichEmailDesignAndHtmlEditing(): void
+    {
+        $this->unpack('app');
+        $site = $this->server(['FM_ROOT'=>$this->root], prefix:'app/');
+        $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:8000));
+        try {
+            $page = $driver->chromium()->launch()->newPage();
+            $page->setViewportSize(1440,900);
+            $page->goto($site->url . '?route=mail&view=templates');
+            $page->locator('#inputEmail')->fill(self::EMAIL);
+            $page->locator('#inputPassword')->fill($this->password);
+            $page->click('[name=signin]');
+            $page->locator('#emailGallery button')->nth(1)->click();
+            $preview = $page->frameLocator('#emailPreviewFrame');
+            $preview->locator('h1:has-text("Thanks for reaching out")')->waitFor();
+            $page->click('[aria-controls=emailSettings]');
+            $page->click('#emailEditRich');
+            $canvas = $page->frameLocator('#emailCanvas');
+            $canvas->locator('section:first-child [data-field=text]')->click();
+            $page->locator('#emailFormat select')->selectOption('text');
+            $field = $canvas->locator('section:first-child p [data-field=text]');
+            $field->click();
+            $page->keyboard()->press('ControlOrMeta+a');
+            $page->click('#emailFormat [aria-label=Italic]');
+            $page->waitForSelector('#emailBlocks li:first-child [contenteditable] i');
+            $field->click();
+            $page->keyboard()->press('ControlOrMeta+a');
+            $page->click('#emailFormat [aria-label="Insert link"]');
+            $page->click('#emailLinkPanel button[type=reset]');
+            $page->waitForSelector('#emailLinkPanel[hidden]', ['state'=>'attached']);
+            $page->click('#emailFormat [aria-label="Insert link"]');
+            $page->locator('#emailLinkPanel input')->fill('javascript:invalid');
+            $page->click('#emailLinkPanel button[type=submit]');
+            self::assertTrue($page->locator('#emailLinkError')->isVisible());
+            $page->locator('#emailLinkPanel input')->fill('https://example.org/info');
+            $page->locator('#emailLinkPanel input')->press('Enter');
+            $canvas->locator('section:first-child a[href="https://example.org/info"]:has-text("Thanks for reaching out")')->waitFor();
+            $paragraph = $page->locator('#emailBlocks li:nth-child(2) [contenteditable]');
+            $paragraph->click();
+            $page->keyboard()->press('ControlOrMeta+a');
+            $page->click('#emailBlocks li:nth-child(2) [aria-label=Bold]');
+            $canvas->locator('section:nth-child(2) b')->first()->waitFor();
+            $canvas->locator('section:first-child [aria-label="Move block down"]')->click();
+            $canvas->locator('section:nth-child(2) i')->waitFor();
+            self::assertStringContainsString('Thanks for reaching out',$page->locator('#emailBlocks li:nth-child(2) [contenteditable]')->textContent());
+            $page->click('#emailSaveDraft');
+            $page->waitForSelector('#emailStudio:not([aria-busy]) #emailDesignState:text-is("Saved · Version 1")');
+            self::assertMatchesRegularExpression('/[?]route=mail&view=templates&template=[a-f0-9]{32}&mode=design$/',$page->url());
+            $page->reload();
+            $canvas->locator('section:nth-child(2) i:has-text("Thanks for reaching out")')->waitFor();
+            $page->click('#emailPreviewKind [value=desktop]');
+            $preview->locator('p i:has-text("Thanks for reaching out")')->waitFor();
+            $preview->locator('p b:has-text("Alex Morgan")')->first()->waitFor();
+            self::assertSame(0,$preview->locator('h1')->count());
+            $page->click('#emailHtml');
+            $page->waitForSelector('#emailSource .ace_content');
+            self::assertTrue($page->locator('#emailEnvelope')->isHidden());
+            self::assertTrue($page->locator('#emailPreviewFrame')->isVisible());
+            self::assertTrue($page->evaluate(<<<'JS'
+                () => {
+                    const bar = document.querySelector('#emailToolbar');
+                    return bar.clientHeight <= 32 && bar.contains(document.querySelector('#emailPreviewKind'))
+                        && bar.contains(document.querySelector('#emailTools'))
+                        && [...document.querySelectorAll('#emailInspector, #emailPreview')].every(pane => getComputedStyle(pane).borderWidth === '0px');
+                }
+                JS));
+            foreach ([1440, 768, 390, 320, 1440] as $width) {
+                $page->setViewportSize($width,900);
+                // Wait for the split's ResizeObserver to apply the default half-width or half-height.
+                $page->waitForFunction(<<<'JS'
+                    () => {
+                        const layout = document.querySelector('#emailDesignerLayout');
+                        const axis = innerWidth < 620 ? 'height' : 'width';
+                        const size = document.querySelector('#emailInspector').getBoundingClientRect()[axis];
+                        return Math.abs(size - layout.getBoundingClientRect()[axis] / 2) <= 1;
+                    }
+                    JS);
+                self::assertSame($width < 620 ? 'horizontal' : 'vertical', $page->locator('#emailSourceResize')->getAttribute('aria-orientation'));
+                self::assertTrue($page->evaluate(<<<'JS'
+                    () => {
+                        const layout = document.querySelector('#emailDesignerLayout');
+                        const a = document.querySelector('#emailSource').getBoundingClientRect();
+                        const b = document.querySelector('#emailPreviewFrame').getBoundingClientRect();
+                        const bar = document.querySelector('#emailToolbar');
+                        return bar.scrollWidth <= bar.clientWidth && bar.clientHeight <= (innerWidth < 650 ? 66 : 32)
+                            && layout.scrollWidth <= layout.clientWidth && layout.scrollHeight <= layout.clientHeight + 1
+                            && a.height > 150 && b.height > 150 && Math.min(a.width,b.width) > 210
+                            && (innerWidth < 620 ? a.bottom < b.top : a.right < b.left);
+                    }
+                    JS), "Source and live preview at $width px");
+            }
+            $divider = $page->locator('#emailSourceResize');
+            $before = $page->locator('#emailSource')->boundingBox()['width'];
+            $divider->press('ArrowRight');
+            self::assertEqualsWithDelta($before + 20,$page->locator('#emailSource')->boundingBox()['width'],1);
+            $handle = $divider->boundingBox();
+            $page->mouse()->move($handle['x'] + 4,$handle['y'] + 80);
+            $page->mouse()->down();
+            $page->mouse()->move($handle['x'] - 36,$handle['y'] + 80);
+            $page->mouse()->up();
+            self::assertEqualsWithDelta($before - 20,$page->locator('#emailSource')->boundingBox()['width'],1);
+            $source = $page->evaluate('ace.edit("emailSource").getValue()');
+            self::assertStringContainsString('<!doctype html>', $source);
+            self::assertStringContainsString('<head>', $source);
+            self::assertStringContainsString('</body></html>', $source);
+            self::assertStringContainsString('{{name | there}}',$source);
+            self::assertStringNotContainsString('Alex Morgan',$source);
+            $page->evaluate('() => { const e = ace.edit("emailSource"); e.setValue(e.getValue().replace("</head>","<style>p{color:#125688}</style></head>"),-1); }');
+            self::assertTrue($page->locator('#emailDesign')->isEnabled());
+            $page->waitForFunction('() => document.querySelector("#emailPreviewFrame").srcdoc.includes("p{color:#125688}")');
+            $page->click('#emailPreviewKind [value=mobile]');
+            $page->waitForSelector('#emailPreviewFrame[data-mobile]:visible');
+            self::assertTrue($page->locator('#emailSource')->isVisible());
+            self::assertFalse($page->evaluate('ace.edit("emailSource").getReadOnly()'));
+            $page->evaluate('() => { const e = ace.edit("emailSource"); e.focus(); e.find("Thanks for reaching out"); }');
+            $page->keyboard()->insertText('Hello {{name}}');
+            $caret = $page->evaluate('ace.edit("emailSource").getCursorPosition()');
+            self::assertTrue($page->locator('#emailDesign')->isDisabled());
+            $preview->locator('p i:has-text("Hello Alex Morgan")')->waitFor();
+            $page->click('#emailPreviewKind [value=text]');
+            $page->waitForSelector('#emailPreviewCode:has-text("Hello Alex Morgan")');
+            self::assertTrue($page->locator('#emailSource')->isVisible());
+            $page->click('#emailPreviewKind [value=desktop]');
+            $page->waitForSelector('#emailPreviewFrame:visible');
+            $page->click('#emailSaveDraft');
+            $page->waitForSelector('#emailStudio:not([aria-busy]) #emailDesignState:text-is("Saved · Version 2")');
+            self::assertSame($caret,$page->evaluate('ace.edit("emailSource").getCursorPosition()'));
+            $page->click('#mailBack');
+            $page->click('#emailGallery [data-kind=custom] button:has-text("Contact acknowledgement")');
+            $page->waitForSelector('#emailSource .ace_content:visible');
+            $preview->locator('p i:has-text("Hello Alex Morgan")')->waitFor();
+            $page->click('#emailResetSource');
+            $page->click('.decision [aria-label="Restore blocks"]');
+            $canvas->locator('section:nth-child(2) i:has-text("Thanks for reaching out")')->waitFor();
+            self::assertTrue($page->locator('#emailDesign')->isEnabled());
+            $page->waitForSelector('#emailCanvas:not([inert])');
+            $canvas->locator('section:nth-child(2) i')->click();
+            $grip = $canvas->locator('section:nth-child(2) [data-block-grip]')->boundingBox();
+            $target = $canvas->locator('section:first-child')->boundingBox();
+            $page->mouse()->move($grip['x'] + 12, $grip['y'] + 12);
+            $page->mouse()->down();
+            $page->mouse()->move($grip['x'] + 12, $target['y'] + 4);
+            $page->mouse()->up();
+            $canvas->locator('section:first-child i:has-text("Thanks for reaching out")')->waitFor();
+            foreach ([320,390,768,1440] as $width) {
+                $page->setViewportSize($width,900);
+                self::assertTrue($page->evaluate(<<<'JS'
+                    () => {
+                        const frame = document.querySelector('#emailCanvas').contentDocument.documentElement;
+                        return frame.scrollWidth <= frame.clientWidth && [...document.querySelectorAll('#emailInspector,#emailFormat,#emailModes')]
+                            .every(el => el.scrollWidth <= el.clientWidth);
+                    }
+                    JS), "Rich editing at $width px");
+            }
+            self::assertSame([], $page->pageErrors());
+        } finally {
+            $driver->close();
+        }
+    }
+
     public function testEmailTemplateActionsAndNewsletterConsentInAnExportedSite(): void
     {
         $this->unpack('app');
@@ -2344,56 +2606,294 @@ final class PageBuilderTest extends SiteTest
         try {
             $page = $driver->chromium()->launch()->newPage();
             $page->setViewportSize(1440,900);
-            $page->goto($site->url . '?route=mail#emailDesigner');
+            $page->goto($site->url . '?route=mail&view=templates');
             $page->locator('#inputEmail')->fill(self::EMAIL);
             $page->locator('#inputPassword')->fill($this->password);
             $page->click('[name=signin]');
             $page->waitForSelector('#mailBody:visible');
             $designer = $page->locator('#emailDesigner');
-            if ($designer->getAttribute('open') === null) $designer->locator('summary:text-is("Email Template Designer")')->click();
-            $starters = $page->evaluate('() => [...document.querySelectorAll("#emailTemplateStarter option")].map(item => item.text)');
+            $designer->waitFor();
+            self::assertSame($site->url . '?route=mail&view=templates', $page->url());
+            $page->waitForSelector('#emailGallery button');
+            $starters = $page->evaluate('() => [...document.querySelectorAll("#emailGallery button")].map(item => item.lastChild.textContent)');
             self::assertSame(['Form notification','Contact acknowledgement','Subscription verification','Welcome','Newsletter',
-                'Quotation','Invoice','Password reset','Order confirmation'],$starters);
+                'Quotation','Invoice','Password reset','Order confirmation','Shipping update','Appointment reminder',
+                'Event invitation','Support ticket','Team invitation','Service maintenance','Product launch','Feedback request','Course digest'],$starters);
+            $page->locator('#emailCategory')->selectOption('Orders');
+            self::assertSame(2,$page->locator('#emailGallery button:visible')->count());
+            $page->locator('#emailCategory')->selectOption('');
+            $page->locator('#emailSearch')->fill('invoice');
+            self::assertSame(1,$page->locator('#emailGallery button:visible')->count());
+            $page->locator('#emailSearch')->fill('');
             foreach ($starters as $index=>$name) {
-                $page->locator('#emailTemplateStarter')->selectOption((string)$index);
-                $page->click('#emailTemplateNew');
+                $page->locator('#emailGallery button')->nth($index)->click();
+                $page->click('[aria-controls=emailSettings]');
                 self::assertSame($name,$designer->getByLabel('Template name')->inputValue());
+                self::assertSame($page->locator('#emailAccent')->inputValue(), $page->locator('#emailHex')->inputValue());
                 self::assertGreaterThanOrEqual(3,$designer->locator('#emailBlocks fieldset')->count());
+                $page->click('#mailBack');
+                $page->waitForSelector('#emailLibrary:visible');
             }
-            $page->locator('#emailTemplateStarter')->selectOption('2');
-            $page->click('#emailTemplateNew');
-            $checkLink = $designer->locator('#emailBlocks li:nth-child(3) button:text-is("Check URL")');
+            $page->locator('#emailGallery button')->nth(2)->click();
+            $page->waitForSelector('#emailEditBar:visible');
+            self::assertSame(0,$page->locator('.topbar [form=emailTemplateModel], .topbar [data-mail-actions=templates]')->count());
+            self::assertSame(1,$page->locator('button[aria-label="Save template"]')->count());
+            self::assertTrue($page->evaluate(<<<'JS'
+                () => {
+                    const bar = document.querySelector('#emailEditBar');
+                    return !bar.querySelector('svg.lucide-arrow-left') && !document.querySelector('#emailLibraryBack')
+                        && !document.querySelector('#mailBack').disabled
+                        && document.querySelector('#emailVersion').hidden
+                        && [...bar.querySelectorAll('button[type=submit]')].every(b => b.title === b.getAttribute('aria-label')
+                            && b.querySelector('svg') && !b.textContent.trim());
+                }
+                JS));
+            $page->waitForSelector('#emailPreviewFrame:visible');
+            self::assertTrue($page->evaluate('document.querySelector("#emailInspector").getBoundingClientRect().right < document.querySelector("#emailPreviewFrame").getBoundingClientRect().left'));
+            self::assertTrue($page->evaluate('Array.from(document.querySelectorAll("#emailTools button, #emailPreviewKind button, #emailBlocks button")).every(b => b.title && b.title === b.getAttribute("aria-label") && b.querySelector("svg") && !b.textContent.trim())'));
+            self::assertTrue($page->evaluate(<<<'JS'
+                () => {
+                    const rows = Array.from(document.querySelectorAll('#emailBlocks li'), el => el.getBoundingClientRect());
+                    return rows.length >= 3 && rows.every((row, i) => row.height && (!i || row.top >= rows[i-1].bottom));
+                }
+                JS));
+            $preview = $page->frameLocator('#emailPreviewFrame');
+            $preview->locator('h1:has-text("Confirm your email")')->waitFor();
+            $page->evaluate('window.previewLoads = 0; document.querySelector("#emailPreviewFrame").addEventListener("load", () => window.previewLoads++)');
+            $page->click('#emailPreviewKind [value=mobile]');
+            $page->waitForSelector('#emailPreviewFrame[data-mobile]');
+            $page->click('#emailPreviewKind [value=source]');
+            $page->waitForSelector('#emailSource .ace_content');
+            self::assertTrue($page->locator('#emailEnvelope')->isHidden());
+            self::assertTrue($page->locator('#emailInboxBadge')->isHidden());
+            $page->click('#emailRendered');
+            self::assertTrue($page->locator('#emailEnvelope')->isHidden());
+            $page->waitForSelector('#emailPreviewCode:visible');
+            self::assertTrue($page->locator('#emailPreviewFrame')->isHidden());
+            self::assertStringContainsString('<h1', $page->locator('#emailPreviewCode')->textContent());
+            $page->click('#emailPreviewKind [value=desktop]');
+            $page->waitForSelector('#emailPreviewFrame:not([data-mobile])');
+            self::assertTrue($page->locator('#emailSource')->isVisible());
+            $page->click('#emailHtml');
+            self::assertTrue($page->locator('#emailSource')->isHidden());
+            $preview->locator('h1:has-text("Confirm your email")')->waitFor();
+            self::assertSame(0, $page->evaluate('window.previewLoads'));
+            self::assertSame('Confirm your subscription',$page->locator('#emailPreviewSubject')->textContent());
+            self::assertSame('fileMagician',$page->locator('#emailFromName')->textContent());
+            self::assertSame('<hello@fileMagician.com>',$page->locator('#emailFromAddress')->textContent());
+            self::assertSame('F',$page->locator('#emailAvatar')->textContent());
+            self::assertNotEmpty($page->locator('#emailEnvelope time')->textContent());
+            self::assertSame(0,$page->locator('#emailEnvelope details, #emailEnvelope summary')->count());
+            self::assertTrue($page->locator('#emailTo')->isVisible());
+            self::assertSame('To alex@example.invalid',$page->locator('#emailTo')->textContent());
+            $page->click('[aria-controls=emailTesting]');
+            self::assertTrue($page->evaluate(<<<'JS'
+                () => {
+                    const rects = [...document.querySelectorAll('#emailTemplateTest button')].map(b => b.getBoundingClientRect());
+                    return rects.length === 3 && rects.every(rect => rect.top === rects[0].top && rect.height === rects[0].height);
+                }
+                JS));
+            $page->locator('#emailTemplateTest [name=to]')->fill('reader@example.invalid');
+            self::assertSame('To reader@example.invalid',$page->locator('#emailTo')->textContent());
+            $page->click('[aria-controls=emailContent]');
+            self::assertTrue($page->evaluate(<<<'JS'
+                () => {
+                    const cards = [...document.querySelectorAll('#emailBlocks li')];
+                    return !document.querySelector('#emailPosition, #emailOutline') && cards.length >= 3
+                        && cards.every(card => getComputedStyle(card).borderTopStyle === 'solid'
+                            && card.querySelector('legend > button[aria-controls=emailBlockMoves]')
+                            && card.querySelector('input[type=checkbox]').parentElement.textContent === 'Rules');
+                }
+                JS));
+            $first = '#emailBlocks li:first-child';
+            $last = '#emailBlocks li:last-child';
+            self::assertTrue($page->locator($first . ' [aria-label="Move to top"]')->isDisabled());
+            self::assertTrue($page->locator($last . ' [aria-label="Move to bottom"]')->isDisabled());
+            $page->click($first . ' [aria-label="Move to bottom"]');
+            self::assertSame('Heading',$page->locator($last . '[data-selected] legend')->textContent());
+            $page->click($last . ' [aria-label="Move to top"]');
+            self::assertSame('Heading',$page->locator($first . '[data-selected] legend')->textContent());
+            self::assertTrue($page->locator($first . ' [aria-label="Move up"]')->isDisabled());
+            self::assertTrue($page->locator($last . ' [aria-label="Move down"]')->isDisabled());
+            $page->click($first . ' input[type=checkbox]');
+            $page->waitForSelector($first . ' input[maxlength="80"]:focus');
+            $page->click($first . ' [aria-label="Move down"]');
+            self::assertSame('Heading',$page->locator('#emailBlocks li:nth-child(2)[data-selected] legend')->textContent());
+            self::assertTrue($page->locator('#emailBlocks li:nth-child(2) input[maxlength="80"]')->isVisible());
+            $page->click('#emailBlocks li:nth-child(2) [aria-label="Move up"]');
+            self::assertSame('Heading',$page->locator($first . '[data-selected] legend')->textContent());
+            $page->click($first . ' input[type=checkbox]');
+            self::assertTrue($page->locator($first . ' input[maxlength="80"]')->isHidden());
+
+            $page->evaluate('document.querySelector("#emailInspector").scrollTop = 0');
+            $grip = $page->locator($first . ' legend > button')->boundingBox();
+            $target = $page->locator('#emailBlocks li:nth-child(2)')->boundingBox();
+            $dragHeading = static function () use ($page,$grip,$target) {
+                $page->mouse()->move($grip['x'] + 10, $grip['y'] + 10);
+                $page->mouse()->down();
+                $page->mouse()->move($grip['x'] + 10, $grip['y'] + 10 + $target['height'] * .75);
+                $page->waitForFunction(<<<'JS'
+                    () => {
+                        const [dragged, next] = document.querySelectorAll('#emailBlocks li');
+                        return dragged.style.boxShadow && dragged.getBoundingClientRect().top > next.getBoundingClientRect().top
+                            && next.style.translate && dragged.parentElement.style.background;
+                    }
+                    JS);
+            };
+            $dragHeading();
+            $page->keyboard()->press('Escape');
+            $page->mouse()->up();
+            $page->waitForFunction('() => !document.querySelector("#emailBlocks").getAnimations({subtree:true}).length');
+            self::assertTrue($page->evaluate('() => [...document.querySelectorAll("#emailBlocks li")].every(item => !item.style.translate && !item.style.boxShadow)'));
+            self::assertSame('Heading',$page->locator($first . ' legend')->textContent());
+            self::assertFalse($page->evaluate('document.querySelector("#emailBlockMoves").matches(":popover-open")'));
+            $dragHeading();
+            $page->mouse()->up();
+            self::assertSame('Heading',$page->locator('#emailBlocks li:nth-child(2)[data-selected] legend')->textContent());
+            $page->click('#emailBlocks li:nth-child(2) legend > button');
+            $page->click('#emailBlockMoves [aria-label="Move up"]');
+            self::assertSame('Heading',$page->locator($first . ' legend')->textContent());
+            $page->click('#emailBlocks li:nth-child(3) [data-key=text]');
+            $page->waitForSelector('#emailBlocks li:nth-child(3) [data-key=text]:focus');
+            $page->click('#emailBlocks li:nth-child(2) [contenteditable]');
+            $page->waitForSelector('#emailBlocks li:nth-child(2)[data-selected]');
+            $page->locator('#emailPlaceholder')->fill('name');
+            $page->click('#emailInsertField');
+            self::assertStringContainsString('{{name}}', $page->locator('#emailBlocks li:nth-child(2) [contenteditable]')->textContent());
+            $checkLink = $designer->locator('#emailBlocks li:nth-child(3) button[aria-label="Check URL"]');
             self::assertTrue($checkLink->isDisabled());
             $designer->getByLabel('URL or dynamic field')->first()->fill('https://example.invalid/test');
             self::assertTrue($checkLink->isEnabled());
             $designer->getByLabel('URL or dynamic field')->first()->fill('https://example.invalid/reset?secret=test');
             self::assertTrue($checkLink->isDisabled());
-            $discarded = false;
-            $page->events()->onDialog(static function ($dialog) use (&$discarded) {
-                if (!$discarded && $dialog->type() === 'confirm' && $dialog->message() === 'Discard unsaved edits to this email template?') {
-                    $discarded = true;
-                    $dialog->accept();
-                    return;
-                }
-                $dialog->dismiss();
-                self::fail('Unexpected dialog while testing email workflows.');
-            });
-            $page->locator('#emailTemplateStarter')->selectOption('0');
-            $page->click('#emailTemplateNew');
-            self::assertTrue($discarded);
+            $page->locator('#emailBlocks li:first-child label select')->selectOption('tiles');
+            $preview->locator('table[aria-hidden=true] td')->first()->waitFor();
+            $page->click('#emailAddBlock');
+            $page->click('#emailBlockPicker [aria-label="Add Highlight"]');
+            $page->locator('#emailBlocks li:last-child input:not([type=checkbox])')->first()->fill('Balance');
+            $page->locator('#emailBlocks li:last-child textarea')->fill('Paid in full');
+            $preview->getByText('Paid in full')->waitFor();
+            $page->click('#emailAddBlock');
+            $page->waitForSelector('#emailBlockPicker:visible');
+            self::assertTrue($page->locator('#emailBlockPicker:popover-open [aria-label="Add Heading"]:focus')->isVisible());
+            $page->locator('#emailBlockPicker button:focus')->press('End');
+            self::assertTrue($page->locator('#emailBlockPicker [aria-label="Add HTML"]:focus')->isVisible());
+            $page->locator('#emailBlockPicker [aria-label="Add Two columns"]')->press('Escape');
+            self::assertTrue($page->locator('#emailAddBlock:focus')->isVisible());
+            $page->click('#emailAddBlock');
+            $page->click('#emailBlockPicker [aria-label="Add Two columns"]');
+            $page->waitForSelector('#emailBlocks li:last-child[data-selected] textarea:focus');
+            self::assertSame('Two columns', $page->locator('#emailBlocks li[data-selected] legend')->textContent());
+            $page->waitForSelector('#emailBlockPicker',['state'=>'hidden']);
+            $page->click('#mailBack');
+            $page->waitForSelector('#emailLibrary:visible');
+            $page->click('#mailForward');
+            $page->waitForSelector('#emailStudio:visible');
+            self::assertSame('Two columns', $page->locator('#emailBlocks li[data-selected] legend')->textContent());
+            $page->click('#mailBack');
+            $page->waitForSelector('#emailLibrary:visible');
+            $page->locator('#emailGallery button')->first()->click();
+            $page->waitForSelector('.decision:has-text("Discard unsaved edits to this email template?")');
+            $page->click('.decision [aria-label="Discard edits"]');
+            $page->click('[aria-controls=emailSettings]');
+            $page->locator('#emailHex')->fill('#3870aa');
+            self::assertSame('#3870aa',$page->locator('#emailAccent')->inputValue());
             $page->click('#emailGenerateText');
             $page->waitForFunction('() => document.querySelector("#emailTemplateModel textarea[name=text]").value.includes("{{submission.answers}}")');
             $designer->getByLabel('Template name')->fill('Browser sample');
+            $page->click('#refreshHandler');
+            $page->click('[data-mail-view=settings]');
+            self::assertTrue($page->locator('#emailSaveDraft')->isHidden());
+            $page->click('[data-mail-view=templates]');
+            self::assertSame('Browser sample', $designer->getByLabel('Template name')->inputValue());
             $designer->getByLabel('Subject', ['exact'=>true])->fill('Browser receipt {{submission.id}}');
-            $designer->getByRole('button',['name'=>'Save template'])->click();
-            $designer->locator('[role=status]:has-text("Saved template version 1")')->waitFor();
+            $page->locator('#emailEditBar')->getByRole('button',['name'=>'Save template'])->click();
+            $page->waitForSelector('#emailStudio:not([aria-busy]) #emailDesignState:text-is("Saved · Version 1")');
+            self::assertTrue($page->locator('#emailDesignerStatus')->isHidden());
+            $preview->locator('h1:has-text("New submission")')->waitFor();
+            self::assertSame('Reference SAMPLE-001', $page->locator('#emailSettings #emailSnippet')->textContent());
+            self::assertStringNotContainsString('SAMPLE-001', $page->locator('#emailEnvelope')->textContent());
+            self::assertTrue($page->locator('#emailTo')->isVisible());
+            self::assertStringStartsWith('To ', $page->locator('#emailTo')->textContent());
+            self::assertTrue($page->evaluate('() => document.querySelector("#emailPreviewFrame").getBoundingClientRect().top - document.querySelector("#emailDesignerLayout").getBoundingClientRect().top < 120'));
+            $page->click('[aria-controls=emailContent]');
             foreach ([390,768,1440] as $width) {
                 $page->setViewportSize($width,900);
+                self::assertTrue($page->evaluate(<<<'JS'
+                    () => {
+                        const bar = document.querySelector('#emailEditBar');
+                        return bar.scrollWidth <= bar.clientWidth && bar.offsetHeight <= 32
+                            && bar.querySelector('#emailVersion').offsetHeight >= 24
+                            && [...bar.querySelectorAll('button[type=submit]')].every(b => b.offsetWidth === b.offsetHeight && b.offsetWidth >= 24);
+                    }
+                    JS), "Template header at $width px");
+                self::assertTrue($page->evaluate(<<<'JS'
+                    () => {
+                        const main = document.querySelector('.mailWorkspace');
+                        const panes = [...document.querySelectorAll('#emailDesignerLayout > :not([hidden])')];
+                        return panes.length === 2 && panes.every(p => p.clientHeight >= main.clientHeight - 90
+                            && p.scrollWidth <= p.clientWidth);
+                    }
+                    JS), "Full-height template panes at $width px");
+                self::assertSame(3, $page->locator('#emailBlocks li:visible')->count());
+                $page->click('#emailAddBlock');
+                self::assertTrue($page->evaluate(<<<'JS'
+                    () => {
+                        const menu = document.querySelector('#emailBlockPicker:popover-open');
+                        const rect = menu.getBoundingClientRect();
+                        return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
+                            && menu.scrollWidth <= menu.clientWidth && menu.querySelectorAll('button svg').length === 11;
+                    }
+                    JS), "Block dropdown at $width px");
+                $page->keyboard()->press('Escape');
+                if ($width === 390) {
+                    $page->click('#emailBlocks li:nth-child(3) [data-key=text]');
+                    $page->waitForSelector('#emailBlocks li:nth-child(3) [data-key=text]:focus');
+                    $page->click('#emailBlocks summary:text-is("Footer link")');
+                    $page->waitForSelector('#emailBlocks details[open] [aria-label="Check URL"]');
+                }
+                self::assertTrue($page->evaluate('document.querySelector(".topbar h1").scrollWidth <= document.querySelector(".topbar h1").clientWidth'), "Mail heading at $width px");
+                if ($width >= 768) self::assertTrue($page->evaluate('document.querySelector("#emailInspector").getBoundingClientRect().right < document.querySelector("#emailPreviewFrame").getBoundingClientRect().left'));
                 self::assertTrue($page->evaluate('() => document.querySelector("#emailDesignerLayout").scrollWidth <= document.querySelector("#emailDesignerLayout").clientWidth'), "Template designer at $width px");
             }
+            $page->click('#mailBack');
+            $page->waitForSelector('#emailLibrary:visible');
+            self::assertTrue($page->locator('#emailLibraryBar #emailCategory')->isVisible());
+            self::assertSame(0,$page->locator('#emailLibrary table, #emailSavedList')->count());
+            self::assertSame(19,$page->locator('#emailGallery article:visible')->count());
+            self::assertSame(0,$page->locator('#emailGallery [data-kind=builtin] .iconButton')->count());
+            foreach ([320,390,768,1440] as $width) {
+                $page->setViewportSize($width,900);
+                self::assertTrue($page->evaluate(<<<'JS'
+                    () => ['emailLibraryBar','emailGallery'].every(id => {
+                        const el = document.getElementById(id);
+                        return el.scrollWidth <= el.clientWidth && (id !== 'emailLibraryBar' || el.clientHeight <= 32);
+                    })
+                    JS), "Compact template library at $width px");
+            }
+            $page->locator('#emailCategory')->selectOption('custom');
+            self::assertSame(1,$page->locator('#emailGallery article:visible')->count());
+            $page->frameLocator('#emailGallery [data-kind=custom] iframe')->locator('h1:has-text("New submission")')->waitFor();
+            $page->locator('#emailSearch')->fill('missing design');
+            self::assertTrue($page->locator('#emailGalleryHint')->isVisible());
+            $page->locator('#emailSearch')->fill('Browser');
+            self::assertSame(1,$page->locator('#emailGallery article:visible')->count());
+            $page->locator('#emailSearch')->fill('');
+            $page->locator('#emailCategory')->selectOption('builtin');
+            self::assertSame(18,$page->locator('#emailGallery article:visible')->count());
+            $page->locator('#emailCategory')->selectOption('');
+            $page->click('#emailGallery [aria-label="Edit Browser sample"]');
+            $page->click('[aria-controls=emailSettings]');
+            self::assertSame('Browser sample',$designer->getByLabel('Template name')->inputValue());
+            $page->click('#emailVersion');
+            self::assertTrue($page->locator('#emailHistory:has-text("Version history")')->isVisible());
+            $page->click('#emailHistory button[aria-current=true]');
+            $page->waitForSelector('#emailVersionPreview iframe:visible');
+            self::assertTrue($page->locator('#emailRestoreVersion')->isDisabled());
+            $page->click('#emailVersionPreview header button');
             $templates = $page->evaluate("async () => (await fetch('?route=formInbox&view=templates')).json()");
             self::assertSame('Browser sample',$templates['templates'][0]['name'] ?? json_encode($templates));
-            $designer->locator('summary:text-is("Reuse a saved design")')->click();
+            self::assertTrue($designer->locator('h3:text-is("Reuse a saved design")')->isVisible());
             $page->locator('#emailReuseTemplate')->selectOption(['label'=>'Browser sample']);
             $page->waitForSelector('#emailCopyBrand:enabled');
             $accent = $designer->locator('[name=accent]');
@@ -2407,9 +2907,49 @@ final class PageBuilderTest extends SiteTest
             $page->locator('#emailReuseSection')->selectOption('0');
             $page->click('#emailCopySection');
             self::assertSame($count + 1,$blocks->count());
-            self::assertSame($header,$page->locator('#emailBlocks li:last-child legend')->textContent());
-            $page->click('#emailBlocks li:last-child button:text-is("Move up")');
-            self::assertSame($header,$page->locator('#emailBlocks li:nth-last-child(2) legend')->textContent());
+            self::assertSame($header . ' 1',$page->locator('#emailBlocks li:first-child legend')->textContent());
+            self::assertSame($header . ' 2',$page->locator('#emailBlocks li:last-child legend')->textContent());
+            self::assertSame($header . ' 2',$page->locator('#emailBlocks li[data-selected] legend')->textContent());
+            self::assertSame($page->locator('#emailBlocks li:first-child [contenteditable]')->textContent(),$page->locator('#emailBlocks li:last-child [contenteditable]')->textContent());
+            $page->click('#emailBlocks li:last-child legend > button');
+            $page->click('#emailBlockMoves [aria-label="Move up"]');
+            self::assertSame($header . ' 2',$page->locator('#emailBlocks li:nth-last-child(2) legend')->textContent());
+            $page->click('#emailSaveAs');
+            $page->waitForSelector('#emailStudio:not([aria-busy]) #emailDesignState:text-is("Saved · Version 1")');
+            self::assertSame('Copy of Browser sample',$designer->getByLabel('Template name')->inputValue());
+            $page->click('#emailSaveAs');
+            $page->waitForSelector('#emailStudio:not([aria-busy]) #emailDesignState:text-is("Saved · Version 1")');
+            self::assertSame('Copy 2 of Browser sample',$designer->getByLabel('Template name')->inputValue());
+            $page->click('#mailBack');
+            $page->waitForSelector('#emailLibrary:visible');
+            $page->click('#emailNew');
+            $page->waitForSelector('#emailPreviewEmpty:visible');
+            $designer->getByLabel('Template name')->fill('Custom reminder');
+            $designer->getByLabel('Subject', ['exact'=>true])->fill('Check your calendar');
+            $page->click('[aria-controls=emailContent]');
+            $page->locator('#emailBlocks [contenteditable]')->fill('See you tomorrow');
+            $page->click('#emailSaveDraft');
+            $page->waitForSelector('#emailStudio:not([aria-busy]) #emailDesignState:text-is("Saved · Version 1")');
+            $page->click('#mailBack');
+            $page->waitForSelector('#emailLibrary:visible');
+            $page->click('#emailGallery [data-kind=custom] button:has-text("Custom reminder")');
+            $preview->locator('p:has-text("See you tomorrow")')->waitFor();
+            $page->click('#mailBack');
+            $page->waitForSelector('#emailLibrary:visible');
+            $page->click('#emailGallery [aria-label="Delete Custom reminder"]');
+            $page->click('.decision [aria-label="Cancel"]');
+            $page->waitForSelector('.decision',['state'=>'detached']);
+            self::assertTrue($page->locator('#emailGallery [aria-label="Edit Custom reminder"]')->isVisible());
+            $page->click('#emailGallery [aria-label="Delete Custom reminder"]');
+            $page->click('.decision [aria-label="Delete template"]');
+            $page->waitForSelector('#emailDesignerStatus:text-is("Template deleted.")');
+            self::assertSame(0,$page->locator('#emailGallery [aria-label="Edit Custom reminder"]')->count());
+            $page->click('#refreshHandler');
+            $page->waitForFunction('() => !document.querySelector("#emailLibrary").inert');
+            self::assertSame(3,$page->locator('#emailGallery [data-kind=custom]')->count());
+            $page->click('#emailGallery [data-kind=custom] button:text-is("Browser sample")');
+            $page->waitForSelector('#emailBlocks li');
+            self::assertSame($count,$blocks->count());
 
             $page->goto($site->url . '?route=builder&scope=account');
             $page->waitForSelector('#builder[aria-busy=false]');
@@ -2487,6 +3027,8 @@ final class PageBuilderTest extends SiteTest
             $verification = array_values(array_filter($jobs,static fn($item) => str_contains($item['action'],'newsletter-verify')));
             $message = json_decode($site->request($mail . '&message=' . $verification[0]['id']),true,flags:JSON_THROW_ON_ERROR)['message'];
             self::assertStringStartsWith('Browser receipt ',$message['subject']);
+            self::assertStringContainsString('border-top:5px solid #3870aa', $message['html']);
+            self::assertStringContainsString('@media only screen and (max-width:520px)', $message['html']);
             preg_match('/subscription=([a-f0-9]{64})/',$message['text'],$link);
             $confirm = 'followup/forms.php?subscription=' . $link[1];
             $guest->request($confirm);
@@ -2530,7 +3072,10 @@ final class PageBuilderTest extends SiteTest
             $site->request('?route=formInbox&view=templates&folder=followup',['action'=>'save','version'=>'0',
                 'template'=>json_encode(['name'=>'News','subject'=>'Weekly update','blocks'=>[['type'=>'text','text'=>'Welcome.']]],JSON_THROW_ON_ERROR)]);
             $page->goto($site->url . '?route=mail&folder=followup');
-            $page->click('#mailCampaigns > summary');
+            $page->click('[data-mail-view=campaigns]');
+            $page->waitForSelector('#campaignRows .listEmpty:visible');
+            self::assertTrue($page->locator('#campaignForm')->isHidden());
+            $page->click('#campaignNew');
             $campaign = $page->locator('#campaignForm');
             $campaign->locator('[name=list]')->fill('studio');
             $campaign->locator('[name=template]')->selectOption(['label'=>'News']);
@@ -2542,7 +3087,7 @@ final class PageBuilderTest extends SiteTest
             $campaign->locator('[name=tag]')->fill('missing');
             self::assertTrue($page->locator('#campaignReview')->isHidden());
             $site->request($mail,['action'=>'replay','id'=>$verification[0]['id'],'confirmLive'=>'1','to'=>'other@example.invalid'],409);
-            $page->click('#mailThreads > summary');
+            $page->click('[data-mail-view=conversations]');
             $page->click('#mailCompose');
             $reply = $page->locator('#mailThreadReply');
             $reply->locator('#mailSavedReply')->selectOption(['label'=>'News']);
@@ -2551,14 +3096,35 @@ final class PageBuilderTest extends SiteTest
             $reply->locator('[name=to]')->fill('standalone@example.invalid');
             $page->click('#mailSaveThreadDraft');
             $page->waitForSelector('#mailThreadStatus:has-text("Conversation saved.")');
+            $page->click('#mailBack');
             $page->click('#mailCompose');
-            $page->waitForFunction('() => document.querySelector("#mailThreadReply input[name=to]").value === "standalone@example.invalid"');
+            $page->waitForSelector('#mailToRow button[value="standalone@example.invalid"]');
             $reply->locator('button.primary')->click();
             $page->waitForSelector('#mailThreadHistory:has-text("standalone@example.invalid")');
-            $page->locator('#mailThreadSearch select')->selectOption('archive');
-            $page->click('#mailThreadSearch button:text-is("Search")');
-            $page->click('#mailThreadList button:has-text("' . $id . '")');
-            $page->waitForSelector('#mailThreadTitle:has-text("' . $id . '")');
+            $page->click('#mailBack');
+            $page->click('#mailFolders button[value=archive]');
+            $page->locator('#mailThreadSearch [name=q]')->fill('unmatched-query');
+            $page->click('#mailThreadSearch [aria-label=Search]');
+            $page->waitForSelector('#mailEmpty:has-text("No matches")');
+            $page->click('#mailResetSearch');
+            $page->waitForSelector('#mailThreadList tr:has-text("Hello")');
+            foreach ([320,390,768,1440] as $width) {
+                $page->setViewportSize($width,900);
+                self::assertTrue($page->evaluate('() => document.querySelector("main").scrollWidth <= document.querySelector("main").clientWidth'),"Inbox at $width px");
+            }
+            $page->click('#mailSelectPage');
+            $page->click('#mailMoveThreads button[value=read]');
+            $page->waitForSelector('#mailThreadList button[aria-label="Mark as unread"]');
+            $page->click('#mailThreadList button[aria-label="Mark as unread"]');
+            $page->waitForSelector('#mailThreadList tr[data-unread]');
+            $page->click('#mailThreadList button[aria-label=Delete]');
+            $page->waitForSelector('#mailEmpty:has-text("Archive is empty")');
+            $page->click('#mailFolders button[value=trash]');
+            $page->click('#mailThreadList button[aria-label="Restore to inbox"]');
+            $page->waitForSelector('#mailEmpty:has-text("Trash is empty")');
+            $page->click('#mailFolders button[value=inbox]');
+            $page->click('#mailThreadList tr:has-text("Hello") td:nth-child(3) button');
+            $page->waitForSelector('#mailThreadSource:has-text("' . $id . '")');
             $export = $page->evaluate(<<<'JS'
                 async () => {
                     const original = URL.createObjectURL;
@@ -2579,13 +3145,19 @@ final class PageBuilderTest extends SiteTest
             self::assertContains('Hello',array_column($export['record']['answers'],'value'));
             self::assertContains('queued',array_column($export['jobs'],'state'));
             self::assertArrayNotHasKey('settings',$export);
-            self::assertSame('alex@example.invalid',$reply->locator('[name=to]')->inputValue());
+            $page->click('#mailReply');
+            self::assertSame('alex@example.invalid',$reply->locator('#mailToRow button[value]')->textContent());
+            self::assertSame('text',$reply->locator('[name=format]')->inputValue());
             $reply->locator('[name=text]')->fill('');
             $page->click('#mailThreadForward');
             self::assertSame('',$reply->locator('[name=to]')->inputValue());
+            self::assertSame(0,$reply->locator('.mailChips button')->count());
             self::assertStringContainsString('Hello',$reply->locator('[name=text]')->inputValue());
             self::assertStringNotContainsString('Keep this private',$reply->locator('[name=text]')->inputValue());
-            $page->click('#mailboxesPanel > summary');
+            $page->click('[data-mail-view=mailboxes]');
+            $page->waitForSelector('#mailboxList .listEmpty:visible');
+            self::assertTrue($page->locator('#mailboxConnection')->isHidden());
+            $page->click('#mailboxNew');
             $box = $page->locator('#mailboxConnection');
             $page->waitForSelector('#mailboxesPanel:not([aria-busy]) #mailboxConnection:not([inert])');
             foreach (['reference'=>'support','name'=>'Support','host'=>'mail.example.invalid','username'=>'fixture',
@@ -2595,13 +3167,20 @@ final class PageBuilderTest extends SiteTest
             self::assertFalse($box->locator('[name=scheduled]')->isChecked());
             $box->locator('[name=scheduled]')->check();
             self::assertSame('support',$box->locator('[name=reference]')->inputValue());
-            $box->locator('button.primary')->click();
+            $page->click('.topbar #mailboxSave');
             $page->waitForSelector('#mailboxesPanel:not([aria-busy]) #mailboxConnection:not([inert])');
             self::assertSame('Mailbox saved.',$page->locator('#mailboxStatus')->textContent());
             self::assertSame('',$box->locator('[name=password]')->inputValue());
             self::assertSame('support',$page->locator('#mailboxRefresh [name=mailbox]')->inputValue());
             self::assertTrue($box->locator('[name=scheduled]')->isChecked());
             self::assertTrue($page->locator('#mailboxFolders')->isVisible());
+            $page->click('#mailboxListBack');
+            $page->click('#mailboxNew');
+            self::assertSame('', $box->locator('[name=reference]')->inputValue());
+            $page->click('#mailboxListBack');
+            $page->click('#mailboxList td button:text-is("Support")');
+            self::assertSame('support', $box->locator('[name=reference]')->inputValue());
+            self::assertTrue($box->locator('[name=scheduled]')->isChecked());
             $mailboxes = '?route=formInbox&view=mailboxes&folder=followup';
             self::assertStringNotContainsString('private-fixture',$site->request($mailboxes));
             $site->request($mailboxes,['action'=>'rename','mailbox'=>'support','mailFolder'=>'INBOX','newFolder'=>'Other'],400);
@@ -2613,8 +3192,11 @@ final class PageBuilderTest extends SiteTest
             }
             $site->csrf = '';
             $site->request($threads,['action'=>'move','ids'=>$id,'destination'=>'trash'],403);
+            $site->request($threads,['action'=>'read','ids'=>$id],403);
+            $site->request($mailboxes,['action'=>'trash','mailbox'=>'support','uid'=>'42','confirm'=>'1'],403);
             $site->request($mailboxes,['action'=>'create','mailbox'=>'support','newFolder'=>'Test'],403);
             $site->request('?route=formInbox&view=campaigns&folder=followup',['action'=>'schedule'],403);
+            $page->click('[data-mail-view=settings]');
             $page->locator('#mailSite [name=folder]')->fill('');
             $page->click('#mailSite button');
             $page->waitForFunction('() => !location.search.includes("followup") && document.querySelector("#mailBody:not([hidden])") !== null');

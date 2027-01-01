@@ -1,0 +1,73 @@
+name: Runtime performance
+
+on: pull_request
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: curl, dom, fileinfo, gd, mbstring, pdo_sqlite, sodium, tokenizer, xml, xmlwriter, zip
+          tools: composer:v2
+          coverage: none
+      - name: Build the base and proposed ZIPs
+        shell: bash
+        run: |
+          for checkout in base candidate; do
+            (cd "$checkout" && composer install --no-interaction --prefer-dist --no-scripts --no-plugins && FM_BENCHMARK=1 make release 2>&1 | tee assets.log)
+          done
+      - name: Compare on the same runner
+        working-directory: candidate
+        run: |
+          make benchmark-compare BASE_ZIP=../base/dist/fileMagician.zip CANDIDATE_ZIP=dist/fileMagician.zip 2>&1 | tee comparison.log
+        shell: bash
+      - name: Check budgets and concurrent workspace operations
+        working-directory: candidate
+        shell: bash
+        run: |
+          make benchmark test-folder-reads test-assets 2>&1 | tee runtime.log
+          FM_TEST_RELEASE=1 make benchmark 2>&1 | tee packaged.log
+          FM_TEST_RELEASE=1 vendor/php/bin/phpunit tests/Feature/WorkspaceJobLifecycleTest.php tests/Feature/BackgroundJobsTest.php 2>&1 | tee -a packaged.log
+          vendor/php/bin/phpunit --filter testInterruptedDeliveryReleasesQueueAndCannotBeSentTwice tests/Feature/MailTransportTest.php 2>&1 | tee -a runtime.log
+      - name: Check large directories and browser cleanup
+        working-directory: candidate
+        shell: bash
+        run: |
+          node_modules/.bin/playwright install --with-deps --only-shell chromium firefox webkit
+          FM_BENCHMARK=1 vendor/php/bin/phpunit tests/Browser/RuntimeBudgetTest.php tests/Browser/WorkspaceJobProgressTest.php tests/Browser/LargeFolderTest.php tests/Browser/BrowserProfileTest.php 2>&1 | tee browser.log
+          FM_BENCHMARK=1 vendor/php/bin/phpunit --filter testBatchedSchemaRequestBudget tests/Browser/DatabaseWorkbenchUiTest.php 2>&1 | tee -a browser.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: performance-results
+          path: |
+            candidate/benchmark.json
+            candidate/assets.log
+            candidate/comparison.log
+            candidate/runtime.log
+            candidate/packaged.log
+            candidate/browser.log
+          retention-days: 14

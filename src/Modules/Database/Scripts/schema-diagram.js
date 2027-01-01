@@ -1,3 +1,5 @@
+import { editModel } from './model-editor.js';
+
 const nodeWidth = 244;
 const rowHeight = 24;
 const headerHeight = 33;
@@ -18,7 +20,7 @@ function svgElement(tag, attributes) {
     return node;
 }
 
-export function startSchemaDiagram(byId, requestSchema, openTable, changeConnection, inspectEntity) {
+export function startSchemaDiagram(byId, requestSchema, openTable, changeConnection, inspectEntity, profiles) {
     const find = byId('dbDiagramSearch');
     const connection = byId('dbDiagramConnection');
     const summary = byId('dbDiagramStatus');
@@ -30,6 +32,9 @@ export function startSchemaDiagram(byId, requestSchema, openTable, changeConnect
     const zoomOut = byId('dbDiagramZoomOut');
     const zoomIn = byId('dbDiagramZoomIn');
     const fit = byId('dbDiagramFit');
+    const edit = byId('dbModelEdit');
+    const model = table=>editModel(byId('dbModel'),active,profiles.get(active.connection),draw,table);
+    edit.onclick = ()=>model();
     let active;
     let options = [];
     let width = 0;
@@ -52,7 +57,10 @@ export function startSchemaDiagram(byId, requestSchema, openTable, changeConnect
         canvas.replaceChildren();
         keyList.replaceChildren();
         width = height = 0;
-        const data = active.data;
+        edit.disabled = !active.data || !!active.pending;
+        const drafts = active.model || [];
+        const data = active.data && {...active.data,tables:[...active.data.tables,...drafts],
+            relationships:[...active.data.relationships,...drafts.flatMap(table=>table.relationships)]};
         const terms = active.search.toLowerCase().trim().split(/\s+/).filter(Boolean);
         const tables = data?.tables.filter(table => {
             const label = [table.name, ...table.columns.map(column => column.name)].join(' ').toLowerCase();
@@ -92,7 +100,7 @@ export function startSchemaDiagram(byId, requestSchema, openTable, changeConnect
                 foreignColumns.set(key.from, mapped);
                 const from = positions.get(key.from);
                 const to = positions.get(key.to);
-                if (!from || !to) continue;
+                if (!from || !to || key.columns.some(([a,b])=>!from.columns.has(a) || !to.columns.has(b))) continue;
                 keys.push(key);
                 for (const [source, destination] of key.columns) {
                     const sy = from.y + headerHeight + (from.columns.get(source) + .5) * rowHeight;
@@ -133,6 +141,13 @@ export function startSchemaDiagram(byId, requestSchema, openTable, changeConnect
                 inspect.setAttribute('aria-controls', 'dbInspector');
                 inspect.setAttribute('aria-pressed', String(active.entity === table.name));
                 inspect.onclick = () => inspectEntity(table.name);
+                if (table.draft) {
+                    name.title = 'Edit draft '+table.name;
+                    name.onclick = inspect.onclick = ()=>model(table);
+                    inspect.textContent = 'Draft';
+                    inspect.setAttribute('aria-label','Edit draft '+table.name);
+                    inspect.removeAttribute('aria-controls');
+                }
                 header.append(name, inspect);
                 const columns = element('ul');
                 for (const column of table.columns) {
@@ -153,6 +168,7 @@ export function startSchemaDiagram(byId, requestSchema, openTable, changeConnect
             }
             if (!active.error && !active.pending) {
                 summary.textContent = `${tables.length} of ${data.tables.length} tables · ${keys.length} ${keys.length === 1 ? 'foreign key' : 'foreign keys'}`
+                    + (drafts.length?' · '+drafts.length+(drafts.length===1?' draft':' drafts'):'')
                     + (data.truncated ? ' · Metadata limit reached' : '');
             }
         }

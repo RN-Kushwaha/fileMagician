@@ -3,7 +3,7 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
 ?>
 <div class="workspace databaseWorkspace" id="workspaceDatabase">
     <aside class="workspaceSidebar dbSidebar" id="dbSidebar" aria-label="Database">
-        <h2 class="databaseSidebarHeading">Connections</h2>
+        <h2 class="dbSidebarHeading">Connections</h2>
         <div class="dbConnectionBar toolbarControls" id="dbConnectionBar">
             <label class="databasePicker" hidden>
                 <i data-lucide="database"></i>
@@ -21,7 +21,15 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
         </div>
         <div class="dbTableHeader" id="dbTableHeader" hidden>
             <div><h3>Tables</h3><span id="dbTableCount" aria-live="polite"></span></div>
-            <label class="databaseConnectionSearch">
+            <div class="compactToolbar">
+                <button type="button" id="dbCreate" class="compactButton" title="Create table or add constraints" aria-haspopup="dialog"><i data-lucide="plus"></i>Table</button>
+                <button type="button" id="dbTransfer" class="compactButton" title="Import, export, backup and restore" aria-haspopup="dialog"><i data-lucide="database"></i>Transfers</button>
+            </div>
+            <div class="compactToolbar">
+                <button type="button" id="dbAdmin" class="compactButton" title="Activity, access and schema comparison" aria-haspopup="dialog"><i data-lucide="workflow"></i>Admin</button>
+                <button type="button" id="dbLibrary" class="compactButton" title="Saved queries and dashboards" aria-haspopup="dialog"><i data-lucide="star"></i>Library</button>
+            </div>
+            <label class="dbSearch">
                 <i data-lucide="search"></i>
                 <input id="dbFindTable" type="search" aria-label="Search tables" placeholder="Filter tables…" autocomplete="off">
             </label>
@@ -39,12 +47,12 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
             <button class="compactButton primary" id="dbEmptyAdd" type="button" hidden>Add connection</button>
             <button class="compactButton" id="dbEmptyRetry" type="button" hidden>Retry</button>
         </div>
-        <section class="databaseContent" id="dbBrowse" role="tabpanel" aria-label="Table browser" hidden>
+        <section class="dbContent" id="dbBrowse" role="tabpanel" aria-label="Table browser" hidden>
             <div id="dbTableQueryEditor"></div>
-            <div class="databaseContent" id="dbTableQueryResults" hidden></div>
-            <div class="databaseContent" id="dbTablePreview">
+            <div class="dbContent" id="dbTableQueryResults" hidden></div>
+            <div class="dbContent" id="dbTablePreview">
                 <div class="dbResultsTools" id="dbResultsTools" hidden>
-                    <label class="databaseConnectionSearch"><i data-lucide="search"></i><input type="search" id="dbFindRow" placeholder="Find on this page…" aria-label="Find rows on this page"></label>
+                    <label class="dbSearch"><i data-lucide="search"></i><input type="search" id="dbFindRow" placeholder="Find on this page…" aria-label="Find rows on this page"></label>
                     <button class="compactButton" title="Column filters" aria-label="Filters" id="dbFilterToggle" type="button" aria-expanded="false" aria-controls="dbFilterPanel" hidden><i data-lucide="list-filter"></i><span>Filters</span></button>
                     <div class="dbRowActions toolbarControls" id="dbRowActions" role="group" aria-label="Row actions" hidden>
                         <span id="dbSelectionCount" role="status"></span>
@@ -55,7 +63,7 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                         <button class="iconButton danger" id="dbDeleteRow" type="button" title="Delete selected row" aria-label="Delete selected row" disabled><i data-lucide="trash-2"></i></button>
                     </div>
                 </div>
-                <div class="databaseRowStatus">
+                <div class="dbRowStatus">
                     <p id="dbStatus" class="dbStatus" role="status"></p>
                     <button class="compactButton" id="dbRetryRows" type="button" hidden><i data-lucide="refresh-cw"></i> Retry</button>
                 </div>
@@ -68,7 +76,7 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                 <div class="dbStructure" id="dbStructure" aria-label="Table structure" hidden>
                     <details class="dbSchemaEditor" id="dbSchemaEditor" hidden>
                         <summary>Stage schema changes <output id="dbSchemaCount"></output></summary>
-                        <form id="dbSchemaStage" class="databaseSchemaForm">
+                        <form id="dbSchemaStage" class="dbRule">
                             <label>Change
                                 <select id="dbSchemaKind">
                                     <option value="addColumn">Add column</option>
@@ -102,7 +110,7 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                         </div>
                         <p id="dbSchemaStatus" class="dbStatus" role="status"></p>
                     </details>
-                    <div id="dbStructureBody" class="databaseInspectorLayout">
+                    <div id="dbStructureBody" class="dbInspectorLayout">
                         <div class="dbGrid" id="dbStructureColumns" role="region" aria-label="Column definitions" tabindex="0"></div>
                     </div>
                 </div>
@@ -117,29 +125,64 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                 </footer>
             </div>
         </section>
-        <section class="databaseContent" id="dbQueryView" role="tabpanel" aria-label="Query editor" hidden>
+        <section class="dbContent" id="dbQueryView" role="tabpanel" aria-label="Query editor" hidden>
             <form id="dbQueryForm">
-                <textarea id="dbSql" aria-label="SQL query" aria-describedby="dbQueryHint" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="SELECT * FROM table_name LIMIT 25;"></textarea>
-                <p id="dbQueryHint" class="dbStatus"><?= \FileMagician\Core\Configuration\Projects::mode() === 'readonly'
-                    ? 'Separate SELECT statements with semicolons.'
-                    : 'Separate statements with semicolons. INSERT, UPDATE and DELETE open a preview.' ?></p>
+                <div class="dbSql" id="dbSqlEditor" hidden></div>
+                <textarea id="dbSql" class="dbSql" aria-label="SQL query" aria-describedby="dbQueryHint" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="SELECT * FROM table_name LIMIT 25;"></textarea>
+                <div class="compactToolbar">
+                    <button type="button" class="compactButton" id="dbDesign" aria-haspopup="dialog"><i data-lucide="workflow"></i>Build query</button>
+                    <button type="button" class="compactButton" id="dbExplain" aria-haspopup="dialog" title="Explain one SELECT or the selected text"><i data-lucide="layers"></i>Explain</button>
+                    <button type="button" class="compactButton" id="dbRunSelection" title="Run only the highlighted SQL (Ctrl/Command+Shift+Enter)" disabled>Run selection</button>
+                    <button type="button" class="compactButton" id="dbFormat" title="Format selection or whole query">Format SQL</button>
+                    <button type="button" class="compactButton" id="dbSuggest" title="Suggest SQL, tables and columns (Ctrl+Space)" hidden>Suggest</button>
+                    <button type="button" class="compactButton" id="dbPlain" hidden>Plain text</button>
+                    <button type="button" class="compactButton" id="dbBookmark" aria-haspopup="dialog">Save query</button>
+                    <select id="dbSeconds" aria-label="Query timeout" title="Limit each SELECT. The profile limit always applies. Without one, the default is 30 seconds.">
+                        <option value="">Profile or 30 seconds</option>
+                        <option value="5">5 seconds</option>
+                        <option value="30">30 seconds</option>
+                        <option value="120">2 minutes</option>
+                        <option value="300">5 minutes</option>
+                        <option value="1800">30 minutes</option>
+                    </select>
+                    <p id="dbQueryHint" class="dbStatus"><?= \FileMagician\Core\Configuration\Projects::mode() === 'readonly'
+                        ? 'Read-only · Separate SELECTs with semicolons.'
+                        : 'Separate statements with semicolons. Writes open a preview.' ?></p>
+                </div>
             </form>
-            <div class="databaseContent" id="dbQueryResults">
+            <div class="dbContent" id="dbQueryResults">
                 <div id="dbQueryResultTabs" class="dbQueryResultTabs" role="tablist" aria-label="Query results" hidden></div>
                 <div id="dbQueryProgress" class="dbQueryProgress" hidden>
                     <span id="dbQueryProgressText"></span>
+                    <button type="button" id="dbCancelQuery" class="compactButton">Cancel query</button>
                     <button type="button" id="dbStopQueries" class="compactButton">Stop after current</button>
                 </div>
                 <div id="dbQueryBatchBar" class="dbQueryProgress" hidden>
                     <span id="dbQueryBatchStatus" role="status"></span>
                     <button type="button" id="dbReviewQueryBatch" class="compactButton primary">Review transaction</button>
                 </div>
-                <div class="databaseContent" id="dbQueryResultPanel" role="group">
-                    <p id="dbQueryStatus" class="dbStatus" role="status" hidden></p>
+                <div class="dbContent" id="dbQueryResultPanel" role="group">
+                    <div class="toolbar">
+                        <p id="dbQueryStatus" class="dbStatus" role="status" hidden></p>
+                        <div id="dbQueryPages" class="compactToolbar" hidden>
+                            <button type="button" class="compactButton" id="dbPageBack">Previous rows</button>
+                            <span class="dbStatus" id="dbPageLabel"></span>
+                            <button type="button" class="compactButton" id="dbPageNext">Next rows</button>
+                        </div>
+                        <button type="button" id="dbExportAll" class="compactButton" aria-haspopup="dialog" hidden>Export all pages</button>
+                        <div id="dbExport" class="compactToolbar" hidden>
+                            <button type="button" id="dbChart" class="compactButton" aria-haspopup="dialog">Chart</button>
+                            <button type="button" id="dbExplore" class="compactButton" aria-haspopup="dialog">Explore</button>
+                            <button type="button" id="dbClearResultFilter" class="compactButton" hidden>Show all</button>
+                            <button type="button" id="dbSaveCsv" class="compactButton" title="Download displayed rows as spreadsheet-safe CSV">CSV</button>
+                            <button type="button" id="dbSaveJson" class="compactButton" title="Download displayed rows as JSON">JSON</button>
+                            <button type="button" id="dbCopyJson" class="compactButton">Copy JSON</button>
+                        </div>
+                    </div>
                     <div id="dbQueryReview" class="dbQueryReview" hidden>
                         <code id="dbQueryReviewSql"></code>
                         <p class="dbStatus" id="dbQueryReviewHint"></p>
-                        <div class="databaseQueryReviewActions">
+                        <div class="dbQueryReviewActions">
                             <button type="button" id="dbToggleProposed" class="compactButton" aria-pressed="false" hidden>Proposed values</button>
                         </div>
                     </div>
@@ -147,12 +190,13 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                 </div>
             </div>
         </section>
-        <section class="databaseContent dbDiagram" id="dbDiagram" role="tabpanel" aria-label="ER schema diagram" hidden>
-            <div class="databaseDiagramToolbar">
+        <section class="dbContent dbDiagram" id="dbDiagram" role="tabpanel" aria-label="ER schema diagram" hidden>
+            <div class="dbDiagramToolbar">
                 <select id="dbDiagramConnection" aria-label="Schema connection"></select>
-                <label class="databaseConnectionSearch">
+                <label class="dbSearch">
                     <i data-lucide="search"></i><input id="dbDiagramSearch" type="search" aria-label="Find tables in diagram" placeholder="Find tables…">
                 </label>
+                <button type="button" id="dbModelEdit" class="compactButton" aria-haspopup="dialog">Model tables</button>
                 <div class="databaseDiagramZoom toolbarControls" role="group" aria-label="Diagram zoom">
                     <button class="iconButton" id="dbDiagramZoomOut" type="button" title="Zoom out" aria-label="Zoom out"><i data-lucide="minus"></i></button>
                     <output id="dbDiagramScale">100%</output>
@@ -162,7 +206,7 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                 </div>
             </div>
             <p class="dbStatus dbDiagramStatus" id="dbDiagramStatus" role="status"></p>
-            <div id="dbDiagramBody" class="databaseInspectorLayout">
+            <div id="dbDiagramBody" class="dbInspectorLayout">
                 <div class="dbDiagramViewport" id="dbDiagramViewport" tabindex="0" aria-label="Scrollable relationship diagram">
                     <div id="dbDiagramExtent">
                         <div id="dbDiagramCanvas" class="dbDiagramCanvas"></div>
@@ -197,13 +241,14 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
             <div class="dbConsoleBody" id="dbConsoleBody" tabindex="0">
                 <p id="dbConsoleEmpty" class="dbStatus">Query activity appears here.</p>
                 <table id="dbConsoleLog" hidden>
-                    <thead><tr><th scope="col">Time</th><th scope="col">Status</th><th scope="col">Query</th><th scope="col">Details</th></tr></thead>
+                    <thead><tr><th scope="col">Time</th><th scope="col">Status</th><th scope="col">Query</th><th scope="col">Details</th><th scope="col">Reuse</th></tr></thead>
                     <tbody></tbody>
                 </table>
             </div>
         </section>
     </main>
-<dialog id="dbQueryBatchDialog" class="drawer databaseManagementDrawer" aria-labelledby="dbQueryBatchTitle">
+<?php require __DIR__ . '/queryTools.php'; ?>
+<dialog id="dbQueryBatchDialog" class="drawer dbDrawer" aria-labelledby="dbQueryBatchTitle">
     <header>
         <h2 id="dbQueryBatchTitle">Review SQL transaction</h2>
         <button type="button" id="dbCloseQueryBatch" class="iconButton" title="Close review" aria-label="Close review"><i data-lucide="x"></i></button>
@@ -218,7 +263,7 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
         <button type="button" id="dbApplyQueryBatch" class="compactButton primary">Apply transaction</button>
     </footer>
 </dialog>
-<dialog id="dbObjectsDialog" class="drawer databaseManagementDrawer" aria-labelledby="dbObjectsTitle">
+<dialog id="dbObjectsDialog" class="drawer dbDrawer" aria-labelledby="dbObjectsTitle">
     <header>
         <h2 id="dbObjectsTitle">Database objects</h2>
         <button type="button" id="dbObjectsClose" class="iconButton" title="Close objects" aria-label="Close objects"><i data-lucide="x"></i></button>
@@ -227,7 +272,7 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
         <label class="compactField">Object
             <select id="dbObjectPicker"></select>
         </label>
-        <div id="dbObjectDetail"></div>
+        <div id="dbObjectDetail" class="dbDetails"></div>
     </div>
     <footer><p id="dbObjectStatus" class="dbStatus" role="status"></p></footer>
 </dialog>
@@ -259,9 +304,18 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
     <dialog id="dbConnectionDialog" class="drawer" aria-labelledby="dbConnectionTitle" hidden>
         <form method="post" id="dbConnectionForm">
             <header class="databaseHeader">
-                <div class="databaseDialogTitle"><i data-lucide="database"></i><h2 id="dbConnectionTitle">Add connection</h2></div>
+                <div class="dbDialogTitle"><i data-lucide="database"></i><h2 id="dbConnectionTitle">Add connection</h2></div>
                 <button class="iconButton" type="button" data-close-connection aria-label="Close connection form" title="Close"><i data-lucide="x"></i></button>
             </header>
+            <div class="dbUrlImport">
+                <label>Database engine
+                    <select id="dbDriver">
+                        <option value="mysql">MySQL / MariaDB</option>
+                        <option value="pgsql">PostgreSQL</option>
+                        <option value="sqlite">SQLite</option>
+                    </select>
+                </label>
+            </div>
             <div class="dbUrlImport" id="dbUrlImport">
                 <label>Connection URL
                     <input type="password" id="dbConnectionUrl" autocomplete="off" spellcheck="false"
@@ -269,15 +323,24 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
                 </label>
                 <button type="button" id="dbImportUrl" class="compactButton"><i data-lucide="clipboard-paste"></i> Fill fields</button>
             </div>
-            <div class="databaseConnectionDetails">
-            <fieldset class="databaseConnectionFields">
-                <legend>MySQL / MariaDB server</legend>
+            <div class="dbConnectionDetails">
+            <fieldset class="dbFields">
+                <legend>Connection</legend>
                 <label>Connection name <input name="name" maxlength="120" required autofocus></label>
                 <label>Database <input name="schema" maxlength="64" required spellcheck="false"></label>
-                <label class="databaseConnectionHost">Host <input name="host" value="localhost" maxlength="253" required spellcheck="false"></label>
+                <label hidden>Schema <input name="namespace" value="public" maxlength="63" required spellcheck="false" disabled></label>
+                <label hidden>SQLite file in this workspace
+                    <input name="path" maxlength="1024" required spellcheck="false" disabled placeholder="data/site.sqlite">
+                </label>
+                <details id="dbNewSqlite" hidden>
+                    <summary>Create a new SQLite file</summary>
+                    <p class="dbStatus">Choose an existing private folder protected from web downloads. This creates an empty file immediately. Closing the form keeps the file.</p>
+                    <button type="button" class="compactButton" id="dbInitializeSqlite">Create empty database</button>
+                </details>
+                <label class="dbConnectionHost">Host <input name="host" value="localhost" maxlength="253" required spellcheck="false"></label>
                 <label>Port <input type="number" name="port" value="3306" min="1" max="65535" step="1" required></label>
             </fieldset>
-            <fieldset class="databaseConnectionFields databaseCredentials">
+            <fieldset class="dbFields databaseCredentials">
                 <legend>Sign-in</legend>
                 <label>Username <input name="user" maxlength="256" required autocomplete="off" spellcheck="false"></label>
                 <label>Password <input type="password" name="password" maxlength="1024" autocomplete="new-password" aria-describedby="dbPasswordHint"></label>
@@ -285,9 +348,9 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
             </fieldset>
             </div>
             <p id="dbConnectionStatus" class="dbStatus" role="status" aria-live="polite"></p>
-            <footer class="databaseHeaderActions toolbarControls">
+            <footer class="toolbar">
                 <button class="compactButton" type="submit" value="test"><i data-lucide="plug"></i> Test connection</button>
-                <div class="databaseHeaderActions toolbarControls">
+                <div class="toolbar">
                     <button type="button" class="compactButton" data-close-connection>Cancel</button>
                     <button type="submit" value="save" class="primary compactButton"><i data-lucide="save"></i> Save connection</button>
                 </div>
@@ -295,3 +358,5 @@ if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
         </form>
     </dialog>
 </div>
+<?php require __DIR__ . '/databaseTools.php'; ?>
+<?php require __DIR__ . '/workbench.php'; ?>

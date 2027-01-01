@@ -50,20 +50,20 @@ final class Workspace implements RecoveryWorkspace
         }
     }
 
-    public static function configured(): self
+    public static function configured(bool $readOnly = false, bool $wait = true): self
     {
         $root = State::workspace();
         State::assertWorkspaceSelection($root);
-        return new self($root);
+        return new self($root, $readOnly, $wait);
     }
 
-    private const TEXT = [
+    public const TEXT = [
         'txt','text','svg','md','markdown','ts','js','mjs','json','css','scss','sass','less','html','htm','xml','yml',
         'yaml','c','cpp','h','sql','pgsql','log','py','rb','pl','asp','aspx','java','htaccess',
         'sh','php','blade','tmpl','twig','env','csv',
     ];
 
-    public function __construct(string $root)
+    public function __construct(string $root, bool $readOnly = false, bool $wait = true)
     {
         $path = realpath($root);
         if (!$path || !is_dir($path)) {
@@ -78,8 +78,9 @@ final class Workspace implements RecoveryWorkspace
         $shared = Config::get('FM_LIBRARY');
         if ($shared && ($canonical = realpath($shared)) && $canonical !== '/') $roots[] = $canonical;
         $this->mediaRoots = array_unique($roots);
-        $write = PHP_SAPI === 'cli' || $_SERVER['REQUEST_METHOD'] !== 'GET';
-        $this->storage = new Storage($path, $write);
+        // Verified read-only POST handlers can share the lock. Storage still upgrades for recovery.
+        $write = !$readOnly && (PHP_SAPI === 'cli' || $_SERVER['REQUEST_METHOD'] !== 'GET');
+        $this->storage = new Storage($path, $write, $wait);
         if (is_file($this->storage->journal())) {
             (new ArchiveExtractor($this))->rollback();
         }
@@ -276,20 +277,26 @@ final class Workspace implements RecoveryWorkspace
         return $result;
     }
 
-    public function listing(string $id, bool $root = false, bool $details = false, bool $compact = false): array
+    /** Stream the same authorized entries and enforce the same limits as the sorted folder view. */
+    public function nodes(string $id, bool $details = false, bool $compact = false): iterable
     {
         $dir = $this->path($id);
         if (!is_dir($dir)) throw new RuntimeException('Expected a folder.', 400);
-        $nodes = [];
+        $count = 0;
         foreach ($this->visibleNames($dir) as $name) {
             $node = $this->node($id, $dir, $name, $details, $compact);
             if (!$node) continue;
-            if (count($nodes) >= self::FOLDER_LIMIT) throw new RuntimeException('Folder exceeds 5,000 entries.', 413);
-            $nodes[] = $node;
+            if (++$count > self::FOLDER_LIMIT) throw new RuntimeException('Folder exceeds 5,000 entries.', 413);
+            yield $node;
         }
+    }
+
+    public function listing(string $id, bool $root = false, bool $details = false, bool $compact = false): array
+    {
+        $nodes = iterator_to_array($this->nodes($id, $details, $compact), false);
         usort($nodes, fn($a, $b) => strnatcasecmp($a['text'], $b['text']));
         return $root ? [[
-            'id' => '/', 'text' => basename($dir), 'children' => $nodes,
+            'id' => '/', 'text' => basename($this->path($id)), 'children' => $nodes,
             'type' => 'default',
         ]] : $nodes;
     }
@@ -342,7 +349,7 @@ final class Workspace implements RecoveryWorkspace
         }
     }
 
-    public function content(string $id): array
+    public function content(string $id, bool $encodeText = true): array
     {
         $path = $this->path($id);
         if (is_dir($path)) {
@@ -350,21 +357,27 @@ final class Workspace implements RecoveryWorkspace
         }
         $type = strtolower(pathinfo($path, PATHINFO_EXTENSION));
         $info = self::describePath($id, $path);
-        $content = \routeUrl('download', ['preview'=>'1', 'id'=>$id]);
         $editable = in_array($type, self::TEXT, true);
         if ($editable) {
-            if ($info['sizeByte'] > 16 * 1024 * 1024) {
+            $limit = 16 * 1024 * 1024;
+            if ($info['sizeByte'] > $limit) {
                 throw new RuntimeException('File exceeds the 16 MiB editing limit.', 413);
             }
-            $text = file_get_contents($path);
+            // An external editor can change the file between stat and read.
+            $text = file_get_contents($path, false, null, 0, $limit + 1);
             if ($text === false) {
                 throw new RuntimeException('Unable to read file.');
             }
+            if (strlen($text) > $limit) throw new RuntimeException('File exceeds the 16 MiB editing limit.', 413);
+            if (strlen($text) !== $info['sizeByte']) throw new RuntimeException('File changed. Reopen it.', 409);
             $info['revision'] = hash('sha256', $text);
-            $content = base64_encode($text);
-        } elseif ($image = Images::inspect($path)) {
-            $info += $image;
-            $info['revision'] = hash_file('sha256', $path);
+            $content = $encodeText ? base64_encode($text) : $text;
+        } else {
+            $content = \routeUrl('download', ['preview'=>'1', 'id'=>$id]);
+            if ($image = Images::inspect($path)) {
+                $info += $image;
+                $info['revision'] = hash_file('sha256', $path);
+            }
         }
         return compact('type', 'content', 'info', 'editable');
     }
@@ -378,6 +391,15 @@ final class Workspace implements RecoveryWorkspace
             || $name[0] === '.') {
             throw new RuntimeException('Unsupported import type or hidden filename.', 415);
         }
+    }
+
+    /** Reuse the quota walk for this upload's destination only, under the same exclusive lock. */
+    public function reserveUpload(string $parent, int $bytes, int $entries): void
+    {
+        $dir = $this->path($parent);
+        $this->storage->reserve($bytes, $entries, function (string $path, int $children) use ($dir) {
+            if ($path === $dir) $this->directoryCounts[$dir] ??= $children;
+        });
     }
 
     public function destination(string $parent, string $name, bool $addsEntry = true): string
@@ -428,6 +450,28 @@ final class Workspace implements RecoveryWorkspace
         $id = $this->child($parent, $name);
         $this->changed($id);
         return ['id' => $id];
+    }
+
+    /** Publish a verified stream without buffering it or overwriting a concurrent create. */
+    public function createFromStream(string $parent, string $name, $source): array
+    {
+        $path = $this->destination($parent, $name);
+        $size = fstat($source)['size'];
+        $this->storage->reserve($size);
+        $stage = $this->storage->stage();
+        try {
+            $output = @fopen($stage, 'wb');
+            if (!$output) throw new RuntimeException('Cannot stage file.', 507);
+            try {
+                if (!rewind($source) || @stream_copy_to_stream($source, $output) !== $size || !@fflush($output)) {
+                    throw new RuntimeException('Cannot copy complete file.', 507);
+                }
+            } finally { fclose($output); }
+            if (!@link($stage, $path)) throw new RuntimeException('Cannot create new file.', file_exists($path) ? 409 : 500);
+        } finally { Storage::discard($stage); }
+        $id = $this->child($parent, $name);
+        $this->changed($id);
+        return ['id'=>$id];
     }
 
     /** A missing payload is invalid. An empty base64 string is a valid zero-byte save. */

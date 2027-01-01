@@ -1,6 +1,7 @@
 import { byId, request } from '../../../Shared/Scripts/api.js';
 import { routeUrl } from '../../../Shared/Scripts/routes.js';
 import { startProfile } from '../../Auth/Scripts/profile.js';
+import { startUpdates } from '../../../Shared/Scripts/updates.js';
 import { startSettingsDrawer } from '../../../Shared/Scripts/systemView.js';
 import { renderDiff } from '../../SourceControl/Scripts/diff.js';
 
@@ -249,6 +250,7 @@ function historyList(rows) {
 async function loadHistory() { historyList((await api('status')).history); }
 
 startProfile();
+startUpdates();
 startSettingsDrawer();
 void run(async ()=>{
     const data = await api('status');

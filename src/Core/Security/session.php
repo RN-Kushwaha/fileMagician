@@ -13,6 +13,9 @@ if (!defined('FM_PUBLIC')) {
 
 use FileMagician\Core\Configuration\Config;
 use FileMagician\Core\Storage\Database;
+use FileMagician\Core\Storage\StorageManager;
+use FileMagician\Modules\Auth\Services\AccountRepository;
+use FileMagician\Modules\Auth\Services\AttemptLimiter;
 use FileMagician\Core\Storage\State;
 
 $secure = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
@@ -25,6 +28,10 @@ if (!$development) ini_set('display_errors', '0');
 umask(0077);
 try {
     Config::load();
+    if (defined('FM_UPDATE_KEY') && FM_UPDATE_KEY !== '') {
+        \FileMagician\Modules\Server\Services\UpdateInstaller::recoverInterrupted();
+    }
+    StorageManager::verify();
     if (!@date_default_timezone_set(Config::get('FM_TIMEZONE') ?: 'Asia/Kolkata')) {
         throw new RuntimeException('Invalid fileMagician timezone setting.');
     }
@@ -32,6 +39,7 @@ try {
     error_log($error->getMessage());
     header('Cache-Control: no-store');
     httpResCode(503);
+    if ($error->getCode() === 503) exit('Sign-in is disabled. Restore the configured private storage and check PHP SQLite support.');
     exit('Check the private fileMagician configuration file and its permissions.');
 }
 header('X-Content-Type-Options: nosniff');
@@ -81,10 +89,8 @@ function loginCredentials(): ?array
         $email = Config::get('FM_EMAIL');
         $hash = Config::get('FM_PASSWORD_HASH');
     } else {
-        $path = State::directory() . '/account.json';
-        if (is_link($path)) throw new RuntimeException('Invalid account path.');
-        if (!file_exists($path)) return null;
-        $account = json_decode(file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
+        $account = AccountRepository::read();
+        if ($account === null) return null;
         $email = $account['email'] ?? null;
         $hash = $account['hash'] ?? null;
         $stored = $account['backupCodes'] ?? [];
@@ -95,6 +101,7 @@ function loginCredentials(): ?array
     }
     if (!is_string($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)
         || !is_string($hash) || !password_get_info($hash)['algo']) {
+        if (!usesEnvAccount()) throw new RuntimeException('Invalid private credentials.', 503);
         return null;
     }
     return [
@@ -127,7 +134,7 @@ function fileMagicianSessionScope(array $credentials): string
 function fileMagicianSignedIn(?array $credentials, bool $renew = true): bool
 {
     $now = time();
-    $db = Database::open();
+    $db = $credentials ? Database::open() : null;
     if (!$credentials || ($_SESSION['auth'] ?? null) !== $credentials['sessionKey']
         || $now >= fileMagicianSessionWindow()['deadline']
         || ($_SESSION['indexed'] ?? false) !== (bool)$db) {
@@ -153,32 +160,23 @@ function fileMagicianSignedIn(?array $credentials, bool $renew = true): bool
 
 function fileMagicianLogin(array $credentials): ?string
 {
-    // Keep the short throttle window portable across both modes.
-    $file = State::lock('login.json');
     $db = Database::open();
     $now = time();
-    $attempts = json_decode(stream_get_contents($file) ?: '[]', true, flags: JSON_THROW_ON_ERROR);
-    $attempts = array_values(array_filter($attempts, fn($at) => $at > $now - 300));
-    if (count($attempts) >= 5) {
-        header('Retry-After: ' . ($attempts[0] + 300 - $now));
-        httpResCode(429);
+    $ok = AttemptLimiter::attempt('limits.login', static function () use ($credentials) {
+        $password = $_POST['password'] ?? '';
+        return is_string($password) && strlen($password) <= 4096
+            && password_verify($password, $credentials['hash'])
+            && ($_POST['email'] ?? null) === $credentials['email'];
+    });
+    if ($ok === null) {
         Database::log('login', '', 429, '', 'Rate limited');
         return 'Too many attempts. Try again in a few minutes.';
-    }
-    $password = $_POST['password'] ?? '';
-    $ok = is_string($password) && strlen($password) <= 4096
-        && password_verify($password, $credentials['hash'])
-        && ($_POST['email'] ?? null) === $credentials['email'];
-    $attempts[] = $now;
-    $data = json_encode($ok ? [] : $attempts, JSON_THROW_ON_ERROR);
-    rewind($file);
-    if (!ftruncate($file, 0) || fwrite($file, $data) !== strlen($data) || !fflush($file)) {
-        throw new RuntimeException('Cannot record sign-in attempt.');
     }
     if (!$ok || !session_regenerate_id(true)) {
         Database::log('login', '', 401, '', 'Invalid credentials');
         return 'Invalid email or password.';
     }
+    if (!usesEnvAccount() && StorageManager::selected() === null) StorageManager::pin('files');
     $remember = ($_POST['remember'] ?? '') === '1';
     if ($db) {
         $db->prune();

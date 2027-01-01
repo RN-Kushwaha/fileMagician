@@ -1,4 +1,4 @@
-.PHONY: dev preview release test test-php test-browser test-drag test-folder-reads test-styles test-assets test-safari test-terminal browsers
+.PHONY: dev preview release benchmark benchmark-compare test test-php test-browser test-drag test-folder-reads test-styles test-assets test-safari test-terminal browsers
 
 PHPUNIT := vendor/php/bin/phpunit
 
@@ -22,6 +22,15 @@ browsers: release
 test: $(PHPUNIT) browsers test-drag test-folder-reads test-styles test-assets
 	@$(PHPUNIT)
 	@FM_TEST_RELEASE=1 $(PHPUNIT) tests/Feature/AuthenticationTest.php tests/Feature/FilesTest.php tests/Feature/ArchiveTest.php tests/Feature/ActivityTest.php tests/Feature/SourceControlTest.php
+
+benchmark: $(PHPUNIT)
+	@FM_BENCHMARK=1 $(PHPUNIT) tests/Feature/PerformanceBudgetTest.php tests/Feature/WorkloadBudgetTest.php tests/Feature/RuntimePerformanceTest.php tests/Feature/WorkspaceContentionTest.php tests/Feature/WorkspaceJobRecoveryTest.php
+	@$(PHPUNIT) --filter 'testConcurrentSavesAndQuota|testPublishQueueRejectsStaleReviewAndRecoversInterruptedWrite|testInterruptedExtraction|testDefaultWorkspaceUsesReadOnlyPolicyForAnOverlappingProject' tests/Feature/FilesTest.php tests/Feature/ArchiveTest.php tests/Feature/ProjectsTest.php
+	@if [ "$$FM_TEST_RELEASE" != "1" ]; then FM_BENCHMARK=1 $(PHPUNIT) tests/Feature/SqlitePerformanceTest.php tests/Feature/WorkspaceIndexTest.php tests/Feature/LargeOperationProfileTest.php tests/Feature/LargeInputTest.php; fi
+	@node tests/Unit/benchmark.test.mjs
+
+benchmark-compare: $(PHPUNIT)
+	@node tools/benchmark.mjs "$(BASE_ZIP)" "$(CANDIDATE_ZIP)"
 
 test-php: $(PHPUNIT) release
 	@$(PHPUNIT) --testsuite app

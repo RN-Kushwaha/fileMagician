@@ -18,9 +18,13 @@ final class AudienceController
         $query = $_GET['q'] ?? '';
         $filter = $_GET['list'] ?? '';
         $page = $_GET['page'] ?? '1';
+        $sort = $_GET['sort'] ?? 'updated';
+        $direction = $_GET['direction'] ?? 'desc';
         $export = $_GET['export'] ?? '';
         $write = $_SERVER['REQUEST_METHOD'] === 'POST';
         if (($status !== '' && !in_array($status, Subscribers::STATES, true))
+            || !in_array($sort, ['email','list','status','tags','updated'], true)
+            || !in_array($direction, ['asc','desc'], true)
             || !is_string($query) || !preg_match('/^.{0,256}$/usD', $query)
             || !is_string($filter) || strlen($filter) > 40 || !preg_match('//u', $filter)
             || !is_string($page) || !preg_match('/^[0-9]+$/D', $page)
@@ -33,10 +37,10 @@ final class AudienceController
             return ['records'=>$subscribers->list($status, $query, $filter, static fn($item) => [
                 'email'=>$item['email'],'list'=>$item['list'],'status'=>$item['status'],'tags'=>implode(', ', $item['tags']),
                 'consent'=>json_encode($item['consent'], JSON_THROW_ON_ERROR),
-            ])];
+            ], $sort, $direction)];
         }
         $notice = $write ? self::save($subscribers) : '';
-        return $subscribers->page($status, $query, $filter, (int)$page)
+        return $subscribers->page($status, $query, $filter, (int)$page, $sort, $direction)
             + ['notice'=>$notice, 'writable'=>Projects::mode() !== 'readonly'];
     }
 

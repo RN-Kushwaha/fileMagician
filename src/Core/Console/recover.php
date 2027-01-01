@@ -7,6 +7,7 @@ declare(strict_types=1);
  */
 use FileMagician\Core\Storage\Database;
 use FileMagician\Core\Storage\State;
+use FileMagician\Core\Storage\UserDatabase;
 use FileMagician\Modules\Files\Services\Workspace;
 
 if (PHP_SAPI !== 'cli') {
@@ -16,21 +17,22 @@ if (PHP_SAPI !== 'cli') {
 }
 require __DIR__ . '/../../autoload.php';
 umask(0077);
-if ($argc === 2 && in_array($argv[1], ['backup','check'], true)) {
-    $path = State::directory() . '/database.sqlite';
-    if (!is_file($path) || !filesize($path) || !($db = Database::open())) {
-        fwrite(STDERR, "SQLite unavailable. Check PDO SQLite and private storage.\n");
+if (in_array($argv[1] ?? '', ['backup','check'], true) && $argc <= 3) {
+    $role = $argv[2] ?? 'system';
+    $dir = State::directory();
+    if (!in_array($role, ['system','users'], true) || !is_file($dir . '/' . Database::FILE)
+        || ($role === 'users' && !is_file($dir . '/' . UserDatabase::FILE))
+        || !($system = Database::open()) || !($db = $role === 'system' ? $system : $system->users())) {
+        fwrite(STDERR, "SQLite unavailable. Check the database name, PDO SQLite and private storage.\n");
         exit(1);
     }
-}
-if ($argc === 2 && $argv[1] === 'backup') {
-    echo $db->backup(), PHP_EOL;
+    if ($argv[1] === 'backup') {
+        echo $db->backup(), PHP_EOL;
+    } else {
+        $db->check();
+        echo "ok\n";
+    }
     return;
-}
-if ($argc === 2 && $argv[1] === 'check') {
-    $result = $db->value('PRAGMA integrity_check');
-    echo $result, PHP_EOL;
-    exit($result === 'ok' ? 0 : 1);
 }
 $workspace = Workspace::configured();
 if ($argc === 1) {
@@ -41,5 +43,5 @@ if ($argc === 1) {
     $workspace->storage->recover($workspace, $argv[2]);
     echo "Restored.\n";
 } else {
-    exit("Usage: php {$argv[0]} [restore ID|backup|check]\n");
+    exit("Usage: php {$argv[0]} [restore ID|backup [system|users]|check [system|users]]\n");
 }

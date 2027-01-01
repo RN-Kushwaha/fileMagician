@@ -1,10 +1,11 @@
+import { listTable } from '../../../Shared/Scripts/listTable.js';
 import { routeUrl } from '../../../Shared/Scripts/routes.js';
 import { byId, fail, notify, request } from '../../../Shared/Scripts/api.js';
 import { decide } from '../../../Shared/Scripts/panels.js';
 import { showSkeleton } from '../../../Shared/Scripts/loading.js';
 
 import { shortcutKey, browseShortcuts, changeShortcut } from './shortcuts.js';
-import { createElement, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Columns3, X, GitCompareArrows, ArchiveRestore, Trash2, FolderOpen, Bookmark, BookmarkCheck, LogOut, CircleCheck, SearchX, HardDrive, Clock, UserRound } from 'lucide';
+import { createElement, ChevronLeft, ChevronRight, X, GitCompareArrows, ArchiveRestore, Trash2, FolderOpen, Bookmark, BookmarkCheck, LogOut, CircleCheck, SearchX, HardDrive, Clock, UserRound } from 'lucide';
 import { fileIcon } from '../../Files/Scripts/file-icon.js';
 import { dateTimeLabel } from '../../../Shared/Scripts/datetime.js';
 
@@ -20,7 +21,7 @@ function button(text, action, style = '') {
     control.className = style;
     const icon = {Compare:GitCompareArrows, Restore:ArchiveRestore, Purge:Trash2, Open:FolderOpen,
         Bookmark, Unbookmark:BookmarkCheck, 'Sign out':LogOut, 'Previous page':ChevronLeft, 'Next page':ChevronRight,
-        'Reset column widths':Columns3, 'Clear recent files':Trash2, 'Close comparison':X, 'Restore as':ArchiveRestore,
+        'Reset column widths':ArchiveRestore, 'Clear recent files':Trash2, 'Close comparison':X, 'Restore as':ArchiveRestore,
         Cancel:X}[text];
     if (icon) {
         const label = element('span', text);
@@ -82,141 +83,16 @@ export function startActivity(select, signal) {
         ['Path', 'path', 160, 100], ...(section === 'history' ? [['Type', 'action', 130, 120]] : []),
         ['Date & time', 'at', 190, 150], ['Actions', null, section === 'changes' ? 155 : (shortcuts ? 90 : 114)],
     ];
-    let sort = 'at', direction = 'desc';
-    const defaultWidths = columns.map(([, , width]) => width);
-    const widths = [...defaultWidths];
-    let fixedWidths = false;
-    const widthKey = 'fileMagician.activityWidths.' + section;
-    try {
-        const saved = JSON.parse(localStorage.getItem(widthKey));
-        if (Array.isArray(saved?.widths)) {
-            for (const [index, [, , width, minimum = width]] of columns.entries()) {
-                if (Number.isFinite(saved.widths[index])) widths[index] = Math.max(minimum, Math.min(saved.widths[index], 1600));
-            }
-            fixedWidths = saved.fixed === true;
-        }
-    } catch { /* Use the default column widths. */ }
-
     const resetWidths = button('Reset column widths');
+    const grid = listTable({label:'Activity records',tools:filters,columns,sort:'at',direction:'desc',
+        storageKey:'fileMagician.activityWidths.' + section,resetButton:resetWidths,onSort:key => load(0,key)});
     filters.append(resetWidths);
 
     function renderTable(rows, focusKey) {
-        const scroll = element('div');
-        scroll.className = 'activityTableScroll';
-        scroll.tabIndex = 0;
-        scroll.setAttribute('role', 'region');
-        scroll.setAttribute('aria-label', 'Activity records');
-        const table = element('table');
-        const group = element('colgroup');
-        const colElements = columns.map(() => element('col'));
-        group.append(...colElements);
-        table.append(group);
-        const header = table.createTHead().insertRow();
-        function applyWidths() {
-            table.style.minWidth = widths.reduce((sum, width) => sum + width, 0) + 'px';
-            for (const [index, col] of colElements.entries()) {
-                col.style.width = index === 0 && !fixedWidths ? '' : widths[index] + 'px';
-            }
-            table.style.width = fixedWidths ? table.style.minWidth : '';
-        }
-        applyWidths();
-
-        function fitWidth(index) {
-            // Measure the header and visible records at their intrinsic widths.
-            // Expanded comparison and restore rows span the table and are excluded.
-            const measurement = element('table');
-            measurement.className = 'activityColumnMeasure';
-            measurement.inert = true;
-            measurement.setAttribute('aria-hidden', 'true');
-            measurement.createTHead().insertRow().append(header.cells[index].cloneNode(true));
-            const body = measurement.createTBody();
-            for (const row of table.querySelectorAll('tbody .activityRecord')) {
-                body.insertRow().append(row.cells[index].cloneNode(true));
-            }
-            scroll.append(measurement);
-            const width = Math.ceil(measurement.getBoundingClientRect().width);
-            measurement.remove();
-            return width;
-        }
-
-        let focused;
-        for (const [index, [label, key, width, minimum = width]] of columns.entries()) {
-            const heading = element('th');
-            heading.scope = 'col';
-            const grip = element('button');
-            grip.type = 'button';
-            grip.className = 'activityColumnGrip';
-            grip.setAttribute('aria-label', 'Resize ' + label + ' column');
-            grip.title = 'Drag to resize. Double-click or press Enter to fit the current page.';
-            function resize(width) {
-                if (!fixedWidths) {
-                    widths[0] = Math.round(header.cells[0].getBoundingClientRect().width);
-                    fixedWidths = true;
-                }
-                widths[index] = Math.max(minimum, Math.min(1600, Math.round(width)));
-                applyWidths();
-            }
-            function saveWidths() {
-                try { localStorage.setItem(widthKey, JSON.stringify({widths, fixed: fixedWidths})); }
-                catch { /* Keep the widths for this visit. */ }
-            }
-            grip.onpointerdown = event => {
-                if (event.button !== 0) return;
-                const left = event.clientX;
-                const width = heading.getBoundingClientRect().width;
-                grip.setPointerCapture(event.pointerId);
-                const move = next => resize(width + next.clientX - left);
-                grip.addEventListener('pointermove', move);
-                grip.addEventListener('lostpointercapture', () => {
-                    grip.removeEventListener('pointermove', move);
-                    saveWidths();
-                }, {once:true});
-            };
-            const fit = () => {
-                resize(fitWidth(index));
-                saveWidths();
-            };
-            grip.ondblclick = fit;
-            grip.onkeydown = event => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    fit();
-                    return;
-                }
-                if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-                event.preventDefault();
-                resize(heading.getBoundingClientRect().width + (event.key === 'ArrowRight' ? 16 : -16));
-                saveWidths();
-            };
-            if (key) {
-                const sortButton = button(label, () => {
-                    direction = sort === key && direction === 'asc' ? 'desc' : 'asc';
-                    sort = key;
-                    return load(0, key);
-                }, 'activitySort');
-                if (sort === key) {
-                    heading.setAttribute('aria-sort', direction === 'asc' ? 'ascending' : 'descending');
-                    sortButton.append(createElement(direction === 'asc' ? ChevronUp : ChevronDown, {'aria-hidden':'true'}));
-                }
-                if (key === focusKey) focused = sortButton;
-                heading.append(sortButton, grip);
-            } else {
-                heading.append(label, grip);
-            }
-            header.append(heading);
-        }
-        table.createTBody().append(...rows.map(item));
-        scroll.append(table);
+        grid.render(rows.map(item));
+        results.append(grid.scroll);
         resetWidths.disabled = false;
-        resetWidths.onclick = () => {
-            widths.splice(0, widths.length, ...defaultWidths);
-            fixedWidths = false;
-            try { localStorage.removeItem(widthKey); } catch { /* Reset the current table even without storage. */ }
-            applyWidths();
-            scroll.scrollLeft = 0;
-        };
-        results.append(scroll);
-        focused?.focus({preventScroll:true});
+        if (focusKey) grid.scroll.querySelector('th[aria-sort] button').focus({preventScroll:true});
     }
 
     function item(row) {
@@ -261,7 +137,7 @@ export function startActivity(select, signal) {
             expanded = element('tr');
             expanded.className = 'activityDetails';
             const field = expanded.insertCell();
-            field.colSpan = columns.length;
+            field.colSpan = grid.visible;
             field.append(content);
             line.after(expanded);
         }
@@ -345,7 +221,7 @@ export function startActivity(select, signal) {
         metrics.className = 'storageMetrics';
         for (const [label, value] of Object.entries({
             'Workspace':size(data.files), 'Recovery files':size(data.history), 'Versions':data.versions,
-            'Trash':data.trash, 'Activity records':data.events, ['SQLite · schema ' + data.schema]:size(data.database)
+            'Trash':data.trash, 'Activity records':data.events, 'System & user databases':size(data.database)
         })) {
             const cell = element('div');
             cell.append(element('dt', label), element('dd', value));
@@ -353,7 +229,7 @@ export function startActivity(select, signal) {
         }
         usage.append(summary, bar, metrics);
 
-        const retention = card('Log retention', Clock);
+        const retention = card('Activity log retention', Clock);
         const form = element('form');
         form.className = 'retentionSettings';
         const days = element('input');
@@ -368,7 +244,7 @@ export function startActivity(select, signal) {
             if (+days.value < data.days && !await decide('Delete older activity records now?', 'Apply', days)) return;
             change('retention', '', {days:days.value}).catch(fail);
         };
-        retention.append(form, element('small','Up to 50,000 events across the installation. Retention never deletes files or versions.'));
+        retention.append(form, element('small','Manage sign-in and error retention in Settings → Storage. Up to 50,000 events across the installation.'));
         const identity = card('Account', UserRound);
         const email = element('p', data.email);
         email.className = 'storageEmail';
@@ -410,12 +286,11 @@ export function startActivity(select, signal) {
         if (signal?.aborted) return;
         const version = ++generation;
         resetWidths.disabled = true;
-        resetWidths.onclick = null;
         page = next;
         const local = shortcutKey && ['recent','bookmarks'].includes(section);
         if (notice) notice.hidden = !local;
         filters.hidden = section === 'storage';
-        const query = new URLSearchParams({section, page, sort, direction, q:filters.elements.q.value});
+        const query = new URLSearchParams({section, page, ...grid.order, q:filters.elements.q.value});
         for (const key of ['from','until']) {
             const value = filters.elements[key].value;
             if (!value) continue;

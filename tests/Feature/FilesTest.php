@@ -120,6 +120,8 @@ final class FilesTest extends SiteTest
         $limited->csrf = $left->csrf;
         $limited->files('create_node', ['id'=>'scratch','type'=>'file','text'=>'over.txt'], 507);
         self::assertFileDoesNotExist($this->workspace . '/scratch/over.txt');
+        $limited->request('?route=uploads&directory=scratch', ['files[]'=>new CURLStringFile('xx', 'over.txt')], 507);
+        self::assertFileDoesNotExist($this->workspace . '/scratch/over.txt');
     }
 
     public function testDirectoryLimit(): void
@@ -129,6 +131,14 @@ final class FilesTest extends SiteTest
         $client->files('create_node', ['id'=>'scratch','type'=>'file','text'=>'extra.txt'], 413);
         self::assertFileDoesNotExist($this->workspace . '/scratch/extra.txt');
         self::assertCount(5000, $client->files('get_node', ['id'=>'scratch']));
+        // Hidden links occupy folder slots even though quota measurement skips their targets.
+        unlink($this->workspace . '/scratch/0.txt');
+        symlink($this->env['FM_STATE'], $this->workspace . '/scratch/link');
+        $client->request('?route=uploads&directory=scratch', ['files[]'=>new CURLStringFile('extra', 'extra.txt')], 413);
+        self::assertFileDoesNotExist($this->workspace . '/scratch/extra.txt');
+        unlink($this->workspace . '/scratch/link');
+        $client->request('?route=uploads&directory=scratch', ['files[]'=>new CURLStringFile('last', 'last.txt')]);
+        self::assertSame('last', file_get_contents($this->workspace . '/scratch/last.txt'));
     }
 
     public function testPublishQueueRejectsStaleReviewAndRecoversInterruptedWrite(): void
@@ -218,6 +228,50 @@ final class FilesTest extends SiteTest
         self::assertNotSame($first, $client->request($url));
         unlink($path);
         $client->request($url, status:404);
+    }
+
+    public function testQueuedThumbnailReusesPreviewAndCacheHitsSkipGenerationLocks(): void
+    {
+        if (!extension_loaded('gd')) self::markTestSkipped('Optional GD extension absent.');
+        $client = $this->signedIn();
+        copy(self::PROJECT . '/public/images/logo.png', $this->workspace . '/sample.png');
+        $url = '?route=download&id=sample.png&thumbnail=1';
+        $preview = $client->request($url);
+        $state = $this->env['FM_STATE'];
+        $slot = glob("$state/thumb-??")[0];
+        $record = file_get_contents($slot);
+        $locks = glob("$state/thumbnail-[01].lock");
+        self::assertCount(1, $locks);
+        $lock = fopen($locks[0], 'r+b');
+        $multi = curl_multi_init();
+        try {
+            self::assertTrue(flock($lock, LOCK_EX | LOCK_NB));
+            $hit = $client->prepare($url, null);
+            curl_setopt($hit, CURLOPT_TIMEOUT, 3);
+            self::assertSame($preview, curl_exec($hit));
+            unlink($slot);
+            $miss = $client->prepare($url, null);
+            curl_multi_add_handle($multi, $miss);
+            $until = microtime(true) + 0.2;
+            do {
+                curl_multi_exec($multi, $active);
+                if ($active) curl_multi_select($multi, 0.02);
+            } while ($active && microtime(true) < $until);
+            self::assertSame(1, $active);
+            // Another worker completed this exact thumbnail while the request waited.
+            file_put_contents($slot, $record);
+            touch($slot, 1);
+            flock($lock, LOCK_UN);
+            do {
+                curl_multi_exec($multi, $active);
+                if ($active) curl_multi_select($multi, 0.1);
+            } while ($active);
+            self::assertSame($preview, curl_multi_getcontent($miss));
+            clearstatcache();
+            self::assertSame(1, filemtime($slot));
+        } finally {
+            fclose($lock);
+        }
     }
 
     public function testUploadDownloadThumbnailAndImageRevision(): void

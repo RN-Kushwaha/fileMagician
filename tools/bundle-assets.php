@@ -8,7 +8,8 @@ final class BundleAssets
 
     public static function paths(): array
     {
-        $inventory = json_decode(file_get_contents('public/assets/.build.json'), true, flags: JSON_THROW_ON_ERROR);
+        $json = @file_get_contents('public/assets/.build.json');
+        $inventory = $json === false ? null : json_decode($json, true, flags: JSON_THROW_ON_ERROR);
         if (!isset($inventory['css/style.css'], $inventory['js/manager.js'])) {
             throw new RuntimeException('Run the frontend build first.');
         }

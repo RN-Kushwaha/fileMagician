@@ -10,7 +10,7 @@ use RuntimeException;
 final class StageLocation
 {
     private static ?array $selected = null;
-    public const ROUTES = ['manager','assistant','files','uploads','download','image','imageNew','server','activity','source','session','logout','settings'];
+    public const ROUTES = ['manager','assistant','files','uploads','download','image','imageNew','server','activity','source','session','updates','logout','settings'];
 
     public static function id(): ?string { return self::$selected['id'] ?? null; }
     public static function version(): string { return self::$selected['version']; }

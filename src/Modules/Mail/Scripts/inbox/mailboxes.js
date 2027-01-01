@@ -1,8 +1,11 @@
+import { Mail } from 'lucide';
+import { emptyList, listEditor } from '../listEditor.js';
+import { localTable, tableRow, tableLink } from '../../../../Shared/Scripts/listTable.js';
 import { byId, request } from '../../../../Shared/Scripts/api.js';
 import { routeUrl } from '../../../../Shared/Scripts/routes.js';
 import { confirmRemoval } from '../../../../Shared/Scripts/panels.js';
 
-export function mountMailboxes() {
+export function mountMailboxes(inbox) {
     const panel = byId('mailboxesPanel');
     const form = byId('mailboxConnection');
     const refresh = byId('mailboxRefresh');
@@ -10,89 +13,54 @@ export function mountMailboxes() {
     const mailFolder = refresh.elements.namedItem('mailFolder');
     const manage = byId('mailboxFolders');
     const status = byId('mailboxStatus');
-    const rows = byId('mailboxMessages');
-    const message = byId('mailboxMessage');
-    const filter = byId('mailboxFilter');
     const folders = byId('imapFolders');
     let folder = '', accounts = {}, revision = 0, loaded = false;
     form.inert = refresh.inert = true;
     const url = () => routeUrl('formInbox',{view:'mailboxes',folder});
     const params = () => ({mailbox:select.value,mailFolder:mailFolder.value,revision:accounts[select.value]?.revision});
 
-    function resetMessages() {
-        ++revision;
-        message.hidden = true;
-        byId('mailboxRaw').textContent = '';
-        byId('mailboxDownload').onclick = null;
-        rows.replaceChildren();
-        status.textContent = '';
+    const list = byId('mailboxList');
+    const empty = emptyList(Mail,'No connected mailboxes','Read recent email in Conversations with an IMAP account. Replies use a separate sending connection.');
+    const editor = listEditor(list,byId('mailboxEditor'),byId('mailboxNew'),empty,() => {
+        select.value = '';
+        choose();
+    });
+    const display = localTable({host:list,label:'Mailboxes',filter:['sync','sync modes'],
+        columns:[['Name','name',170,110],['Reference','id',145,110],['IMAP host','host',220,110],['Sync','sync',120,85]],
+        empty,render:item => tableRow(
+            tableLink(item.name,() => edit(item.id)),item.id,item.host,item.sync)});
+    function edit(id) {
+        select.value = id;
+        choose();
+        editor.open();
+        form.elements.namedItem('name').focus();
     }
 
-    filter.onchange = () => {
-        for (const item of rows.children) item.hidden = filter.value !== 'all' && !item.hasAttribute('data-' + filter.value);
-    };
+    function resetMessages() {
+        ++revision;
+        status.textContent = '';
+    }
 
     async function run(data,notice,done) {
         const current = ++revision;
         status.textContent = notice;
         panel.setAttribute('aria-busy','true');
+        const writing = ['save','remove','create','rename'].includes(data?.action);
+        if (writing) byId('mailboxEditor').inert = byId('mailboxListBack').disabled = byId('mailboxSave').disabled = true;
         try {
             const response = await request(url(),data);
             if (current !== revision) return;
             status.textContent = '';
             done(response);
         } catch (error) {
-            if (current === revision) status.textContent = error.message + (rows.childElementCount ? ' Displayed messages may be stale. Refresh to retry.' : '');
+            if (current === revision) status.textContent = error.message;
         } finally {
             if (current === revision) panel.removeAttribute('aria-busy');
+            if (writing) {
+                byId('mailboxEditor').inert = byId('mailboxListBack').disabled = false;
+                byId('mailboxSave').disabled = form.inert;
+            }
         }
-    }
-
-    function showMessage(item) {
-        const bytes = Uint8Array.from(atob(item.eml),value => value.charCodeAt(0));
-        byId('mailboxMessageSubject').textContent = item.subject || 'No subject';
-        byId('mailboxMessageFrom').textContent = item.from;
-        byId('mailboxRaw').textContent = new TextDecoder().decode(bytes);
-        byId('mailboxDownload').onclick = () => {
-            const link = document.createElement('a');
-            link.download = 'mailbox-message.eml';
-            link.href = URL.createObjectURL(new Blob([bytes],{type:'message/rfc822'}));
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(link.href),30000);
-        };
-        message.hidden = false;
-    }
-
-    function render(snapshot,cached = false) {
-        const scope = {...params(),validity:snapshot.validity};
-        rows.replaceChildren();
-        for (const item of snapshot.items) {
-            const li = document.createElement('li');
-            const button = document.createElement('button');
-            const mark = document.createElement('button');
-            button.type = mark.type = 'button';
-            const subject = item.subject || 'No subject';
-            button.textContent = [item.unread ? 'Unread' : '',subject,item.from,item.label,item.submission].filter(Boolean).join(' · ');
-            li.toggleAttribute('data-label',!!item.label);
-            li.toggleAttribute('data-unread',item.unread);
-            mark.textContent = item.unread ? 'Mark read' : 'Mark unread';
-            mark.setAttribute('aria-label',mark.textContent + ' · ' + subject);
-            const change = action => {
-                message.hidden = true;
-                void run({...scope,action,uid:item.uid},'Updating mailbox…',result => {
-                    if (action === 'open') showMessage(result.message);
-                    item.unread = result.message.unread;
-                    render(snapshot);
-                });
-            };
-            button.onclick = () => change('open');
-            mark.onclick = () => change(item.unread ? 'read' : 'unread');
-            li.append(button,mark);
-            rows.append(li);
-        }
-        filter.onchange();
-        status.textContent = (cached ? 'Cached INBOX from ' : 'Last refresh ') + new Date(snapshot.at * 1000).toLocaleString()
-            + (snapshot.items.length ? '' : ' · No recent messages.');
     }
 
     function choose() {
@@ -102,25 +70,31 @@ export function mountMailboxes() {
         manage.reset();
         mailFolder.value = 'INBOX';
         const saved = accounts[select.value];
-        manage.hidden = !saved || refresh.hidden;
+        refresh.hidden = !saved;
+        byId('mailboxName').textContent = saved?.name || '';
+        manage.hidden = !saved;
         form.reset();
         if (!saved) return;
         form.elements.namedItem('reference').value = select.value;
         for (const key of ['name','host','port','keyword','label']) form.elements.namedItem(key).value = saved[key] ?? '';
         form.elements.namedItem('scheduled').checked = !!saved.scheduled;
-        if (saved.snapshot && !refresh.hidden) render(saved.snapshot,true);
     }
 
     function load(data) {
         return run(data,'Loading mailboxes…',({accounts:available,writable}) => {
             loaded = true;
-            form.inert = refresh.inert = false;
+            form.inert = refresh.inert = !writable;
             accounts = available;
+            inbox.accounts(available);
             const current = data?.reference ?? select.value;
-            const options = Object.entries(accounts).map(([id,item]) => new Option(item.name,id));
-            select.replaceChildren(new Option('Choose mailbox',''),...options);
+            editor.allow(writable);
+            if (!writable || data?.action === 'remove') editor.close();
+            if (!writable) list.hidden = true;
+            display(Object.entries(accounts).map(([id,item]) => ({
+                id,name:item.name,host:item.host,sync:item.scheduled ? 'Scheduled' : 'Manual',
+            })));
             select.value = Object.hasOwn(accounts,current) ? current : '';
-            form.hidden = refresh.hidden = !writable;
+            byId('mailboxSave').disabled = !writable;
             choose();
             if (data) status.textContent = data.action === 'save' ? 'Mailbox saved.' : 'Mailbox removed.';
         });
@@ -133,13 +107,12 @@ export function mountMailboxes() {
         resetMessages();
         void load({action:'save',...data});
     };
-    select.onchange = choose;
     mailFolder.oninput = () => {
         resetMessages();
         panel.removeAttribute('aria-busy');
     };
     byId('mailboxListFolders').onclick = () => {
-        if (!select.reportValidity()) return;
+        if (!accounts[select.value]) return;
         void run({action:'folders',...params()},'Reading folders…',result => {
             folders.replaceChildren(...result.folders.map(name => new Option(name,name)));
             status.textContent = result.folders.length + ' folders available in the IMAP folder field.';
@@ -164,11 +137,7 @@ export function mountMailboxes() {
     };
     refresh.onsubmit = event => {
         event.preventDefault();
-        message.hidden = true;
-        void run({action:'refresh',...params()},'Loading mailbox…',snapshot => {
-            if (mailFolder.value.toUpperCase() === 'INBOX') accounts[select.value].snapshot = snapshot;
-            render(snapshot);
-        });
+        inbox.visit(select.value,mailFolder.value);
     };
     byId('mailboxRemove').onclick = async event => {
         const reference = select.value;
@@ -176,16 +145,18 @@ export function mountMailboxes() {
             void load({action:'remove',reference});
         }
     };
-    panel.ontoggle = () => { if (panel.open && !loaded) void load(); };
+    let loading;
     return path => {
         if (folder !== path) {
             loaded = false;
-            form.inert = refresh.inert = true;
+            byId('mailboxSave').disabled = form.inert = refresh.inert = true;
             accounts = {};
-            select.replaceChildren();
+            select.value = '';
+            display([]);
             choose();
         }
         folder = path;
-        if (panel.open && !loaded) void load();
+        if (!loaded) loading ??= load().finally(() => { loading = null; });
+        return loading;
     };
 }

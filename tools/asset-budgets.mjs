@@ -7,10 +7,12 @@ export function checkAssetBudgets(bundle, sizes, gzipSizes) {
     const css = Object.keys(sizes).filter(name => name.endsWith('.css'));
     if (css.length !== 1 || css[0] !== 'css/style.css') throw new Error('Expected one compiled stylesheet');
     limit('Shared stylesheet', sizes[css[0]], 185000);
-    limit('Packaged JS', Object.entries(sizes).reduce((n,[name,size]) => n + (name.endsWith('.js') ? size : 0),0), 5350000);
+    const packaged = Object.entries(sizes).reduce((n,[name,size]) => n + (name.endsWith('.js') ? size : 0),0);
+    limit('Packaged JS', packaged, 5330000);
+    const metrics = {css:sizes[css[0]], packaged};
     // Request count and wire size matter independently of minified source bytes.
     const transfer = {appearance:55000, manager:135000, 'page-builder':265000, image:260000};
-    for (const [entry,maximum] of Object.entries({appearance:32000, manager:235000, 'page-builder':660000, image:660000})) {
+    for (const [entry,maximum] of Object.entries({appearance:20000, manager:205000, 'page-builder':660000, image:660000})) {
         const seen = new Set();
         function visit(name) {
             if (seen.has(name)) return;
@@ -21,8 +23,10 @@ export function checkAssetBudgets(bundle, sizes, gzipSizes) {
         visit('js/appearance.js');
         visit('js/' + entry + '.js');
         if (entry !== 'appearance') visit('js/sidebar-width.js');
-        limit(entry + ' initial JS', [...seen].reduce((sum,name) => sum + sizes[name],0), maximum);
-        limit(entry + ' initial JS requests', seen.size, 28, 'requests');
+        const js = [...seen].reduce((sum,name) => sum + sizes[name],0);
+        metrics[entry] = {js, requests:seen.size};
+        limit(entry + ' initial JS', js, maximum);
+        limit(entry + ' initial JS requests', seen.size, 26, 'requests');
         if (gzipSizes) {
             seen.add(css[0]);
             let bytes = 0;
@@ -30,7 +34,9 @@ export function checkAssetBudgets(bundle, sizes, gzipSizes) {
                 if (!Number.isInteger(gzipSizes[name])) throw new Error('Missing gzip measurement for ' + name);
                 bytes += gzipSizes[name];
             }
+            metrics[entry].gzip = bytes;
             limit(entry + ' initial JS and CSS gzip', bytes, transfer[entry]);
         }
     }
+    return metrics;
 }

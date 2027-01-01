@@ -1,17 +1,23 @@
+import { localTable, tableRow } from '../../../Shared/Scripts/listTable.js';
 import { byId, request } from '../../../Shared/Scripts/api.js';
-import { routeUrl } from '../../../Shared/Scripts/routes.js';
-import { startProfile } from '../../Auth/Scripts/profile.js';
-import { startSettingsDrawer } from '../../../Shared/Scripts/systemView.js';
-import { startProjectNotes } from '../../Notes/Scripts/project-notes.js';
+import { releaseWorkspaceFromUrl, routeUrl, withSettingsState } from '../../../Shared/Scripts/routes.js';
+import { startSystemPage } from '../../../Shared/Scripts/systemPage.js';
 import { renderDiff } from '../../SourceControl/Scripts/diff.js';
 
 const status = byId('releaseStatus');
 const workspace = byId('stageWorkspace');
 const plan = byId('stagePlan');
-const api = (action, fields = {}) => request(routeUrl('releaseApi'), {action, ...fields});
+async function api(action, fields = {}) {
+    if (['plan','create','compare'].includes(action)) {
+        const { startJob } = await import('../../../Shared/Scripts/workspaceJobs.js');
+        return (await startJob('stage_' + action, fields)).result;
+    }
+    return request(routeUrl('releaseApi'), {action, ...fields});
+}
 const bytes = n => n < 1024 ? n + ' B' : n < 1048576 ? Math.ceil(n / 1024) + ' KiB' : (n / 1048576).toLocaleString(undefined, {maximumFractionDigits:3}) + ' MiB';
+const fileCount = count => count + (count === 1 ? ' file' : ' files');
 const date = seconds => new Date(seconds * 1000).toLocaleString();
-let selected = new URLSearchParams(location.search).get('workspace');
+let selected = releaseWorkspaceFromUrl();
 let snapshot, busy = false;
 
 function node(tag, text = '', className = '') {
@@ -76,24 +82,30 @@ function pages(parent, items, render, tag = 'div') {
 }
 
 function showRows(parent, rows, stage) {
-    pages(parent, rows, ({path,kind}) => {
-        const row = node('div','','releaseRow');
-        row.append(node('strong', kind, kind === 'Conflict' ? 'releaseWarning' : ''), node('span',path));
-        if (stage) {
-            const diff = node('div','','releaseDiff');
-            const actions = node('div','','releaseActions');
+    const host = node('div');
+    host.id = stage ? 'stageChanges' : 'releaseFiles';
+    const diff = node('div','','releaseDiff');
+    const columns = [['Path','path',230,130],['Change','kind',130,100]];
+    if (stage) columns.push(['Compare',null,320,175]);
+    const display = localTable({host,label:stage ? 'Changed files' : 'Released files',columns,filter:['kind','changes'],
+        empty:'No changed files.',render:({path,kind}) => {
+            const row = tableRow(path,node('strong',kind,kind === 'Conflict' ? 'releaseWarning' : ''));
+            if (!stage) return row;
+            const actions = node('div','','toolbar');
             for (const side of ['base','live']) {
-                actions.append(button('Compare with ' + side, async () => {
+                actions.append(button('Compare with ' + side,async () => {
                     const text = await api('diff',{id:stage.id,path});
-                    diff.replaceChildren(node('strong', side + ' → staging'));
-                    renderDiff(diff, text[side], text.stage);
+                    diff.replaceChildren(node('strong',path + ' · ' + side + ' → staging'),
+                        button('Close diff',() => diff.replaceChildren()));
+                    renderDiff(diff,text[side],text.stage);
+                    diff.scrollIntoView({block:'nearest'});
                 }));
             }
-            actions.append(button('Close diff', () => diff.replaceChildren()));
-            row.append(actions, diff);
-        }
-        return row;
-    });
+            row.insertCell().append(actions);
+            return row;
+        }});
+    display(rows);
+    parent.append(host,diff);
 }
 
 function previewPanel(stage) {
@@ -134,8 +146,11 @@ function previewPanel(stage) {
 
 async function compare(stage, panel) {
     panel.replaceChildren();
+    showComparison(stage, panel, await api('compare',{id:stage.id}));
+}
+
+function showComparison(stage, panel, review) {
     const id = stage.id;
-    const review = await api('compare',{id});
     const deletions = review.rows.filter(row => row.kind === 'Delete').length;
     panel.append(node('h3',review.count + ' file changes to publish · ' + deletions + ' deletions · ' + review.conflicts + ' conflicts'),
         node('p','Live-only changes and identical versions stay untouched. Changes are compared with the original snapshot.'));
@@ -157,7 +172,7 @@ async function compare(stage, panel) {
         panel.append(method,node('p','Directory switching retains the previous static site. Check document-root mapping, caches and existing requests on your host. External storage and databases stay separate.'));
     } else panel.append(node('small', review.reason || 'Directory switching requires a host-configured static release link.'));
     const publish = button('Publish changed files', async () => {
-        const scope = review.rows.length > 50 ? ' across all pages' : '';
+        const scope = ' across all pages and filters';
         if (!confirm(method.selectedOptions[0].text + '. Publish ' + review.count + ' changes' + scope + ' to live, including ' + deletions + ' deletions?')) return;
         const result = await api('publish',{id,confirm:id,revision:review.revision,keepLive:keep.checked ? '1' : '0',method:method.value});
         if (result.switched) {
@@ -178,26 +193,24 @@ async function compare(stage, panel) {
     panel.append(node('p','Each affected file is backed up before publishing. Visitors may see a mix of versions. Rollback restores files only. It cannot undo database changes, messages, payments or API calls.'), publish);
 }
 
-function displayStage(stage) {
+function displayStage(stage, review) {
     workspace.replaceChildren();
-    if (!stage) {
-        selected = null;
-        const url = new URL(location.href);
-        url.searchParams.delete('workspace');
-        history.replaceState(null,'',url);
-        workspace.append(node('h2','Prepare a change'),node('p','Create an isolated copy, edit it in the workspace and compare it with live before publishing.'));
+    workspace.hidden = !stage && selected === null;
+    byId('stageStart').hidden = !workspace.hidden;
+    if (!stage && selected !== null) {
+        workspace.append(node('h2','Staging workspace unavailable'), node('p','This copy is no longer available in this project. Choose another copy or create one.'));
         return;
     }
-    selected = stage.id;
-    const url = new URL(location.href);
-    url.searchParams.set('workspace',selected);
-    history.replaceState(null,'',url);
-    for (const b of byId('stageList').children) b.toggleAttribute('aria-current', b.dataset.id === selected);
+    selected = stage?.id ?? null;
+    const url = routeUrl('releases', selected ? {workspace:selected} : {});
+    history.replaceState(history.state,'',withSettingsState(url));
+    byId('refreshHandler').href = url;
+    if (!stage) return;
     const actions = node('div','','releaseActions');
     const comparison = node('div');
-    workspace.append(node('h2',stage.name), node('p',date(stage.created) + ' · ' + stage.count + ' files · ' + bytes(stage.bytes),'releaseMeta'));
+    workspace.append(node('h2',stage.name), node('p',date(stage.created) + ' · ' + fileCount(stage.count) + ' · ' + bytes(stage.bytes),'releaseMeta'));
     if (stage.status === 'ready') {
-        workspace.append(node('code',stage.path),node('p','Use Source control for checkpoints. History and Trash are separate from live.'),previewPanel(stage));
+        workspace.append(node('p','Use Source control for checkpoints. History and Trash are separate from live.'),previewPanel(stage));
         actions.append(link('Open editor',stage.editor), link('AI assistant',stage.assistant));
         const isolation = node('p','Check database settings before running staging code. This check reads local configuration only.');
         const preview = node('span');
@@ -210,47 +223,63 @@ function displayStage(stage) {
         }),preview);
         workspace.append(isolation);
         if (stage.preview?.verified) isolation.append(' Check isolation to open the verified preview.');
+        if (review?.stageId === stage.id) showComparison(stage, comparison, review);
         actions.append(button('Compare changes', () => compare(stage,comparison),true));
     } else workspace.append(node('p','Interrupted workspace operation. Remove the incomplete copy before retrying.'));
-    actions.append(button('Remove workspace', async () => {
+    const remove = button('Remove workspace', async () => {
         if (!confirm('Permanently remove this staging copy, its checkpoints, revisions and Trash? Live files and release backups stay intact.')) return;
         await api('remove',{id:stage.id,confirm:stage.id});
+        selected = null;
         await refresh();
         return 'Staging workspace removed.';
-    }));
+    });
+    remove.className = 'danger';
+    actions.append(remove);
     workspace.append(actions,comparison);
 }
 
-async function refresh() {
+const displayReleases = localTable({host:byId('releaseList'),label:'Releases',filter:['status','statuses'],
+    columns:[['Workspace','name',155,100],['Status','status',120,90],['Method','method',125,100],
+        ['Created','created',165,100],['Files','count',75],['Actions',null,185,100]],
+    sort:'created',direction:'desc',extraKeys:['id'],empty:'No completed releases yet.',render:item => item.row});
+
+async function refresh(review) {
     const data = await api('list');
     byId('liveFolder').textContent = data.live;
     const list = byId('stageList');
+    const current = selected === null ? data.stages[0] : data.stages.find(stage => stage.id === selected);
     list.replaceChildren();
+    byId('projectStagesGroup').hidden = !data.stages.length;
     for (const stage of data.stages) {
-        const choice = button(stage.name, () => displayStage(stage));
-        choice.dataset.id = stage.id;
+        const choice = node('a',stage.name);
+        choice.href = routeUrl('releases',{workspace:stage.id});
+        if (stage === current) choice.setAttribute('aria-current','location');
         choice.append(node('small',stage.status + ' · ' + date(stage.created)));
         list.append(choice);
     }
-    if (!data.stages.length) list.append(node('p','No staging copies yet.'));
-    displayStage(data.stages.find(stage => stage.id === selected) || data.stages[0]);
-    byId('releaseRetention').textContent = 'Keep backups for the latest ' + data.keep + ' completed releases. Roll back newest first. Later edits block rollback.';
-    const records = byId('releaseList');
+    list.querySelector('[aria-current]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+    displayStage(current, review);
+    byId('releaseRetention').textContent = 'Backups are kept for the latest ' + data.keep + ' completed releases. Roll back newest first. Later edits block rollback.';
+    const records = [];
     const recovery = byId('recoveryNotice');
-    records.replaceChildren();
     recovery.hidden = !data.pending;
-    byId('planStage').disabled = !!data.pending;
+    byId('startStage').disabled = byId('planStage').disabled = !!data.pending;
     recovery.replaceChildren(node('h2','Interrupted release'),node('p','Publishing is paused. Restore affected files from backup or cancel incomplete preparation.'));
-    if (!data.releases.length) records.append(node('p','No releases yet.'));
     for (const record of data.releases) {
         const id = record.id;
-        const row = node('div','','releaseRow');
-        const details = node('div');
+        const row = node('div','','toolbar');
         const pending = data.pending === id;
-        row.append(node('strong',record.status),node('span',record.name + (record.method === 'directory' ? ' · Static switch' : ' · Files') + ' · ' + date(record.created) + ' · ' + record.count + ' files · ' + id.slice(0,8)));
+        const method = record.method === 'directory' ? 'Static switch' : 'Files';
+        const name = node('span',record.name + ' · ' + id.slice(0,8));
         if (record.retained && record.status !== 'preparing') row.append(button('Files', async () => {
-            details.replaceChildren();
-            showRows(details,(await api('details',{id})).rows);
+            const {rows} = await api('details',{id});
+            const details = node('dialog','','drawer');
+            details.setAttribute('aria-label','Released files');
+            details.append(node('h2',name.textContent),button('Close',() => details.close()));
+            showRows(details,rows);
+            document.querySelector('.releaseShell').append(details);
+            details.onclose = () => details.remove();
+            details.showModal();
         }));
         if (record.kept) row.append(node('small',record.kept + ' conflicts kept live'));
         if (record.attempted < record.count) row.append(node('small',record.attempted + ' replacements attempted'));
@@ -266,13 +295,21 @@ async function refresh() {
                 return 'Recovery complete.';
             }));
         }
-        (pending ? recovery : records).append(row,details);
+        if (pending) {
+            recovery.append(node('strong',record.status),name,node('p',method + ' · ' + date(record.created) + ' · ' + fileCount(record.count)),row);
+        } else {
+            records.push({...record,method,row:tableRow(name,node('strong',record.status),method,date(record.created),record.count,row)});
+        }
     }
+    displayReleases(records);
 }
 
-byId('planStage').onclick = () => run(async () => {
-    snapshot = await api('plan');
-    byId('planSummary').textContent = snapshot.count + ' files · ' + bytes(snapshot.estimate) + ' estimated for staging and the original copy'
+byId('startStage').onclick = byId('planStage').onclick = () => run(async () => {
+    showPlan(await api('plan'));
+});
+function showPlan(result) {
+    snapshot = result;
+    byId('planSummary').textContent = fileCount(snapshot.count) + ' · ' + bytes(snapshot.estimate) + ' estimated for staging and the original copy'
         + (snapshot.free ? ' · ' + bytes(snapshot.free) + ' free' : '');
     byId('planPaths').replaceChildren(node('dt','Destination'), node('dd',snapshot.destination),node('dt','Snapshot'),node('dd',snapshot.revision));
     const skipped = byId('planSkips');
@@ -280,8 +317,8 @@ byId('planStage').onclick = () => run(async () => {
     pages(skipped, snapshot.skipped, path => node('li',path), 'ul');
     plan.hidden = false;
     plan.querySelector('input').focus();
-});
-byId('cancelStage').onclick = () => { plan.hidden = true; };
+}
+byId('cancelStage').onclick = () => { plan.hidden = true; byId('planStage').focus(); };
 byId('createStage').onsubmit = event => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -295,7 +332,18 @@ byId('createStage').onsubmit = event => {
         return 'Staging workspace created.';
     });
 };
-startProfile();
-startSettingsDrawer();
-startProjectNotes();
-void run(refresh);
+startSystemPage();
+void run(async () => {
+    await refresh();
+    const { resumeJob } = await import('../../../Shared/Scripts/workspaceJobs.js');
+    const job = await resumeJob();
+    if (!job) return;
+    if (job.kind === 'stage_plan') return showPlan(job.result);
+    if (job.kind === 'stage_create') selected = job.result.id;
+    if (job.kind === 'stage_compare') {
+        selected = job.result.stageId;
+        return refresh(job.result);
+    }
+    await refresh();
+    return 'Operation complete.';
+});

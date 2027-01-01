@@ -11,6 +11,51 @@ final class CleanRoutesBrowserTest extends SiteTest
 {
     public static function folders(): array { return [['manager', 'manager'], ['manager space', 'manager%20space'], ['mé', 'm%c3%a9']]; }
 
+    public function testWorkspacePanelsAndSettingsKeepTheirLinks(): void
+    {
+        $app = $this->unpack();
+        $site = $this->server(['FM_TEST_ROOT'=>$app], router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'));
+        $driver = PlaywrightFactory::create(new PlaywrightConfig(timeoutMs:10000));
+        try {
+            $page = $driver->chromium()->launch()->newPage();
+            $page->goto($site->url . '?panel=bookmarks');
+            $page->locator('#inputEmail')->fill(self::EMAIL);
+            $page->locator('#inputPassword')->fill($this->password);
+            $page->click('[name=signin]');
+            $page->waitForSelector('#bookmarkPanel:visible');
+            self::assertSame($site->url . 'bookmarks', $page->url());
+            $page->click('#settingsHandler');
+            $page->waitForSelector('#settings[data-ready=true]');
+            self::assertSame($site->url . 'bookmarks?settings=editor', $page->url());
+            $page->reload();
+            $page->waitForSelector('#bookmarkPanel:visible');
+            $page->waitForSelector('#settings[data-ready=true]');
+            $page->click('#settingsDrawer [data-close]');
+            $page->waitForSelector('#settingsDrawer', ['state'=>'hidden']);
+            self::assertSame($site->url . 'bookmarks', $page->url());
+            $page->click('#sidebarSource');
+            self::assertSame($site->url . 'source', $page->url());
+            $page->reload();
+            $page->waitForSelector('#sourcePanel:visible');
+            $page->click('#sidebarExplorer');
+            self::assertSame($site->url, $page->url());
+            $page->click('#consoleButton');
+            $page->waitForSelector('#transcript .xterm');
+            self::assertSame($site->url . 'terminal', $page->url());
+            $page->click('#consoleButton');
+            $page->click('#settingsHandler');
+            $page->click('#settingsDrawer [data-settings=appearance]');
+            $page->waitForSelector('#settingsDrawer [data-settings=appearance][aria-current=page]');
+            self::assertSame($site->url . 'settings/appearance', $page->url());
+            $page->reload();
+            $page->waitForSelector('#settingsDrawer [data-settings=appearance][aria-current=page]');
+            $page->click('#settingsDrawer [data-close]');
+            $page->waitForSelector('#settingsDrawer', ['state'=>'hidden']);
+            self::assertSame($site->url, $page->url());
+            self::assertSame([], $page->pageErrors());
+        } finally { $driver->close(); }
+    }
+
     public function testFallbackRequestsFromPrettyDatabaseAndNestedImagePages(): void
     {
         $app = $this->unpack('manager space/');

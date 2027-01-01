@@ -1,6 +1,5 @@
 /** Bind controls within the Settings drawer and Server page. */
 import { CalendarRange, Copy, createIcons, Info, RotateCcw, Search } from 'lucide';
-import { startSidebarResize } from './sidebarResize.js';
 import { showPanel, hidePanel } from './panels.js';
 import { copyText } from './clipboard.js';
 import { dateTimeLabel } from './datetime.js';
@@ -9,7 +8,6 @@ import { routeUrl, settingsSectionFromUrl, withSettingsState } from './routes.js
 export async function mountSystemView(layout, openFile, signal) {
     createIcons({root:layout, icons:{CalendarRange, Copy, Info, RotateCcw, Search}});
     const sidebar = layout.querySelector('.systemNav');
-    if (sidebar.nextElementSibling?.matches('.sidebarGrip')) startSidebarResize(sidebar, signal);
     if (matchMedia('(max-width: 720px)').matches) {
         sidebar.querySelector('[aria-current="page"]')?.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'});
     }

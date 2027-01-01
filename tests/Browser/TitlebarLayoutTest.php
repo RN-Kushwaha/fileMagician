@@ -151,6 +151,8 @@ JS);
                 self::assertLessThanOrEqual($layout['viewport'],$layout['width'],$tool . ' ' . json_encode($layout));
                 $toolPage->click('#sidebarNotes');
                 $toolPage->waitForSelector('#notesPanel[open]');
+                $toolPage->waitForSelector('#notesEmpty');
+                $toolPage->click('#notesNew');
                 $toolPage->waitForSelector('#projectNotes[contenteditable=true]');
                 $toolPage->close();
             }

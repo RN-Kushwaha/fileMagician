@@ -17,12 +17,54 @@ final class CleanRoutesTest extends SiteTest
             router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'));
         $site->request('image?image=scratch%2Ftest.png', status:302);
         self::assertSame($prefix . '/login?back=' . rawurlencode($prefix . '/image/scratch/test.png'), $site->headers['location']);
+        $site->request('mail/test?folder=scratch', status:302);
+        self::assertSame($prefix . '/login?back=' . rawurlencode($prefix . '/mail/test?folder=scratch'), $site->headers['location']);
+        $id = str_repeat('b',32);
+        $options = 'folder=scratch&panel=testing&mode=source&preview=mobile';
+        $editor = "mail/templates/edit/$id?$options";
+        $bookmark = "mail/templates?template=$id&$options";
+        $back = $prefix . '/' . $editor;
+        foreach ([$editor, $bookmark] as $link) {
+            $site->request($link . '&recipient=private', status:302);
+            self::assertSame($prefix . '/login?back=' . rawurlencode($back), $site->headers['location']);
+        }
+        $site->request('mail/templates/edit/invalid', status:404);
+        $site->request("mail/templates/edit/$id/extra", status:404);
+        $site->request('mail/templates?template=../private&panel=settings&preview=mobile', status:302);
+        self::assertSame($prefix . '/login?back=' . rawurlencode($prefix . '/mail/templates'), $site->headers['location']);
+        $workspace = '?workspace=' . str_repeat('a', 32);
+        $site->request('releases' . $workspace, status:302);
+        self::assertSame($prefix . '/login?back=' . rawurlencode($prefix . '/projects/releases/workspace/' . str_repeat('a',32)), $site->headers['location']);
         $page = $site->request('login');
         self::assertStringContainsString('action="' . $prefix . '/login"', $page);
         $home = $site->login($this->password, 'login');
+        $site->request($bookmark, status:302);
+        self::assertSame($back, $site->headers['location']);
+        self::assertStringContainsString('id="workspacePageHeading">Email templates</h1>', $site->request($editor . '&view=test&template=new'));
         self::assertStringContainsString('data-clean-routes="1"', $home);
         self::assertStringContainsString('data-route-base="' . $prefix . '/"', $home);
         self::assertStringContainsString('action="' . $prefix . '/logout"', $home);
+        $mail = $site->request('mail/test?folder=scratch');
+        self::assertStringContainsString('href="' . $prefix . '/mail/conversations?folder=scratch"', $mail);
+        self::assertStringContainsString('id="workspacePageHeading">Transport test</h1>', $mail);
+        self::assertStringNotContainsString('Site overview', $mail);
+        self::assertStringContainsString('href="' . $prefix . '/mail/settings?folder=scratch"', $mail);
+        self::assertStringContainsString('id="workspacePageHeading">Mail settings</h1>', $site->request('mail/defaults'));
+        $project = $site->request('projects/new');
+        self::assertStringContainsString('id="projectApproval"', $project);
+        self::assertStringNotContainsString('class="projectsCatalog"', $project);
+        foreach (['releases' . $workspace, '?route=releases&' . substr($workspace, 1)] as $bookmark) {
+            $site->request($bookmark, status:302);
+            self::assertSame($prefix . '/projects/releases/workspace/' . str_repeat('a',32), $site->headers['location']);
+        }
+        $releases = $site->request('projects/releases');
+        self::assertStringContainsString('data-page="projects"', $releases);
+        self::assertStringContainsString('Default workspace', $releases);
+        self::assertStringContainsString('id="stageList"', $releases);
+        $site->request('projects/releases/unknown', status:404);
+        $site->request('projects/releases/invalid%2Fslug', status:404);
+        $site->request('mail/unknown', status:404);
+        $site->request('projects/unknown', status:404);
         $server = $site->request('server');
         self::assertStringContainsString('method="get" action="' . $prefix . '/server"', $server);
         self::assertStringNotContainsString('name="route" value="server"', $server);
@@ -51,7 +93,67 @@ final class CleanRoutesTest extends SiteTest
         $site->request('api/files/get_node/extra', status:404);
         $site->request('logout', [], 302);
         self::assertSame($prefix . '/login', $site->headers['location']);
+        $site->signIn($this->password, ['back'=>$back], 'login');
+        self::assertSame($back, $site->headers['location']);
     }
+    public function testPageDestinationsPreserveContextAndRejectInvalidSegments(): void
+    {
+        $app = $this->unpack('app/');
+        $site = $this->server(['FM_TEST_ROOT'=>$app, 'FM_TEST_PREFIX'=>'/app'], prefix:'app/',
+            router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'));
+        $id = str_repeat('c',32);
+        $submission = '1234567890-' . str_repeat('a',24);
+        $links = [
+            "builder?scope=account&site=$id&page=contact-us"=>"builder/account/sites/$id/pages/contact-us",
+            'mail/templates?template=new'=>'mail/templates/new',
+            'mail/templates?template=starter-form-notification'=>'mail/templates/starter-form-notification',
+            "mail?submission=$submission"=>"mail/history/$submission",
+            '?settings=appearance'=>'settings/appearance',
+            '?settings=updates'=>'settings/updates',
+            'database?db=demo&table=records&action=edit&id=23'=>'database/db/demo/tables/records/rows/23/edit',
+            'database?db=demo&view=query&query=2'=>'database/db/demo/query/tabs/2',
+            '?route=server&view=history'=>'server/history',
+        ];
+        foreach ($links as $old=>$path) {
+            $site->request($old, status:302);
+            self::assertSame('/app/login?back=' . rawurlencode('/app/' . $path), $site->headers['location']);
+        }
+        $site->signIn($this->password, ['back'=>"/app/builder/account/sites/$id/pages/contact-us?page=other"], 'login');
+        self::assertSame("/app/builder/account/sites/$id/pages/contact-us", $site->headers['location']);
+        foreach ($links as $old=>$path) {
+            $site->request($old, status:302);
+            self::assertSame('/app/' . $path, $site->headers['location']);
+            $site->request($path);
+        }
+        foreach (['builder/pages/invalid%2Fname','builder/sites/invalid','database/db/%2E%2E','database/db/a%5Cb',
+            'database/db/a%2Fb','database/db/bad%ZZ','mail/history/invalid','project/site/api/files','stage/invalid'] as $bad) {
+            $site->request($bad, status:404);
+        }
+    }
+
+    public function testSavedProjectReleaseBookmarksKeepTheProjectAndStagingCopy(): void
+    {
+        $app = $this->unpack('editor/');
+        $site = $this->server(['FM_TEST_ROOT'=>$app, 'FM_TEST_PREFIX'=>'/editor',
+            'FM_PROJECTS'=>json_encode(['My site'=>$this->workspace], JSON_THROW_ON_ERROR)],
+            prefix:'editor/', router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'));
+        $workspace = 'workspace=' . str_repeat('d', 32);
+        $bookmark = 'releases?project=my-site&' . $workspace;
+        $back = '/editor/projects/releases/my-site/workspace/' . str_repeat('d',32);
+        $site->request($bookmark, status:302);
+        self::assertSame('/editor/login?back=' . rawurlencode($back), $site->headers['location']);
+        $site->signIn($this->password, ['back'=>$back], 'login');
+        self::assertSame($back, $site->headers['location']);
+        $site->request($bookmark, status:302);
+        self::assertSame($back, $site->headers['location']);
+        $site->request('projects/releases', status:302);
+        self::assertSame('/editor/projects', $site->headers['location']);
+        $site->request('projects/releases/unknown?project=my-site', status:404);
+        $page = $site->request('projects/releases/my-site?project=unknown');
+        self::assertStringContainsString('href="/editor/projects?from=my-site"', $page);
+        self::assertStringNotContainsString('Default workspace', $page);
+    }
+
     #[DataProvider('prefixes')]
     public function testImagePathSurvivesSignInAndRejectsInvalidPaths(string $prefix): void
     {
@@ -79,12 +181,15 @@ final class CleanRoutesTest extends SiteTest
         $site = $this->server(['FM_TEST_ROOT'=>$app, 'FM_TEST_PREFIX'=>$prefix],
             prefix:ltrim($prefix, '/') . ($prefix ? '/' : ''), router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'));
         $path = 'database?db=site_db&table=Sales%20%26%20Orders&sort=Order%20ID&page=2&view=columns&dir=desc&settings=editor';
-        $back = $prefix . '/' . $path;
+        $canonical = 'database/db/site_db/tables/Sales%20%26%20Orders/columns?sort=Order%20ID&page=2&dir=desc&settings=editor';
+        $back = $prefix . '/' . $canonical;
         $site->request($path . '&password=ignored', status:302);
         self::assertSame($prefix . '/login?back=' . rawurlencode($back), $site->headers['location']);
         $site->signIn($this->password, ['back'=>$back], 'login');
         self::assertSame($back, $site->headers['location']);
-        self::assertStringContainsString('id="workspaceDatabase"', $site->request($path));
+        $site->request($path, status:302);
+        self::assertSame($back, $site->headers['location']);
+        self::assertStringContainsString('id="workspaceDatabase"', $site->request($canonical));
     }
     #[DataProvider('prefixes')]
     public function testDatabaseRowActionLinkSurvivesSignIn(string $prefix): void
@@ -94,12 +199,13 @@ final class CleanRoutesTest extends SiteTest
             prefix:ltrim($prefix, '/') . ($prefix ? '/' : ''), router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'));
         $id = rawurlencode('["North & West","9007199254740999"]');
         $path = 'database?db=site_db&table=users&id=' . $id . '&action=edit';
-        $back = $prefix . '/' . $path;
+        $canonical = 'database/db/site_db/tables/users/edit?id=' . $id;
+        $back = $prefix . '/' . $canonical;
         $site->request($path, status:302);
         self::assertSame($prefix . '/login?back=' . rawurlencode($back), $site->headers['location']);
         $site->signIn($this->password, ['back'=>$back], 'login');
         self::assertSame($back, $site->headers['location']);
-        self::assertStringContainsString('id="dbRowDialog"', $site->request($path));
+        self::assertStringContainsString('id="dbRowDialog"', $site->request($canonical));
     }
     #[DataProvider('prefixes')]
     public function testReviewSignInKeepsPathAndCheckpointPair(string $prefix): void
@@ -151,13 +257,13 @@ final class CleanRoutesTest extends SiteTest
             if (!$clean) $settings['FM_TEST_NO_REWRITE_FLAG'] = '1';
             $site = $this->server($settings, prefix:ltrim($prefix, '/') . ($prefix ? '/' : ''),
                 router:realpath(self::PROJECT . '/tests/Support/rewrite-router.php'));
-            $target = $prefix . '/?panel=source';
+            $target = $prefix . ($clean ? '/source' : '/?panel=source');
             $site->request('?panel=source', status:302);
             self::assertSame($prefix . ($clean ? '/login?back=' : '/?route=login&back=') . rawurlencode($target), $site->headers['location']);
             $site->signIn($this->password, ['back'=>$target], $clean ? 'login' : '?route=login');
             self::assertSame($target, $site->headers['location']);
             foreach (['bookmarks', 'terminal'] as $panel) {
-                $back = $prefix . '/?panel=' . $panel;
+                $back = $prefix . ($clean ? '/' : '/?panel=') . $panel;
                 $site->request(($clean ? 'login' : '?route=login') . ($clean ? '?' : '&') . 'back=' . rawurlencode($back), status:302);
                 self::assertSame($back, $site->headers['location']);
             }

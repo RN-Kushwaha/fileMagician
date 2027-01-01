@@ -90,3 +90,26 @@ obsolete.abort();
 assert.equal(last.signal.aborted,true);
 last.reject(new Error('cancelled'));
 await assert.rejects(read,/cancelled/);
+
+const pages = [];
+const watch = folderListing('pages', false, undefined, page => pages.push(page));
+const other = folderListing('pages', false, undefined, page => { page.files[0].checked = true; });
+calls.shift().resolve({files:[{id:'pages/a',metadata:{sizeByte:3}}],folders:[],info:{sizeByte:3},next:1,snapshot:'abc'});
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(pages.length,1);
+assert.equal(pages[0].files[0].checked,undefined);
+assert.equal(calls.length,1);
+calls.shift().resolve({files:[{id:'pages/b',metadata:{sizeByte:4}}],folders:[],info:{sizeByte:4},snapshot:'abc'});
+assert.equal((await watch).files.length,2);
+assert.equal((await other).info.sizeByte,7);
+assert.equal(pages[0].info.sizeByte,3);
+assert.equal(pages[0].files.length,1);
+
+for (const invalidate of [false,true]) {
+    const changed = folderListing('pages',false,undefined,() => {});
+    calls.shift().resolve({files:[],folders:[],info:{sizeByte:0},next:1,snapshot:'old'});
+    await new Promise(resolve => setImmediate(resolve));
+    if (invalidate) fileEvents.dispatchEvent(new Event('pathchange'));
+    calls.shift().resolve({files:[],folders:[],info:{sizeByte:0},snapshot:invalidate ? 'old':'new'});
+    await assert.rejects(changed,/folder/i);
+}

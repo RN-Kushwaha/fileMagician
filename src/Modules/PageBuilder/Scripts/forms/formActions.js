@@ -27,7 +27,7 @@ function readTemplate(input) {
     if (!input || typeof input !== 'object') return null;
     return {
         name:text(input.name,120),subject:text(input.subject,240),preheader:text(input.preheader,240),
-        accent:text(input.accent,7),text:text(input.text,12000),
+        layout:text(input.layout,16),accent:text(input.accent,7),text:text(input.text,12000),
         blocks:(Array.isArray(input.blocks) ? input.blocks : []).slice(0,24).flatMap(block => block && typeof block === 'object' ? [{
             type:text(block.type,12),text:text(block.text,4800),second:text(block.second,2400),
             url:text(block.url,1200),when:text(block.when,80),equals:text(block.equals,240),
@@ -198,7 +198,7 @@ export function editFormActions(parent,delivery,remember,changed,mailUrl,templat
                 input('connection','Connection override',40);
                 templatePicker(editor,'Email template',action,'template',templateUrl,remember,changed,hint);
                 const design = document.createElement('a');
-                design.href = mailUrl + '#emailDesigner';
+                design.href = mailUrl('templates');
                 design.target = '_blank';
                 design.rel = 'noopener';
                 design.textContent = 'Open Email Template Designer';

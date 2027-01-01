@@ -1,9 +1,13 @@
+import { dateTimeLabel } from '../../../Shared/Scripts/datetime.js';
+import { localTable, tableRow, tableLink } from '../../../Shared/Scripts/listTable.js';
+import { Inbox, Search, SquarePen, Tags, Users, Plug, Upload, X, Download, Play, Send, Trash2, ArrowLeft, ArrowRight, Reply, Forward, Plus, Save, CopyPlus,
+    Layers, SlidersHorizontal, FlaskConical, Monitor, Smartphone, FileText, Code, Braces, RotateCcw, FileCode, Mail, Palette, ClipboardPlus, Clock, Paperclip, PenLine, ChevronDown } from 'lucide';
 import { byId, request } from '../../../Shared/Scripts/api.js';
 import { routeUrl } from '../../../Shared/Scripts/routes.js';
 import { confirmRemoval } from '../../../Shared/Scripts/panels.js';
-import { startProfile } from '../../Auth/Scripts/profile.js';
-import { startSettingsDrawer } from '../../../Shared/Scripts/systemView.js';
-import { startProjectNotes } from '../../Notes/Scripts/project-notes.js';
+import { startSystemPage } from '../../../Shared/Scripts/systemPage.js';
+import { emptyList, listEditor, statusBadge } from './listEditor.js';
+import { startMailNavigation } from './navigation.js';
 import { inspectMessage } from './inbox/inspection.js';
 import { mountMailboxes } from './inbox/mailboxes.js';
 import { mountThreads } from './inbox/threads.js';
@@ -11,14 +15,20 @@ import { mountCampaigns } from './campaigns/campaigns.js';
 import { mountAudience } from './campaigns/audience.js';
 import { mountEmailDesigner } from './templates/designer.js';
 
-const updateDesigner = mountEmailDesigner();
-const updateCampaigns = mountCampaigns();
-const updateAudience = mountAudience();
-const updateMailboxes = mountMailboxes();
-const updateThreads = mountThreads();
+const threads = mountThreads();
+const mailboxes = mountMailboxes(threads);
+const initialized = new Set();
+const designer = mountEmailDesigner(() => initialized.delete('campaigns'));
+const tools = new Map([
+    ['templates', designer.init], ['campaigns', mountCampaigns()],
+    ['subscribers', mountAudience()], ['mailboxes', mailboxes],
+    ['conversations', (path,settings) => {
+        threads.init(path,settings);
+        if (settings.writable) void mailboxes(path);
+    }],
+]);
 
 const site = byId('mailSite');
-const selector = byId('mailConnections');
 const connection = byId('mailConnection');
 const settings = byId('mailDefaults');
 const test = byId('mailTest');
@@ -39,8 +49,9 @@ const nameOf = mode => ({disabled:'Disabled',capture:'Capture',mail:'PHP mail()'
 const liveMode = mode => ['smtp','mail','brevo','postmark'].includes(mode);
 function syncConnectionFields() {
     const mode = field(connection,'mode').value;
-    byId('mailSmtp').hidden = mode !== 'smtp';
-    byId('mailProviderToken').hidden = !['brevo','postmark'].includes(mode);
+    const smtp = byId('mailSmtp');
+    smtp.disabled = smtp.hidden = mode !== 'smtp';
+    field(connection,'apiToken').disabled = byId('mailProviderToken').hidden = !['brevo','postmark'].includes(mode);
 }
 
 function modeOf(saved) {
@@ -53,13 +64,28 @@ function replaceOptions(select,entries,empty,selected = select.value) {
     select.value = entries.some(([id]) => id === selected) ? selected : '';
 }
 
+const connections = byId('mailConnections');
+const emptyConnections = emptyList(Plug,'No sending connections','Add a sender for replies, notifications and campaigns. You can also capture messages locally.');
+const connectionEditor = listEditor(connections,byId('connectionEditor'),byId('mailNew'),emptyConnections,() => edit(''));
+const showConnections = localTable({host:connections,label:'Connections',filter:['method','methods'],
+    columns:[['Name','name',170,110],['Reference','id',150,110],['Delivery method','method',155],['From','from',210,130]],
+    empty:emptyConnections,render:item => tableRow(
+        tableLink(item.name,() => selectConnection(item.id)),item.id,item.method,item.from)});
+
+function selectConnection(id) {
+    edit(id);
+    connectionEditor.open();
+}
+
 function edit(id) {
     selection = id;
-    selector.value = id;
+    connectionEditor.allow(result.writable);
+    connection.querySelector('h3 span').textContent = id ? 'Connection · ' + id : 'New connection';
     connection.reset();
+    connection.querySelector('details').open = false;
     const saved = result.connections[id];
     const inherited = result.inherited.includes(id);
-    byId('mailSaveConnection').disabled = inherited;
+    byId('mailSaveConnection').disabled = inherited || !result.writable;
     for (const [key,value] of Object.entries(saved || {})) {
         if (key !== 'fallback' && field(connection,key)) field(connection,key).value = value;
     }
@@ -67,7 +93,7 @@ function edit(id) {
     field(connection,'reference').readOnly = !!id;
     field(connection,'username').placeholder = saved?.hasUsername ? 'Leave blank to keep saved username' : '';
     field(connection,'password').placeholder = saved?.hasPassword ? 'Leave blank to keep saved password' : '';
-    byId('mailRemoveConnection').hidden = !id || inherited;
+    byId('mailRemoveConnection').hidden = !id || inherited || !result.writable;
     field(connection,'apiToken').placeholder = saved?.hasApiToken ? 'Leave blank to keep saved token' : '';
     syncConnectionFields();
     replaceOptions(field(connection,'fallback'),Object.entries(result.connections).filter(([ref,sender]) =>
@@ -77,9 +103,22 @@ function edit(id) {
 function senderNotice() {
     const id = field(test,'reference').value || result[result.environment];
     const saved = result.connections[id];
-    byId('mailSender').textContent = nameOf(modeOf(saved)) + (saved ? ' · From ' + saved.from : ' · Site default');
-    field(test,'simulation').disabled = modeOf(saved) !== 'capture';
-    field(test,'confirmLive').required = liveMode(modeOf(saved));
+    const mode = id && !saved ? 'disabled' : modeOf(saved);
+    const live = liveMode(mode);
+    byId('mailDiagnose').hidden = !saved || !result.writable;
+    byId('mailSender').textContent = (saved ? saved.from + ' · ' : '') + (live
+        ? 'This connection sends real email via ' + nameOf(mode) + '.'
+        : mode === 'capture' ? 'Tests stay in Mail Catcher. No email will be sent.' : 'Choose an enabled connection or set one up in Connections.');
+    field(test,'simulation').disabled = mode !== 'capture';
+    field(test,'simulation').closest('label').hidden = mode !== 'capture';
+    const confirm = field(test,'confirmLive');
+    confirm.checked = false;
+    confirm.required = live;
+    confirm.closest('label').hidden = !live;
+    const send = byId('mailSendTest');
+    send.title = mode === 'capture' ? 'Capture test message' : 'Send test email';
+    send.setAttribute('aria-label',send.title);
+    send.disabled = mode === 'disabled' || !result.writable;
 }
 
 function button(label,handler) {
@@ -90,14 +129,33 @@ function button(label,handler) {
     return node;
 }
 
-function row(job) {
-    const item = document.createElement('li');
-    const details = document.createElement('details');
-    const summary = document.createElement('summary');
+const subject = ['Subject','subject',200,120];
+const recipient = ['Recipient','to',210,130];
+const created = ['Created','created',185,115];
+const jobList = byId('mailJobs');
+const queue = localTable({host:jobList,label:'Delivery history',filter:['state','statuses'],
+    columns:[subject,recipient,['Status','state',110,90],created,['Submission','submission',160,110]],
+    sort:'created',direction:'desc',empty:emptyList(RotateCcw,'No deliveries yet','Queued, captured and sent messages will appear here.'),render:job => tableRow(
+        tableLink(job.subject || 'No subject',() => showJob(job)),job.to,statusBadge(job.state),dateTimeLabel(document.createElement('time'),job.created),job.submission || '—')});
+const query = jobList.querySelector('input');
+query.id = 'mailFilter';
+query.value = jobList.dataset.submission;
+query.placeholder = 'Search subject, recipient or submission';
+const captured = localTable({host:byId('mailCaptured'),label:'Captured messages',filter:['to','recipients'],
+    columns:[subject,recipient,created],sort:'created',direction:'desc',empty:emptyList(Inbox,'No captured messages','Run a transport test in capture mode to inspect an email here.'),render:job => {
+        const open = tableLink(job.subject || 'No subject',() => openMessage(job.id));
+        open.setAttribute('aria-label',job.subject + ' · ' + job.to);
+        return tableRow(open,job.to,dateTimeLabel(document.createElement('time'),job.created));
+    }});
+
+function showJob(job) {
+    const details = byId('jobDetails');
+    const summary = document.createElement('h2');
+    summary.id = 'jobTitle';
     summary.textContent = job.state + ' · ' + job.subject + ' · ' + job.to;
     const note = document.createElement('p');
     note.textContent = job.detail + (job.state === 'retry' ? ' Next due ' + new Date(job.next * 1000).toLocaleString() + '.' : '');
-    details.append(summary,note);
+    details.replaceChildren(summary,note);
     if (job.submission) {
         const reference = document.createElement('p');
         reference.textContent = 'Submission ' + job.submission;
@@ -111,38 +169,21 @@ function row(job) {
     }
     if (history.childElementCount) details.append(history);
     if (result.writable && ['queued','retry'].includes(job.state)) {
-        details.append(button('Cancel job',() => load({action:'cancel',id:job.id})));
+        details.append(button('Cancel job',() => { details.close(); void load({action:'cancel',id:job.id}); }));
     }
     if (result.writable && ['failed','retry','disabled'].includes(job.state)) {
-        details.append(button('Retry job',() => load({action:'retry',id:job.id})));
+        details.append(button('Retry job',() => { details.close(); void load({action:'retry',id:job.id}); }));
     }
-    item.append(details);
-    return item;
+    details.append(button('Close',() => details.close()));
+    details.showModal();
 }
 
 function jobs() {
-    const query = byId('mailFilter').value.trim().toLowerCase();
-    const queue = byId('mailJobs');
-    const captured = byId('mailCaptured');
-    queue.replaceChildren(...result.jobs.filter(job => job.submission.includes(query)).map(row));
-    captured.replaceChildren();
-    for (const job of result.jobs.filter(job => job.state === 'captured')) {
-        const item = document.createElement('li');
-        item.append(button(job.subject + ' · ' + job.to, () => openMessage(job.id)));
-        captured.append(item);
-    }
-    for (const [list,text] of [[queue,'No matching mail jobs.'],[captured,'No captured messages.']]) {
-        if (list.childElementCount) continue;
-        const empty = document.createElement('li');
-        empty.textContent = text;
-        list.append(empty);
-    }
+    queue(result.jobs);
+    captured(result.jobs.filter(job => job.state === 'captured'));
 }
 
-function render() {
-    const entries = Object.entries(result.connections);
-    replaceOptions(selector,entries,'New connection',selection);
-    edit(selector.value);
+function renderDefaults(entries) {
     for (const environment of ['local','hosted']) {
         replaceOptions(field(settings,environment),entries,result.usesProject ? 'Project default' : 'Built-in default',result.siteDefaults[environment]);
     }
@@ -161,6 +202,15 @@ function render() {
     field(settings,'publicUrl').value = result.publicUrl ?? '';
     field(settings,'formActions').value = result.formActions ?? 'disabled';
     for (const key of ['captureTo','retention','execution']) field(settings,key).value = result[key] ?? 30;
+}
+
+function render(refreshSettings) {
+    const entries = Object.entries(result.connections);
+    if (refreshSettings) {
+        showConnections(entries.map(([id,item]) => ({id,name:item.name,from:item.from,method:nameOf(item.mode)})));
+        edit(Object.hasOwn(result.connections,selection) ? selection : '');
+        renderDefaults(entries);
+    }
     replaceOptions(field(test,'reference'),entries,'Site default');
     replaceOptions(field(replay,'reference'),entries.filter(([,saved]) => liveMode(modeOf(saved))),'Choose live connection');
     senderNotice();
@@ -168,7 +218,8 @@ function render() {
     byId('mailAvailability').textContent = (result.smtpAvailable ? 'TLS sockets available.' : 'SMTP requires OpenSSL and outbound network access.')
         + (result.mailAvailable ? ' PHP mail is available.' : ' PHP mail is unavailable.')
         + (result.apiAvailable ? ' Provider APIs are available.' : ' Provider APIs require PHP cURL.');
-    byId('mailLastRun').textContent = (field(settings,'execution').selectedOptions[0]?.textContent || '') + ' · ' +
+    const execution = [...field(settings,'execution').options].find(option => option.value === result.execution);
+    byId('mailLastRun').textContent = (execution?.textContent || '') + ' · ' +
         (result.lastRun ? 'Last run ' + result.lastRun.method + ' at ' + new Date(result.lastRun.at * 1000).toLocaleString() : 'No runs yet');
     if (['cron','worker'].includes(result.execution)) {
         const run = result.scheduler;
@@ -178,19 +229,49 @@ function render() {
             : ' · No matching scheduler run in the last hour. Scheduling is unavailable.';
     }
     const writable = result.writable;
+    byId('mailCreate').hidden = !writable;
     for (const form of [connection,settings,test,replay]) form.inert = !writable;
-    for (const id of ['mailClear','mailClearHistory','mailProcess']) byId(id).disabled = !writable;
+    for (const id of ['mailClear','mailClearHistory','mailProcess','mailSaveDefaults']) byId(id).disabled = !writable;
     if (!result.jobs.some(job => job.id === selectedMessage && job.state === 'captured')) {
         selectedMessage = '';
         byId('mailPreview').hidden = true;
     }
     showReplay(result.jobs.find(job => job.id === selectedMessage));
     jobs();
-    updateDesigner(activeFolder,result);
-    updateAudience(activeFolder);
-    updateCampaigns(activeFolder,result);
-    updateThreads(activeFolder,result);
-    updateMailboxes(activeFolder);
+    const sender = result.connections[result[result.environment]];
+    byId('mailDefaultSender').textContent = sender ? sender.name + ' · ' + sender.from : 'Site default';
+    byId('mailConnectionCount').textContent = entries.length;
+    byId('mailPendingCount').textContent = result.jobs.filter(job => ['queued','retry'].includes(job.state)).length;
+    byId('mailCaptureCount').textContent = result.jobs.filter(job => job.state === 'captured').length;
+    byId('mailEnvironmentHint').textContent = result.environment === 'local'
+        ? 'Outgoing messages stay in Mail Catcher on this host.'
+        : 'Check the selected connection before sending to real recipients.';
+    byId('mailSummary').hidden = false;
+    for (const link of sidebar.querySelectorAll('[data-mail-view]')) {
+        link.hidden = !writable && ['templates','campaigns'].includes(link.dataset.mailView);
+    }
+}
+
+function activate(view) {
+    const refresh = byId('refreshHandler');
+    refresh.onclick = event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (view === 'conversations') {
+            event.preventDefault();
+            threads.refresh();
+        } else if (view === 'templates') {
+            event.preventDefault();
+            designer.refresh();
+        } else if (view === 'history' || view === 'catcher') {
+            event.preventDefault();
+            void load();
+        }
+    };
+    if (!busy) status.textContent = result.writable ? '' : 'This project is read-only.';
+    if (view === 'templates' && initialized.has(view)) designer.resume();
+    if (!tools.has(view) || initialized.has(view)) return;
+    tools.get(view)(activeFolder,result);
+    initialized.add(view);
 }
 
 function showReplay(message) {
@@ -199,15 +280,14 @@ function showReplay(message) {
 }
 
 async function openMessage(id) {
-    const folder = activeFolder;
     try {
         const {message} = await request(mailUrl({message:id}));
-        if (folder !== activeFolder || result?.jobs.every(job => job.id !== id)) return;
+        if (result.jobs.every(job => job.id !== id)) return;
         selectedMessage = id;
         inspectMessage(message);
         showReplay(message);
         byId('mailPreview').hidden = false;
-        field(replay,'to').value = message.to;
+        field(replay,'to').value = message.recipientCount > 1 ? '' : message.to;
         field(replay,'confirmLive').checked = false;
     } catch (error) {
         status.textContent = error.message;
@@ -216,20 +296,27 @@ async function openMessage(id) {
 
 async function load(data) {
     if (busy) return;
-    busy = site.inert = body.inert = true;
+    busy = site.inert = byId('mailActions').inert = body.inert = true;
     status.textContent = 'Loading mail…';
+    const firstView = body.hidden;
     try {
-        const firstView = body.hidden;
         result = await request(mailUrl(),data);
+        const changedSettings = ['saveConnection','removeConnection','saveDefaults'].includes(data?.action);
+        render(firstView || changedSettings);
+        if (['saveConnection','removeConnection'].includes(data?.action)) connectionEditor.close();
         body.hidden = false;
-        render();
-        if (firstView && location.hash === '#mailCatcher') byId('mailCatcher').scrollIntoView();
+        if (changedSettings) {
+            for (const view of ['templates','campaigns','conversations']) initialized.delete(view);
+        }
         status.textContent = result.notice || (result.writable ? '' : 'This project is read-only.');
     } catch (error) {
         status.textContent = error.message;
+        if (firstView) site.hidden = false;
     } finally {
-        busy = site.inert = body.inert = false;
+        busy = site.inert = byId('mailActions').inert = body.inert = false;
     }
+    if (data && status.textContent) status.scrollIntoView({block:'nearest'});
+    if (firstView && !body.hidden) startMailNavigation(sidebar, activate);
 }
 
 site.onsubmit = event => {
@@ -237,14 +324,14 @@ site.onsubmit = event => {
     const folder = field(site,'folder').value.trim();
     if (activeFolder !== folder) {
         // A new deployment gets a fresh document, including file inputs, test recipients and pending requests.
-        location.assign(routeUrl('mail',{folder}) + location.hash);
+        location.assign(routeUrl('mail',folder ? {folder} : {}));
         return;
     }
     void load();
 };
-selector.onchange = () => edit(selector.value);
 field(connection,'mode').onchange = syncConnectionFields;
 field(test,'reference').onchange = senderNotice;
+field(test,'to').oninput = () => { field(test,'confirmLive').checked = false; };
 byId('mailPreset').onchange = event => {
     const presets = {
         Brevo:['smtp-relay.brevo.com',587,'starttls',''],
@@ -301,8 +388,6 @@ replay.onsubmit = event => {
 };
 byId('mailDiagnose').onclick = () => load({action:'diagnose',reference:field(test,'reference').value || result[result.environment]});
 byId('mailProcess').onclick = () => load({action:'process'});
-byId('mailRefresh').onclick = () => load();
-byId('mailFilter').oninput = jobs;
 byId('mailClear').onclick = async event => {
     if (await confirmRemoval('Clear captured messages',event.currentTarget)) await load({action:'clear'});
 };
@@ -317,7 +402,6 @@ byId('mailRemoveConnection').onclick = async event => {
     }
 };
 
-startProfile();
-startSettingsDrawer();
-startProjectNotes();
+const sidebar = startSystemPage({Inbox, Search, SquarePen, Tags, Users, Plug, Upload, X, Download, Play, Send, Trash2, ArrowLeft, ArrowRight, Reply, Forward, Plus, Save, CopyPlus,
+    Layers, SlidersHorizontal, FlaskConical, Monitor, Smartphone, FileText, Code, Braces, RotateCcw, FileCode, Mail, Palette, ClipboardPlus, Clock, Paperclip, PenLine, ChevronDown});
 site.requestSubmit();

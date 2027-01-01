@@ -5,6 +5,7 @@ namespace FileMagician\Modules\Activity\Services;
 
 use FileMagician\Core\Storage\Database;
 use FileMagician\Core\Storage\State;
+use FileMagician\Modules\Auth\Services\AttemptLimiter;
 use FileMagician\Modules\Files\Services\Workspace;
 use RuntimeException;
 use Throwable;
@@ -41,15 +42,18 @@ final class Activity
     {
         if (!$this->db) return;
         Database::log($action, $path, 200, $target);
-        $db = $this->db;
+        if (!in_array($action, ['open','move','rename','delete'], true)) return;
+        $db = $this->db->users();
+        if (!$db) return;
         try {
             if ($action === 'open') {
-                $db->write(function () use ($db, $path) {
+                if ((int)$db->value("SELECT value FROM settings WHERE name='lastCleanup'") < time()-86400) $db->prune();
+                $db->transaction(function () use ($db, $path) {
                     $db->run('INSERT OR REPLACE INTO recent_files VALUES(?,?,?)', [$db->scope, $path, time()]);
                     $db->run('DELETE FROM recent_files WHERE rowid IN (SELECT rowid FROM recent_files WHERE scope=? ORDER BY rowid DESC LIMIT -1 OFFSET 100)', [$db->scope]);
                 });
-            } elseif (in_array($action, ['move','rename','delete'], true)) {
-                $db->write(function () use ($db, $path, $target) {
+            } else {
+                $db->transaction(function () use ($db, $path, $target) {
                     foreach (['recent_files', 'bookmarks'] as $table) {
                         $where = "scope=? AND (path=? OR substr(path,1,length(?)+1)=? || '/')";
                         $args = [$db->scope, $path, $path, $path];
@@ -128,16 +132,18 @@ final class Activity
             }
             return ['rows'=>$page ? [] : $rows, 'page'=>$page, 'more'=>false];
         }
+        if (in_array($section, ['history','versions','trash','bookmarks','recent'], true)) $db = $db?->users();
         if (!$db) return $this->fileHistory($section, $search, $dates, $page, $sort, $direction);
         if ($section === 'storage') {
+            $users = $db->users();
             $this->fs->storage->indexHistory();
             return $this->fs->storage->usage() + [
-                'database'=>filesize(State::directory() . '/database.sqlite'), 'schema'=>Database::VERSION,
+                'database'=>$db->bytes() + ($users?->bytes() ?? 0), 'schema'=>Database::VERSION,
                 'days'=>$db->retention(), 'email'=>loginCredentials()['email'],
                 'managed'=>!usesEnvAccount(),
                 'events'=>$db->value('SELECT count(*) FROM activity_logs WHERE scope=?', [$db->scope]),
-                'versions'=>$db->value('SELECT count(*) FROM file_versions WHERE scope=?', [$db->scope]),
-                'trash'=>$db->value('SELECT count(*) FROM trash WHERE scope=?', [$db->scope]),
+                'versions'=>$users?->value('SELECT count(*) FROM file_versions WHERE scope=?', [$db->scope]),
+                'trash'=>$users?->value('SELECT count(*) FROM trash WHERE scope=?', [$db->scope]),
             ];
         }
         $args = [$db->scope];
@@ -196,6 +202,8 @@ final class Activity
         if (isset($query['sort']) || isset($query['direction'])) {
             $column = $section === 'sessions' && $sort === 'at' ? 'seen' : $sort;
             $collation = in_array($sort, ['at', 'started', 'status'], true) ? '' : ' COLLATE NOCASE';
+            // Keep the existing descending tie-breaker, without sorting the same timestamp twice.
+            if (str_starts_with($order, "$column DESC,")) $order = explode(',', $order, 2)[1];
             $order = "$column$collation $direction, $order";
         }
         $rows = $db->run("SELECT $fields FROM $table t WHERE $where ORDER BY $order LIMIT ? OFFSET ?",
@@ -211,6 +219,7 @@ final class Activity
         $id = $form['id'] ?? '';
         $action = $form['action'] ?? '';
         if (!is_string($id) || !is_string($action) || !is_string($form['name'] ?? '') || !is_string($form['value'] ?? '')) throw new RuntimeException('Invalid request.', 400);
+        if (in_array($action, ['bookmark','unbookmark','clearRecent','preference'], true)) $db = $db?->users();
         if (!$db && !in_array($action, ['restore','purge'], true)) {
             throw new RuntimeException('This action requires SQLite.', 503);
         }
@@ -261,9 +270,11 @@ final class Activity
         $email = $form['email'] ?? '';
         $password = $form['password'] ?? '';
         $current = $form['current'] ?? '';
-        if ($db->value("SELECT COUNT(*) FROM activity_logs WHERE scope=? AND action='account' AND status=403 AND at>?",
-            [$db->scope,time()-300]) >= 5) throw new RuntimeException('Try again in a few minutes.', 429);
-        if (usesEnvAccount() || !is_string($current) || !password_verify($current, loginCredentials()['hash'])) {
+        $verified = AttemptLimiter::attempt('limits.account', static fn() =>
+            !usesEnvAccount() && is_string($current) && strlen($current) <= 4096
+            && password_verify($current, loginCredentials()['hash']));
+        if ($verified === null) throw new RuntimeException('Try again in a few minutes.', 429);
+        if (!$verified) {
             Database::log('account', '', 403);
             throw new RuntimeException('Cannot verify current password.', 403);
         }

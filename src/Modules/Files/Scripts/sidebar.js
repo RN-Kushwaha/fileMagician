@@ -1,5 +1,6 @@
 import { startSidebarResize } from '../../../Shared/Scripts/sidebarResize.js';
 import { byId } from '../../../Shared/Scripts/api.js';
+import { replaceWorkspacePanel } from '../../../Shared/Scripts/routes.js';
 
 const aside = byId('explorer');
 const explorer = document.createElement('div');
@@ -21,6 +22,7 @@ export function switchSidebar(id) {
         }
     }
     panels[id].hidden = false;
+    replaceWorkspacePanel({sidebarSource:'source', sidebarBookmarks:'bookmarks'}[id]);
     for (const key of Object.keys(panels)) {
         const tab = byId(key);
         tab.setAttribute('aria-selected', String(key === id));

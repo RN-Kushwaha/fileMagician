@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace FileMagician\Modules\Forms\Services;
 
-use FileMagician\Modules\Forms\Repositories\FormStorage;
+use FileMagician\Modules\Forms\Repositories\SiteDatabase;
 use FileMagician\Modules\Mail\Repositories\Connections;
 use FileMagician\Modules\Mail\Services\DeliveryQueue;
 use FileMagician\Modules\Mail\Services\EmailTemplate;
@@ -98,16 +98,18 @@ final class FormActions
 
     private static function reserveReply(string $dir, string $to, string $id, string $action): bool
     {
-        $file = $dir . '/form-replies.state';
-        $now = time();
-        $rates = array_filter(FormStorage::read($file) ?? [], static fn($item) => $item['until'] > $now);
-        $key = hash('sha256', strtolower($to));
-        $claim = $id . '/' . $action;
-        if (isset($rates[$key])) return $rates[$key]['claim'] === $claim;
-        if (count($rates) >= 4096) return false;
-        $rates[$key] = ['claim'=>$claim,'until'=>$now + 900];
-        FormStorage::save($file, $rates);
-        return true;
+        $db = SiteDatabase::open($dir);
+        return $db->transaction(static function () use ($db, $to, $id, $action) {
+            $now = time();
+            $db->run('DELETE FROM reply_limits WHERE expires<=?', [$now]);
+            $key = hash('sha256', strtolower($to));
+            $claim = $id . '/' . $action;
+            $existing = $db->run('SELECT claim FROM reply_limits WHERE recipient=?', [$key])->fetchColumn();
+            if ($existing !== false) return $existing === $claim;
+            if ((int)$db->run('SELECT count(*) FROM reply_limits')->fetchColumn() >= 4096) return false;
+            $db->run('INSERT INTO reply_limits(recipient,claim,expires) VALUES (?,?,?)', [$key,$claim,$now + 900]);
+            return true;
+        });
     }
 
     private static function defaultTemplate(string $type): array

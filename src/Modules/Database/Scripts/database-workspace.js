@@ -3,11 +3,17 @@ import { byId, fail, notify, request } from '../../../Shared/Scripts/api.js';
 import { protectDatabaseDrafts } from '../../../Shared/Scripts/session.js';
 import { decide, hidePanel, showPanel } from '../../../Shared/Scripts/panels.js';
 import { copyText } from '../../../Shared/Scripts/clipboard.js';
-import { routeUrl, withSettingsState } from '../../../Shared/Scripts/routes.js';
+import { pageParams, routeUrl, withSettingsState } from '../../../Shared/Scripts/routes.js';
 import { startSidebarResize } from '../../../Shared/Scripts/sidebarResize.js';
 import { startSchemaDiagram } from './schema-diagram.js';
 import { startTableInspector } from './table-inspector.js';
 import { startSchemaEditor } from './schema-editor.js';
+import { startSqlEditor } from './sql-editor.js';
+import { field } from './workbench-controls.js';
+import { startWorkbench } from './workbench.js';
+import { startDatabaseTools } from './database-tools.js';
+import { startDesigner } from './query-designer.js';
+import { startResultTools, startPlan } from './query-tools.js';
 import { rowActions, startRowEditor } from './row-editor.js';
 
 const operators = {equals:'Equals', contains:'Contains', null:'Is NULL', 'not-null':'Is not NULL'};
@@ -32,7 +38,26 @@ const filterToggle = byId('dbFilterToggle');
 const addFilter = byId('dbAddFilter');
 const icons = {ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardPaste, Code, Columns3, Copy, Maximize, Minus, Database, Ellipsis, History, Layers, ListChecks, ListFilter, PanelTop, Pencil, Play, Plug, Plus, RefreshCw, Save, Search, Star, Table2, Trash2, Workflow, X};
 const refreshIcons = root => createIcons({root, icons});
-const query = (operation, fields = {}, signal) => request(routeUrl('databaseApi'), {operation, ...fields}, {signal, cache:'no-store'});
+// Keep only timing and outcome, bounded by profile lifetime in this page.
+const timings = new WeakMap();
+async function query(operation, fields = {}, signal) {
+    const profile = operation==='query' && profiles.get(fields.connection);
+    const start = performance.now();
+    let success = false, fingerprint;
+    try {
+        const result = await request(routeUrl('databaseApi'), {operation, ...fields}, {signal, cache:'no-store'});
+        if (profile?.historyDays) fingerprint = result.fingerprint;
+        success = true;
+        return result;
+    } finally {
+        if (profile && !signal?.aborted) {
+            const samples = timings.get(profile) || [];
+            samples.unshift({time:new Date().toLocaleTimeString(),kind:fields.actual?'Actual plan':fields.explain?'Estimate':fields.calculation?'Report':'Read',
+                fingerprint,ms:Math.round(performance.now()-start),outcome:success?'Complete':'Failed or stopped'});
+            timings.set(profile,samples.slice(0,100));
+        }
+    }
+}
 let selected;
 const tabs = [];
 const tabList = byId('dbTabs');
@@ -157,6 +182,9 @@ function connectionReady(id) {
 function updateConnectionActions() {
     const ready = connectionReady(currentConnection);
     byId('dbNewQuery').disabled = !ready;
+    byId('dbAdmin').disabled = byId('dbLibrary').disabled = !ready;
+    byId('dbCreate').disabled = !ready;
+    byId('dbTransfer').disabled = !ready || (databaseReadOnly && !profiles.get(currentConnection).tables.length);
     byId('dbTabbar').hidden = !ready && !tabs.length;
     byId('dbSchemaToggle').disabled = !ready;
     byId('dbObjectsToggle').disabled = !ready;
@@ -217,7 +245,7 @@ function filterCount() {
 
 function appendFilter(filter = {}) {
     const row = element('div');
-    row.className = 'databaseFilterRow';
+    row.className = 'dbFilterRow';
     const column = element('select');
     const operator = element('select');
     const value = element('input');
@@ -747,7 +775,7 @@ function selectTable(connection, schema, table, locationState) {
     } else {
         const page = locationState?.page ?? 1;
         addTab({kind:'table', title:table, connection, schema, table, page, ...locationState, columns:[], filters:[], widths:new Map(),
-            sql:{connection, draft:tableSelect(table), logs:[]}});
+            sql:{connection, draft:tableSelect(table, connection), logs:[]}});
         loadRows(page);
     }
     if (!restoringUrl && matchMedia('(max-width: 720px)').matches) {
@@ -762,7 +790,9 @@ function sortedProfiles() {
         || a.schema.localeCompare(b.schema) || a.name.localeCompare(b.name));
 }
 
-function profileLabel({schema, name}) {
+function profileLabel({schema, name, driver, namespace}) {
+    if (driver === 'pgsql') return schema + ' / ' + namespace + ' · ' + name;
+    if (driver === 'sqlite') return schema + ' · ' + name;
     return schema === name ? schema : schema + ' · ' + name;
 }
 
@@ -788,7 +818,7 @@ function filterTables() {
     const profile = profiles.get(currentConnection);
     byId('dbRetryTables').hidden = !profile?.error;
     connectionStatus.textContent = profile?.error || (profile?.pending ? 'Loading tables…' :
-        !profiles.size ? 'Add a MySQL or MariaDB connection to get started.' :
+        !profiles.size ? 'Add a MySQL, MariaDB, PostgreSQL or SQLite connection to get started.' :
         !profile || !profile.tables ? '' :
         !total ? 'No accessible tables.' : !visible ? 'No matching tables.' : '');
 }
@@ -835,8 +865,8 @@ async function loadTables(profile, refresh = false) {
     if (profile.id === currentConnection) renderTableList();
     updateConnectionActions();
     try {
-        const {tables} = await query('tables', {connection:profile.id}, signal);
-        if (!signal.aborted) profile.tables = tables;
+        const {tables,maria} = await query('tables', {connection:profile.id,engineInfo:'1'}, signal);
+        if (!signal.aborted) Object.assign(profile,{tables,maria});
     } catch (error) {
         if (!signal.aborted) profile.error = error.message;
     } finally {
@@ -846,7 +876,7 @@ async function loadTables(profile, refresh = false) {
                 renderTableList();
                 updateConnectionActions();
                 if (databaseView === 'idle') {
-                    if (!profile.error && new URLSearchParams(location.search).get('view') === 'query') restoreDatabaseUrl();
+                    if (!profile.error && pageParams('database').get('view') === 'query') restoreDatabaseUrl();
                     else showConnection(profile, profile.error ? 'Connection unavailable. Retry from the sidebar.' : undefined);
                 }
             }
@@ -952,8 +982,16 @@ function startConnectionMenu() {
 function connectionFieldsFromUrl(value) {
     let url;
     try { url = new URL(value); } catch { /* Report the accepted format below. */ }
-    if (!url || !['mysql:', 'mariadb:'].includes(url.protocol)) {
-        throw new Error('Use a mysql:// or mariadb:// connection URL.');
+    if (url?.protocol === 'sqlite:') {
+        const path = decodeURIComponent(value.slice(7));
+        if (/^[\\/]|[?#:]|(?:^|\/)\.{0,2}(?:\/|$)/.test(path) || !/\.(?:sqlite3?|db3?)$/i.test(path)) {
+            throw new Error('Use sqlite:data/site.sqlite with a workspace-relative path.');
+        }
+        return {driver:'sqlite', path};
+    }
+    const postgres = ['postgres:', 'postgresql:'].includes(url?.protocol);
+    if (!url || (!postgres && !['mysql:', 'mariadb:'].includes(url.protocol))) {
+        throw new Error('Use a MySQL, MariaDB, PostgreSQL or SQLite connection URL.');
     }
     if (url.search || url.hash) throw new Error('Remove query parameters and fragments from the connection URL.');
     if (!/^[a-z0-9][a-z0-9.-]{0,252}$/i.test(url.hostname) || url.port === '0' || !/^\/[^/]+$/.test(url.pathname)) {
@@ -970,18 +1008,42 @@ function connectionFieldsFromUrl(value) {
     if (!user.trim() || !schema || schema.includes('/') || /[\u0000-\u001f\u007f]/.test(user + schema) || password.includes('\0')) {
         throw new Error('Include a valid username and database name in the URL.');
     }
-    return {user, password, schema, host:url.hostname, port:url.port || '3306'};
+    return {driver:postgres ? 'pgsql' : 'mysql', user, password, schema, host:url.hostname, port:url.port || (postgres ? '5432' : '3306')};
 }
 
 function startConnectionForm() {
     const dialog = byId('dbConnectionDialog');
     const form = byId('dbConnectionForm');
+    const driver = byId('dbDriver');
+    const details = form.querySelector('.dbConnectionDetails');
+    const server = details.firstElementChild;
+    const credentials = details.lastElementChild;
+    function configure(engine) {
+        driver.value = engine;
+        const sqlite = engine === 'sqlite';
+        byId('dbNewSqlite').hidden = !sqlite || databaseReadOnly || !!editing;
+        byId('dbNewSqlite').open = false;
+        const postgres = engine === 'pgsql';
+        credentials.hidden = credentials.disabled = sqlite;
+        details.classList.toggle('dbConnectionDetails', !sqlite);
+        server.classList.toggle('databaseCredentials', sqlite);
+        for (const field of ['schema','host','port','namespace','path']) {
+            const input = form.elements.namedItem(field);
+            input.disabled = input.parentElement.hidden = field === 'path' ? !sqlite : field === 'namespace' ? !postgres : sqlite;
+        }
+        form.elements.namedItem('port').value = postgres ? '5432' : '3306';
+        form.elements.namedItem('password').value = '';
+        connectionUrl.placeholder = sqlite ? 'sqlite:data/site.sqlite' :
+            postgres ? 'postgresql://user@localhost/database' : 'mysql://user@localhost/database';
+    }
+    driver.onchange = () => configure(driver.value);
     const urlImport = byId('dbUrlImport');
     const connectionUrl = byId('dbConnectionUrl');
     const importUrl = byId('dbImportUrl');
     const hint = byId('dbPasswordHint');
     const feedback = byId('dbConnectionStatus');
-    const submitters = form.querySelectorAll('button[type=submit]');
+    const initialize = byId('dbInitializeSqlite');
+    const submitters = form.querySelectorAll('button[type=submit],#dbInitializeSqlite');
     let busy = false;
     let editing;
     function message(text, error = false) {
@@ -997,8 +1059,12 @@ function startConnectionForm() {
         urlImport.hidden = !!editing;
         connectionUrl.removeAttribute('aria-invalid');
         hint.hidden = !editing;
+        driver.disabled = !!editing;
+        configure(connection?.driver || 'mysql');
         if (editing) {
-            for (const field of ['name', 'schema', 'host', 'port', 'user']) form.elements.namedItem(field).value = connection[field];
+            for (const field of ['name', 'schema', 'host', 'port', 'user', 'namespace', 'path']) {
+                if (connection[field] !== undefined) form.elements.namedItem(field).value = connection[field];
+            }
         }
         dialog.hidden = false;
         dialog.showModal();
@@ -1017,10 +1083,11 @@ function startConnectionForm() {
     function fillFromUrl() {
         if (busy || editing) return;
         try {
-            const fields = connectionFieldsFromUrl(connectionUrl.value.trim());
+            const {driver:engine, ...fields} = connectionFieldsFromUrl(connectionUrl.value.trim());
+            configure(engine);
             for (const [name, value] of Object.entries(fields)) form.elements.namedItem(name).value = value;
             const name = form.elements.namedItem('name');
-            if (!name.value.trim()) name.value = fields.schema;
+            if (!name.value.trim()) name.value = fields.schema || fields.path.split('/').pop();
             connectionUrl.value = '';
             connectionUrl.removeAttribute('aria-invalid');
             message('Review the imported fields, then test or save the connection.');
@@ -1050,29 +1117,40 @@ function startConnectionForm() {
         if (!busy) close();
     };
     form.oninput = () => { if (!busy) message(''); };
-    form.onsubmit = async event => {
+    initialize.onclick = () => {
+        if (driver.value==='sqlite' && !editing && form.reportValidity()) submit('createSqlite');
+    };
+    form.onsubmit = event => {
         event.preventDefault();
+        submit(event.submitter?.value);
+    };
+    async function submit(choice) {
         if (busy) return;
         if (!editing && connectionUrl.value.trim()) {
             fillFromUrl();
             return;
         }
-        const operation = event.submitter?.value === 'save' ? (editing ? 'update' : 'save') : 'test';
+        const operation = choice==='createSqlite' ? 'createSqlite' : choice === 'save' ? (editing ? 'update' : 'save') : 'test';
         if (operation === 'update' && hasConnectionDrafts(editing.id)) {
             message('Save or discard staged table edits before changing this connection.', true);
             return;
         }
         const fields = Object.fromEntries(new FormData(form));
+        if (driver.value !== 'mysql') fields.driver = driver.value;
+        driver.disabled = true;
         if (editing) Object.assign(fields, {connection:editing.id, revision:editing.revision});
         busy = true;
         form.setAttribute('aria-busy', 'true');
         for (const button of submitters) button.disabled = true;
         const inputs = form.querySelectorAll('input');
         for (const input of inputs) input.readOnly = true;
-        message(operation === 'test' ? 'Testing connection…' : 'Testing and saving…');
+        message(operation==='createSqlite' ? 'Creating an empty database…' : operation === 'test' ? 'Testing connection…' : 'Testing and saving…');
         try {
             const result = await query(operation, fields);
-            if (operation === 'test') {
+            if (operation==='createSqlite') {
+                byId('dbNewSqlite').open = false;
+                message('Empty database created. Save the connection to start using it.');
+            } else if (operation === 'test') {
                 message('Connection successful. The database is accessible.');
             } else {
                 const profile = result.connection;
@@ -1100,6 +1178,7 @@ function startConnectionForm() {
         } finally {
             busy = false;
             form.removeAttribute('aria-busy');
+            driver.disabled = !!editing;
             for (const input of inputs) input.readOnly = false;
             for (const button of submitters) button.disabled = false;
         }
@@ -1125,8 +1204,8 @@ async function loadConnections(refreshTables = false) {
         profiles.clear();
         for (const profile of connections) {
             const previous = before.get(profile.id);
-            if (previous?.schema === profile.schema) {
-                previous.name = profile.name;
+            if (previous?.schema === profile.schema && previous.driver === profile.driver && previous.namespace === profile.namespace) {
+                for (const key of ['name','historyDays','reports','backups','isolatedReads','nativeReads']) previous[key] = profile[key];
                 profiles.set(profile.id, previous);
             } else profiles.set(profile.id, profile);
         }
@@ -1157,7 +1236,10 @@ async function loadConnections(refreshTables = false) {
     }
 }
 
-function tableSelect(table) {
+function tableSelect(table, connection) {
+    if (['pgsql','sqlite'].includes(profiles.get(connection)?.driver)) {
+        return 'SELECT * FROM "' + table.replaceAll('"', '""') + '" LIMIT 25;';
+    }
     return 'SELECT * FROM `' + table.replaceAll('`', '``') + '` LIMIT 25;';
 }
 
@@ -1172,7 +1254,7 @@ function splitQueries(source) {
             if (character !== quote) continue;
             if (source[index + 1] === quote) index++;
             else quote = '';
-        } else if (character === "'" || character === '`') {
+        } else if (character === "'" || character === '`' || character === '"') {
             quote = character;
         } else if (character === ';') {
             if (source.slice(start, index).trim()) statements.push(source.slice(start, index + 1).trim());
@@ -1183,10 +1265,11 @@ function splitQueries(source) {
     return statements;
 }
 
-function startQueryEditor() {
+function startQueryEditor(openTransfer) {
     const view = byId('dbQueryView');
     const form = byId('dbQueryForm');
     const input = byId('dbSql');
+    const sqlEditor = startSqlEditor(input,id => profiles.get(id),query,executeStatements);
     const connection = byId('dbQueryConnection');
     const run = byId('dbRunQuery');
     const copySql = byId('dbCopySql');
@@ -1229,14 +1312,49 @@ function startQueryEditor() {
 
     const queryState = tab => tab?.kind === 'query' ? tab : tab?.sql;
     const currentQuery = () => queryState(activeTab);
+    const design = byId('dbDesign');
+    const explain = byId('dbExplain');
+    const selection = byId('dbRunSelection');
+    let chartResult;
+    const workbench = startWorkbench({query,timings,openTransfer,reload:profile=>loadTables(profile,true),readonly:databaseReadOnly,profiles,profileLabel,reuse,
+        table:()=>selected?.connection===currentConnection ? selected.table : undefined});
+    byId('dbAdmin').onclick = () => workbench(currentConnection,'activity');
+    byId('dbLibrary').onclick = () => workbench(currentConnection,'library');
+    byId('dbBookmark').onclick = () => workbench(currentQuery().connection,'save',{sql:highlighted() || input.value});
+    byId('dbExportAll').onclick = ()=>workbench(currentQuery().connection,'chart',{...chartResult,exporting:true});
+    byId('dbChart').onclick = () => workbench(currentQuery().connection,'chart',chartResult);
+    const showResults = startResultTools(() => paintResult(currentQuery()));
+    const showPlan = startPlan(query,bindings);
+    function reuse(id, draft, execute = false) {
+        if (!connectionReady(id)) return notify('Refresh the original connection before opening this query.', true);
+        openQueryTab(id, ++nextQueryName, draft);
+        sqlEditor.focus();
+        if (execute) form.requestSubmit();
+        return currentQuery();
+    }
+    const build = startDesigner(query, showPlan, reuse);
+    const highlighted = () => input.value.slice(input.selectionStart, input.selectionEnd).trim();
+    function updateTools() {
+        const profile = profiles.get(currentQuery()?.connection);
+        design.disabled = run.disabled || !profile?.tables?.length;
+        explain.disabled = run.disabled || !input.value.trim();
+        selection.disabled = run.disabled || !highlighted();
+        byId('dbBookmark').hidden = databaseReadOnly;
+        byId('dbBookmark').disabled = run.disabled || !input.value.trim();
+    }
+    design.onclick = () => build(profiles.get(currentQuery().connection),currentQuery(),activeTab.table);
+    explain.onclick = () => showPlan(profiles.get(currentQuery().connection),highlighted() || input.value.trim());
+    input.addEventListener('selectionchange', updateTools);
+    input.addEventListener('select', updateTools);
+    selection.onclick = () => executeStatements(true);
     function newQuery() {
         const source = activeTab;
         const preferred = source?.connection ?? currentConnection;
         const id = connections.has(preferred) ? preferred : connections.keys().next().value ?? '';
         if (!connectionReady(id)) return;
-        const draft = source?.kind === 'table' ? tableSelect(source.table) : '';
+        const draft = source?.kind === 'table' ? tableSelect(source.table, source.connection) : '';
         openQueryTab(id, ++nextQueryName, draft);
-        input.focus();
+        sqlEditor.focus();
     }
     byId('dbNewQuery').onclick = newQuery;
 
@@ -1292,7 +1410,16 @@ function startQueryEditor() {
         log.replaceChildren();
         for (const entry of tab?.logs ?? []) {
             const row = log.insertRow();
-            for (const text of entry) row.insertCell().textContent = text;
+            for (const text of entry.values) row.insertCell().textContent = text;
+            const action = row.insertCell();
+            if (entry.sql) {
+                const reopen = element('button', 'Open');
+                reopen.type = 'button';
+                reopen.className = 'compactButton';
+                reopen.title = 'Open in new query tab';
+                reopen.onclick = () => reuse(entry.connection,entry.sql);
+                action.append(reopen);
+            }
         }
         consoleLog.hidden = !log.rows.length;
         consoleEmpty.hidden = !!log.rows.length;
@@ -1300,7 +1427,8 @@ function startQueryEditor() {
         byId('dbConsoleCount').textContent = String(log.rows.length);
     }
     function report(tab, queryText, state, details) {
-        tab.logs.unshift([new Date().toLocaleTimeString(), state, queryText, details]);
+        tab.logs.unshift({values:[new Date().toLocaleTimeString(), state, queryText, details],
+            sql:queryText === 'SQL transaction' ? null : queryText, connection:tab.connection});
         if (tab.logs.length > 30) tab.logs.pop();
         tab.historyOpen = true;
         if (tab === currentQuery() && !consoleToggle.hidden) {
@@ -1390,10 +1518,30 @@ function startQueryEditor() {
         entry.showProposed = !entry.showProposed;
         paintResult(tab);
     };
+    const cancel = byId('dbCancelQuery');
+    const handle = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+    cancel.onclick = async () => {
+        const tab = currentQuery();
+        if (!tab?.pending || !tab.runId) return;
+        tab.stopRequested = true;
+        cancel.disabled = true;
+        const runId = tab.runId;
+        progressText.textContent = 'Requesting cancellation…';
+        try {
+            const response = await query('cancelQuery',{connection:tab.connection,runId});
+            if (tab===currentQuery() && tab.runId===runId) progressText.textContent = response.message;
+        } catch (error) { notify(error.message,true); }
+        finally { if (tab.runId===runId) cancel.disabled = false; }
+    };
     function paintProgress(tab) {
-        progress.hidden = !tab.pending || tab.outputs.length < 2;
+        progress.hidden = !tab.pending || (!tab.runId && tab.outputs.length<2);
+        stop.hidden = !tab.outputs || tab.outputs.length<2;
+        cancel.hidden = !tab.runId;
+        cancel.disabled = false;
         if (progress.hidden) return;
-        progressText.textContent = `Statement ${tab.runningIndex + 1} of ${tab.outputs.length}`;
+        const sqlite = profiles.get(tab.connection)?.driver==='sqlite';
+        progressText.textContent = `Statement ${tab.runningIndex + 1} of ${tab.outputs.length}`+
+            (sqlite && profiles.get(tab.connection).nativeReads?' · Native SQLite cancellation':sqlite && !profiles.get(tab.connection).isolatedReads?' · Stops at scan checkpoints':' · Cancellation requires another server worker');
         stop.disabled = tab.stopRequested;
         stop.textContent = tab.stopRequested ? 'Stopping…' : 'Stop after current';
     }
@@ -1403,6 +1551,31 @@ function startQueryEditor() {
         tab.stopRequested = true;
         paintProgress(tab);
     };
+    async function turnPage(direction) {
+        const tab = currentQuery();
+        const entry = tab?.outputs?.[tab.outputIndex];
+        if (!entry || tab.pending || entry.write) return;
+        const page = (entry.page || 0)+direction;
+        const {signal} = tab.pending = new AbortController();
+        tab.runningIndex = tab.outputIndex;
+        tab.runId = handle();
+        tab.stopRequested = false;
+        paintResult(tab);
+        try {
+            const result = await query('query',{connection:tab.connection,sql:entry.sql,queryPage:page,seconds:entry.seconds,parameters:entry.parameters,runId:tab.runId},signal);
+            if (signal.aborted) return;
+            Object.assign(entry,{page,result,filter:null,scrollTop:0,summary:result.rows.length+' rows shown'+
+                (!result.ordered?' · Use ORDER BY for stable pages':'')});
+        } catch (error) { if (!signal.aborted) notify(error.message,true); }
+        finally {
+            if (!signal.aborted) {
+                tab.pending = tab.runId = undefined;
+                paintResult(tab);
+            }
+        }
+    }
+    byId('dbPageBack').onclick = () => turnPage(-1);
+    byId('dbPageNext').onclick = () => turnPage(1);
     function paintResult(tab) {
         if (tab !== currentQuery() || databaseView === 'idle') return;
         const entries = tab.outputs ?? [];
@@ -1437,8 +1610,14 @@ function startQueryEditor() {
             return trigger;
         }));
         if (focused) byId(focused)?.focus();
-        if (current?.result) {
-            const data = current.showProposed ? {...current.result, rows:current.result.proposedRows} : current.result;
+        const visible = showResults(current);
+        byId('dbQueryPages').hidden = !visible || current.write || (!current.page && !current.result.hasMore);
+        byId('dbPageBack').disabled = !!tab.pending || !current?.page;
+        byId('dbPageNext').disabled = !!tab.pending || !current?.result?.hasMore;
+        byId('dbPageLabel').textContent = 'Page '+((current?.page || 0)+1);
+        chartResult = visible && !current.write ? {sql:current.sql,result:visible,filtered:!!current.filter,parameters:current.parameters,seconds:current.seconds} : null;
+        if (visible) {
+            const data = current.showProposed ? {...visible, rows:visible.proposedRows} : visible;
             renderGrid(data, {table:'Query results', widths:current.widths}, current.scrollLeft ?? 0, output);
             output.scrollTop = current.scrollTop ?? 0;
         } else {
@@ -1446,10 +1625,13 @@ function startQueryEditor() {
             output.hidden = true;
         }
         run.disabled = !!tab.pending || !!tab.applying || !connectionReady(tab.connection);
+        updateTools();
         connection.disabled = activeTab.kind === 'table' || !!tab.applying;
         paintProgress(tab);
         paintReview(tab);
-        setFeedback(tab.error || current?.error || current?.summary || (tab.pending ? 'Running statement…' : ''), !!(tab.error || current?.error));
+        const summary = current?.filter ? visible.rows.length + ' of ' + current.result.rows.length +
+            ' rows · Filtered by ' + visible.columns[current.filter.index].name : current?.summary;
+        setFeedback(tab.error || current?.error || summary || (tab.pending ? 'Running statement…' : ''), !!(tab.error || current?.error));
     }
     apply.onclick = async () => {
         if (!reviewedBatch) return;
@@ -1527,6 +1709,7 @@ function startQueryEditor() {
             inlineResults.append(results);
         } else view.append(form, results);
         input.value = tab.draft;
+        sqlEditor.show(tab);
         paintConnections(tab);
         paintLayout(owner);
         paintResult(tab);
@@ -1551,7 +1734,7 @@ function startQueryEditor() {
     }
     showRows.onclick = () => {
         showPreview();
-        (inlineEditor.hidden ? byId('dbRowsMode') : input).focus();
+        (inlineEditor.hidden ? byId('dbRowsMode') : sqlEditor).focus();
     };
     editorToggle.onclick = () => {
         activeTab.editorCollapsed = !activeTab.editorCollapsed;
@@ -1561,6 +1744,7 @@ function startQueryEditor() {
         const tab = currentQuery();
         if (!tab || connection.disabled || tab.applying) return;
         tab.connection = connection.value;
+        sqlEditor.show(tab);
         selectConnection(tab.connection);
         resetOutput(tab);
         paintResult(tab);
@@ -1569,19 +1753,49 @@ function startQueryEditor() {
     input.oninput = () => {
         const tab = currentQuery();
         tab.draft = input.value;
+        updateTools();
         paintReview(tab);
     };
     input.onkeydown = event => {
         if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
         event.preventDefault();
-        if (!run.disabled) form.requestSubmit();
+        if (event.shiftKey) executeStatements(true);
+        else if (!run.disabled) form.requestSubmit();
     };
-    form.onsubmit = async event => {
+    form.onsubmit = event => {
         event.preventDefault();
+        executeStatements(false);
+    };
+    async function bindings(statements) {
+        const names = new Set();
+        for (const sql of statements) {
+            const text = sql.replace(/'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`/g,'');
+            for (const [,name] of text.matchAll(/:([a-zA-Z_][a-zA-Z_0-9]*)/g)) names.add(name);
+        }
+        if (!names.size) return '{}';
+        const dialog = byId('dbParameters');
+        const controls = byId('dbBindings');
+        controls.replaceChildren();
+        const inputs = [...names].map(name=>[name,field(controls,':'+name,'text')]);
+        return new Promise(resolve=>{
+            byId('dbDismissParameters').onclick = ()=>dialog.close('cancel');
+            byId('dbSubmitParameters').onclick = ()=>dialog.close('run');
+            dialog.returnValue = '';
+            dialog.onclose = () => {
+                resolve(dialog.returnValue==='run'?JSON.stringify(Object.fromEntries(inputs.map(([name,input])=>[name,input.value]))):null);
+                controls.replaceChildren();
+            };
+            dialog.showModal();
+        });
+    }
+    async function executeStatements(selectionOnly) {
         const tab = currentQuery();
         if (!tab || run.disabled || !connections.has(tab.connection)) return;
         tab.draft = input.value;
-        const statements = splitQueries(tab.draft);
+        if (selectionOnly && !highlighted()) return;
+        const statements = splitQueries(selectionOnly ? highlighted() : tab.draft);
+        const parameters = await bindings(statements);
+        if (!parameters || tab!==currentQuery() || tab.pending) return;
         if (activeTab.kind === 'table') {
             tab.showResults = true;
             paintLayout(activeTab);
@@ -1590,11 +1804,12 @@ function startQueryEditor() {
         if (!statements.length) {
             tab.error = 'Enter a SQL statement.';
             paintResult(tab);
-            input.focus();
+            sqlEditor.focus();
             return;
         }
         const {signal} = tab.pending = new AbortController();
         const connectionId = tab.connection;
+        const seconds = byId('dbSeconds').value;
         tab.executedDraft = tab.draft;
         tab.outputs = statements.map(sql => ({sql, write:/^(INSERT|UPDATE|DELETE)\b/i.test(sql), widths:new Map()}));
         tab.outputIndex = 0;
@@ -1608,18 +1823,22 @@ function startQueryEditor() {
                     continue;
                 }
                 tab.runningIndex = index;
+                tab.runId = entry.write ? '' : handle();
                 if (tab === currentQuery()) paintProgress(tab);
                 const start = performance.now();
                 try {
                     const {write} = entry;
                     if (write && databaseReadOnly) throw new Error('This project is read-only.');
-                    const result = await query(write ? 'queryPreview' : 'query', {connection:connectionId, sql:entry.sql}, signal);
+                    const result = await query(write ? 'queryPreview' : 'query', {connection:connectionId, sql:entry.sql, seconds,parameters,runId:tab.runId}, signal);
+                    entry.seconds = seconds;
+                    entry.parameters = parameters;
                     if (signal.aborted) return;
                     entry.result = result;
                     const count = result.rows.length;
                     const label = write ? (count === 1 ? ' row to review' : ' rows to review') : (count === 1 ? ' row shown' : ' rows shown');
                     entry.summary = count + label + (result.hasMore ? ' · Result limit reached' : '')
-                        + ' · ' + Math.round(performance.now() - start) + ' ms';
+                        + ' · ' + Math.round(performance.now() - start) + ' ms'
+                        + (result.previewOnly ? ' · Export unavailable for preview cells. Use Export all pages for full values.' : '');
                     report(tab, entry.sql, write ? 'Preview' : 'Complete', entry.summary);
                 } catch (error) {
                     if (signal.aborted) return;
@@ -1631,11 +1850,11 @@ function startQueryEditor() {
         } finally {
             if (!signal.aborted) {
                 if (tab === currentQuery()) rememberResultScroll(tab);
-                tab.pending = undefined;
+                tab.pending = tab.runId = undefined;
                 paintResult(tab);
             }
         }
-    };
+    }
     function syncConnections(changedId) {
         const before = connections;
         connections = new Map(sortedProfiles().map(profile => [profile.id, profileLabel(profile)]));
@@ -1648,6 +1867,7 @@ function startQueryEditor() {
         if (tab) {
             paintConnections(tab);
             run.disabled = !!tab.pending || !!tab.applying || !connectionReady(tab.connection);
+            updateTools();
             if (tab.connection === changedId || !connections.has(tab.connection)) paintResult(tab);
         }
     }
@@ -1657,7 +1877,7 @@ function startQueryEditor() {
         setConsole(false);
     }
     syncConnections();
-    return {paint, leave, paintLayout, showPreview, syncConnections, resetOutput, hideControls};
+    return {focus:sqlEditor.focus, paint, leave, paintLayout, showPreview, syncConnections, resetOutput, hideControls};
 }
 
 function syncSchemaConnections() {
@@ -1727,7 +1947,7 @@ async function loadConnectionForm(profile) {
 
 function restoreDatabaseUrl() {
     editRequest?.abort();
-    const params = new URLSearchParams(location.search);
+    const params = pageParams('database');
     const db = params.get('db');
     const connection = params.get('connection');
     const matches = [...profiles.values()].filter(profile => profile.schema === db);
@@ -1815,7 +2035,7 @@ function startDatabaseObjects() {
             dialog.dataset.editingDefinition = '';
             picker.disabled = true;
             const area = element('section');
-            area.className = 'databaseDefinitionComparison';
+            area.className = 'dbComparison';
             const current = element('section');
             const proposed = element('section');
             const oldSql = element('pre', source.current);
@@ -1918,7 +2138,7 @@ function startDatabaseObjects() {
                 if (group.children.length) picker.append(group);
             }
             picker.disabled = !objects.length;
-            message(objects.length ? '' : 'No triggers, events or procedures are visible to this account.');
+            message(objects.length ? '' : 'No database objects are visible to this account.');
         } catch (error) {
             if (!signal.aborted) message(error.message, true);
         }
@@ -1976,7 +2196,7 @@ function startDatabaseObjects() {
         }));
         detail.replaceChildren(heading, info, definition, actions);
         if (!databaseReadOnly) {
-            if (object.definition) {
+            if (object.definition && object.editable !== false) {
                 const editor = control('Edit SQL', () => editDefinition(object));
                 editor.dataset.editDefinition = '';
                 actions.append(editor);
@@ -2045,7 +2265,7 @@ function startDatabaseObjects() {
                     actions.append(control('Review event body in SQL', () => {
                         dialog.close();
                         openQueryTab(profile.id, ++nextQueryName, statements[0]);
-                        byId('dbSql').focus();
+                        queryEditor.focus();
                     }));
                 }
             }
@@ -2111,9 +2331,9 @@ export function startDatabase() {
         sidebar.hidden = true;
         byId('toggleExplorer').setAttribute('aria-expanded', 'false');
     }
-    queryEditor = startQueryEditor();
+    queryEditor = startQueryEditor((profile,mode)=>openTransfer(profile,mode));
     startDatabaseObjects();
-    const schemaEditor = startSchemaEditor(query, (profile, table) => {
+    function refreshStructure(profile, table) {
         for (const tab of tabs) {
             if (tab.connection !== profile.id) continue;
             if (tab.kind === 'schema') {
@@ -2139,7 +2359,28 @@ export function startDatabase() {
             }
         }
         tableInspector.invalidate(profile, table);
+    }
+    const schemaEditor = startSchemaEditor(query, (profile, table) => {
+        refreshStructure(profile, table);
         notify('Schema changes applied.');
+    });
+    const openTransfer = startDatabaseTools(query, databaseReadOnly, () => profiles.get(currentConnection), () => selected?.table, hasConnectionDrafts, async (profile, result) => {
+        if (result.table) {
+            refreshStructure(profile, result.table);
+            if (result.created) await loadTables(profile, true);
+            if (connectionReady(profile.id)) selectTable(profile.id,profile.schema,result.table);
+        } else {
+            if (result.verified) {
+                findTable.value = '';
+                await loadTables(profile,true);
+            }
+            const changed = new Set(result.summary.map(entry => entry.table));
+            for (const tab of tabs) {
+                if (tab.connection !== profile.id || tab.kind !== 'table' || !changed.has(tab.table)) continue;
+                if (tab === selected && tab.mode !== 'columns') loadRows(tab.page);
+                else tab.rowsNeedRefresh = true;
+            }
+        }
     });
     tableInspector = startTableInspector((connection, table, signal) => query('structure', {connection, table}, signal),
         (profile, table) => {
@@ -2150,7 +2391,7 @@ export function startDatabase() {
         (tab, table) => {
             const profile = profiles.get(tab.connection);
             if (profile) selectTable(profile.id, profile.schema, table);
-        }, openSchema, inspectEntity);
+        }, openSchema, inspectEntity, profiles);
     byId('dbSchemaToggle').onclick = () => {
         const preferred = activeTab?.connection ?? currentConnection ?? lastDiagram?.connection;
         openSchema(profiles.has(preferred) ? preferred : sortedProfiles()[0]?.id);
@@ -2178,7 +2419,7 @@ export function startDatabase() {
         notify(action === 'delete' ? (bulk ? 'Rows deleted.' : 'Row deleted.') : action === 'edit' ? (bulk ? 'Rows saved.' : 'Row saved.') : 'Row inserted.');
     }, stageCellChanges);
     protectDatabaseDrafts(() => rowEditor.hasDraft() || schemaEditor.hasDraft() || tabs.some(tab =>
-        tab.kind === 'query' ? !!tab.draft.trim() : tab.kind === 'table' && (tab.cellDraft?.size || tab.sql.draft !== tableSelect(tab.table))));
+        tab.kind === 'query' ? !!tab.draft.trim() : tab.kind === 'table' && (tab.cellDraft?.size || tab.sql.draft !== tableSelect(tab.table, tab.connection))));
     byId('dbSaveDraft').onclick = () => saveCellDraft(selected);
     byId('dbDiscardDraft').onclick = async event => {
         const tab = selected;

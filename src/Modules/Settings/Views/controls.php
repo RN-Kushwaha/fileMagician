@@ -4,7 +4,28 @@ declare(strict_types=1);
 /** Render controls for the requested settings section. */
 if (!defined('FM_PUBLIC')) { http_response_code(404); exit; }
 
-if ($section === 'backup'):
+if ($section === 'storage'):
+    require __DIR__ . '/storage.php';
+elseif ($section === 'backups'): ?>
+    <?php if (!$hasWorkspace || \FileMagician\Core\Configuration\Projects::mode()==='readonly'): ?>
+        <p>Open a writable workspace to manage database backups.</p>
+    <?php else: ?>
+        <div id="databaseBackups" class="storageOverview">
+            <section class="storageCard storageUsage">
+                <h3>Backup and recovery</h3>
+                <label>Connection <select id="backupConnection" disabled></select></label>
+                <p role="status">Loading backup profiles…</p>
+            </section>
+            <div class="storageUsage" data-backup-panel></div>
+        </div>
+    <?php endif ?>
+<?php elseif ($section === 'updates'): ?>
+    <div class="options">
+        <label><input type="checkbox" id="dailyUpdates" checked> Check for updates daily</label>
+        <p>When you open the workspace, your server checks GitHub for new fileMagician releases if the last check was at least 24 hours ago.</p>
+        <p>Use the arrow beside the version to check manually. On supported installations, choose <strong>Install update</strong>. Your server downloads and verifies the signed release, backs up the app and installs the update. Daily checks never install anything.</p>
+    </div>
+<?php elseif ($section === 'backup'):
     $account = loginCredentials();
     $environmentManaged = usesEnvAccount();
     $recent = ($_SESSION['started'] ?? 0) >= time() - 300;

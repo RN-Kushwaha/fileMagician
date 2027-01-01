@@ -5,6 +5,44 @@ use Tests\SiteTest;
 
 final class ProjectsTest extends SiteTest
 {
+    public function testWorkspaceErrorsRequireAnActiveSession(): void
+    {
+        $site = $this->server(['FM_PROJECTS'=>json_encode(['Site'=>$this->workspace], JSON_THROW_ON_ERROR)]);
+        $check = static function () use ($site) {
+            foreach (['site', 'missing', 'site&stage=' . str_repeat('a', 32)] as $scope) {
+                $site->request('?project=' . $scope, status:302);
+                self::assertStringContainsString('login', $site->headers['location']);
+                $site->request('?route=session&project=' . $scope, status:401);
+            }
+        };
+        $check();
+        $site->signIn($this->password);
+        $site->request('?project=missing', status:404);
+        $db = new PDO('sqlite:' . $this->env['FM_STATE'] . '/system.sqlite');
+        $db->exec('DELETE FROM sessions');
+        $site->request('?project=missing', status:302);
+        $check();
+    }
+
+    public function testPasswordChangeLimitIsSharedAcrossProjects(): void
+    {
+        $dir = $this->env['FM_STATE'];
+        mkdir($dir, 0700);
+        file_put_contents($dir . '/account.json', json_encode(['email'=>self::EMAIL, 'hash'=>$this->env['FM_PASSWORD_HASH']]));
+        $roots = ['One'=>$this->workspace . '/scratch', 'Two'=>$this->workspace . '/second'];
+        mkdir($roots['Two']);
+        $site = $this->server(['FM_STATE'=>$dir, 'FM_ROOT'=>$this->workspace,
+            'FM_PROJECTS'=>json_encode($roots, JSON_THROW_ON_ERROR)], hosting:true);
+        $site->signIn($this->password);
+        foreach (['one'=>5, 'two'=>1] as $project=>$attempts) {
+            $site->csrf = json_decode($site->request('?route=session&project=' . $project), true)['csrf'];
+            for ($i = 0; $i < $attempts; ++$i) {
+                $site->request('?route=activity&project=' . $project, ['action'=>'account', 'current'=>'wrong'],
+                    $project === 'one' ? 403 : 429);
+            }
+        }
+    }
+
     public function testProjectModesEnforceWritesAndStageLiveUploads(): void
     {
         $this->unpack();
@@ -84,7 +122,8 @@ final class ProjectsTest extends SiteTest
         self::assertCount(2, $links[2]);
         [$alpha, $beta] = $links[2];
         self::assertSame('alpha', $alpha);
-        $registry = json_decode(file_get_contents($this->home . '/state/projects.json'), true, flags:JSON_THROW_ON_ERROR);
+        $registry = json_decode((new PDO('sqlite:' . $this->home . '/state/system.sqlite'))
+            ->query("SELECT value FROM settings WHERE name='config.projects'")->fetchColumn(), true, flags:JSON_THROW_ON_ERROR);
         $legacyId = array_search($alpha, array_map(static fn(array $project): string => $project['slug'], $registry), true);
         self::assertIsString($legacyId);
         $tokenFor = function (string $id) use ($site): string {
@@ -121,7 +160,11 @@ final class ProjectsTest extends SiteTest
         self::assertSame('replacement', file_get_contents($this->workspace . '/beta/notes.txt'));
 
         $site->csrf = $originalToken;
+        copy(self::PROJECT . '/public/favicon-32x32.png', $this->workspace . '/alpha/logo.png');
+        $thumbnail = '?route=download&id=logo.png&thumbnail=1&project=' . $alpha;
+        self::assertNotFalse(getimagesizefromstring($site->request($thumbnail)));
         $site->request($picker, ['action'=>'remove', 'id'=>$alpha], 303);
+        $site->request($thumbnail, status:404);
         $site->request('?project=' . $alpha, status:404);
         $site->request('?project=' . $legacyId, status:404);
         self::assertSame('alpha change', file_get_contents($this->workspace . '/alpha/notes.txt'));
@@ -134,7 +177,8 @@ final class ProjectsTest extends SiteTest
     {
         $this->unpack();
         foreach (['first', 'second'] as $folder) mkdir($this->workspace . '/' . $folder);
-        $site = $this->signedIn();
+        $site = $this->server(['FM_SQLITE'=>'0']);
+        $site->login($this->password);
         $picker = '?route=projects';
         $site->request($picker, ['action'=>'add', 'name'=>'Test Repo', 'folder'=>'first'], 303);
 
@@ -164,6 +208,10 @@ final class ProjectsTest extends SiteTest
         $site = $this->signedIn();
         $site->request('?route=projects', ['action'=>'add', 'name'=>'Protected', 'folder'=>'protected', 'mode'=>'readonly'], 303);
         self::assertStringContainsString('data-save-mode="readonly"', $site->request());
+        self::assertStringNotContainsString('route=releases', $site->request('?route=projects&from=protected'));
+        self::assertStringNotContainsString('route=releases', $site->request('?route=projects'));
+        $site->request('?route=releases&project=protected', status:403);
+        $site->request('?route=releases', status:403);
         $site->request('?route=files&operation=save_content', [
             'id'=>'protected/notes.txt', 'revision'=>hash('sha256', 'original'), 'content'=>base64_encode('changed'),
         ], 403);

@@ -3,10 +3,11 @@ import { CodeXml, Copy, createIcons, FileArchive, FileJson, Folder, Folders, Glo
     Layers2, ListTree, LogOut, Monitor, Palette, Play, PanelRight, Plus, Redo2, RotateCcw, Save,
     SlidersHorizontal, Smartphone, Sparkles, Trash2, Undo2, Upload, UserRound, WrapText, X } from 'lucide';
 import { closeProfile, startProfile } from '../../Auth/Scripts/profile.js';
+import { startUpdates } from '../../../Shared/Scripts/updates.js';
 import { byId, request } from '../../../Shared/Scripts/api.js';
 import { startEditorSidebars } from '../../../Shared/Scripts/editorSidebars.js';
 import { confirmRemoval, decide } from '../../../Shared/Scripts/panels.js';
-import { routeUrl } from '../../../Shared/Scripts/routes.js';
+import { pageParams, routeUrl } from '../../../Shared/Scripts/routes.js';
 import { allowDiscardingDrafts, protectBuilderDrafts } from '../../../Shared/Scripts/session.js';
 import { startSidebarResize } from '../../../Shared/Scripts/sidebarResize.js';
 import { startSettingsDrawer } from '../../../Shared/Scripts/systemView.js';
@@ -165,6 +166,7 @@ const syncSource = mountSourceEditor({
 createIcons({icons:{Inbox, CodeXml, Copy, Folder, Folders, Globe, Play, FileArchive, FileJson, LayoutTemplate, Layers2, ListTree, LogOut, Monitor, Palette, PanelRight, Plus,
     Redo2, RotateCcw, Save, SlidersHorizontal, Smartphone, Sparkles, Trash2, Undo2, Upload, UserRound, WrapText, X}});
 startProfile();
+startUpdates();
 startSettingsDrawer();
 startProjectNotes();
 const tools = byId('tools');
@@ -515,17 +517,16 @@ function selectPage(id, push = false) {
     page = site.pages.find(item => item.id === id) ?? homePage(site);
     previewScroll = 0;
     selected = activeBlocks().length ? 0 : -1;
-    const location = new URL(window.location.href);
-    if (location.searchParams.get('page') !== page.id) {
-        location.searchParams.set('page',page.id);
-        if (push) history.pushState(history.state,'',location);
-        else history.replaceState(history.state,'',location);
+    const params = pageParams('builder');
+    if (params.get('page') !== page.id) {
+        params.set('page',page.id);
+        history[push ? 'pushState' : 'replaceState'](history.state,'',routeUrl('builder',params));
     }
     redraw();
     if (wasEditingRegion) showPresets();
     syncStatus();
 }
-window.addEventListener('popstate', () => selectPage(new URLSearchParams(location.search).get('page')));
+window.addEventListener('popstate', () => selectPage(pageParams('builder').get('page')));
 
 function blockLabel(block) {
     return blocks[block.type].label + (block.heading ? ' · ' + block.heading : '');
@@ -804,7 +805,7 @@ if (backup) {
     } catch { /* Keep the server draft when browser data cannot be restored. */ }
 }
 localReady = !deletedDraft;
-selectPage(new URLSearchParams(location.search).get('page') ?? recoveredPage);
+selectPage(pageParams('builder').get('page') ?? recoveredPage);
 if (recovered) syncStatus('Restored unsaved edits from this browser');
 else if (draftError) syncStatus(draftError + ' You can still export this layout.');
 else if (!hasStored) syncStatus('Start editing to create a draft');

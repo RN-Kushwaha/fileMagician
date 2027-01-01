@@ -38,7 +38,7 @@
     color: var(--muted);
     font-size: 12px;
 }
-.databaseRowStatus, #dbQueryStatus { padding: 5px var(--database-gutter); }
+.dbRowStatus, #dbQueryStatus { padding: 5px var(--database-gutter); }
 .dbQueryResultTabs {
     display: flex;
     flex: none;
@@ -88,7 +88,7 @@
         color: var(--ink);
     }
 }
-.databaseQueryReviewActions {
+.dbQueryReviewActions {
     display: flex;
     flex-wrap: wrap;
     gap: 5px;

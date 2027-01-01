@@ -103,6 +103,9 @@ export function rowWindow<T>(
     const observer = new ResizeObserver(measure);
     observer.observe(viewport);
     return {
+        invalidate(id: string) {
+            mounted.delete(id);
+        },
         render(values: T[], heading?: HTMLElement, reset = false, reveal = -1) {
             header = heading;
             const wasLarge = items.length > threshold;

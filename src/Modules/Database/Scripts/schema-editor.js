@@ -65,11 +65,14 @@ export function startSchemaEditor(request, applied) {
         const usesSource = !addingIndex && !addingColumn;
         const types = addingIndex ? [['index', 'Index'], ['unique', 'Unique index'], ['primary', 'Primary key']]
             : data.columnTypes.map(value => [value, value]);
+        if (addingIndex && data.driver === 'sqlite') types.pop();
         const lastType = type.value;
         type.replaceChildren(...types.map(([value, label]) => new Option(label, value)));
         if (types.some(([value]) => value === lastType)) type.value = lastType;
         const primary = addingIndex && type.value === 'primary';
-        const sources = (isIndex ? data.indexes : data.columns).map(item => item.name).filter(value =>
+        const sources = (isIndex ? data.indexes : data.columns)
+            .filter(item => !isIndex || (!item.locked && !(action === 'renameIndex' && (item.primary || item.simple === false))))
+            .map(item => item.name).filter(value =>
             !(action === 'renameIndex' && value === 'PRIMARY') &&
             !changes.some(change => change.name === value && change.kind.endsWith(isIndex ? 'Index' : 'Column') && !change.kind.startsWith('add')));
         const lastSource = source.value;

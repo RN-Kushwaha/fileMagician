@@ -1,4 +1,4 @@
-.dbStructure, .databaseInspectorLayout {
+.dbStructure, .dbInspectorLayout {
     display: flex;
     flex: 1 1 0;
     min-height: 0;
@@ -19,16 +19,17 @@
     li button { margin-inline-start: 6px; }
     pre { margin: 4px 0; padding: 7px; overflow: auto; background: var(--surface); border: 1px solid var(--line); }
 }
-.databaseSchemaForm, .databaseSchemaActions {
+.dbRule, .databaseSchemaActions {
     display: flex;
     flex-wrap: wrap;
     align-items: end;
     gap: 4px 7px;
     padding-block: 4px;
 }
-.databaseSchemaForm {
+.dbRule {
     label { display: grid; gap: 2px; min-width: 0; font-size: 12px; }
     :is(input, select) { max-width: 100%; min-height: 27px; padding-block: 2px; }
+    input[type=checkbox] { min-height: 0; align-self: center; }
     fieldset {
         min-width: 0;
         flex: 1 0 100%;
@@ -37,7 +38,7 @@
         border-radius: 5px;
         font-size: 12px;
     }
-    fieldset div { display: flex; gap: 4px; }
+    fieldset div { display: flex; gap: 5px 10px; }
     fieldset select { min-width: 0; }
 }
 #dbStructureColumns {
@@ -96,11 +97,11 @@
     p, ul { margin: 6px 0 3px; }
     pre { max-height: 280px; overflow: auto; white-space: pre-wrap; background: var(--surface); border: 1px solid var(--line); padding: 6px; }
     .compactButton { margin-top: 6px; }
-    .databaseInspectColumnList { display: flex; flex-wrap: wrap; gap: 4px; }
-    .databaseInspectColumnList li { margin: 0; }
-    .databaseInspectColumnList button[aria-pressed=true] { color: var(--accent); background: var(--wash); }
+    .dbInspectColumnList { display: flex; flex-wrap: wrap; gap: 4px; }
+    .dbInspectColumnList li { margin: 0; }
+    .dbInspectColumnList button[aria-pressed=true] { color: var(--accent); background: var(--wash); }
 }
 @media (max-width: 890px) {
-    .dbStructure, .databaseInspectorLayout { flex-direction: column; }
+    .dbStructure, .dbInspectorLayout { flex-direction: column; }
     #dbInspector { width: auto; max-height: 45%; border-inline-start: 0; border-block-start: 1px solid var(--line); }
 }

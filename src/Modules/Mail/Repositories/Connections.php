@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace FileMagician\Modules\Mail\Repositories;
 
-use FileMagician\Modules\Forms\Repositories\FormStorage;
+use FileMagician\Modules\Forms\Repositories\SiteDatabase;
 use FileMagician\Modules\Mail\Providers\ProviderTransport;
 use FileMagician\Modules\Mail\Providers\PublicHttps;
 use RuntimeException;
@@ -28,9 +28,19 @@ final class Connections
 
     private static function own(string $dir): array
     {
-        return FormStorage::read($dir . '/mail-settings.state') ?? [
+        return SiteDatabase::open($dir)->get('settings', 'settings') ?? [
             'connections'=>[], 'formActions'=>'disabled', 'publicUrl'=>'', 'local'=>'', 'hosted'=>'', 'captureTo'=>'', 'execution'=>'manual', 'retention'=>30, 'projectDirectory'=>'',
         ];
+    }
+
+    public static function saveRetention(string $dir, int $days, int $captures, int $submissions): void
+    {
+        $db = SiteDatabase::open($dir);
+        $db->transaction(static function () use ($db, $dir, $days, $captures, $submissions) {
+            $db->put('settings', 'settings', [
+                'retention'=>$days, 'captureDays'=>$captures, 'submissionDays'=>$submissions,
+            ] + self::own($dir));
+        });
     }
 
     public static function load(string $dir): array
@@ -55,7 +65,7 @@ final class Connections
 
     public static function requireScheduler(string $dir, array $settings, bool $live): void
     {
-        $scheduler = FormStorage::read($dir . '/mail-scheduler.state');
+        $scheduler = SiteDatabase::open($dir)->get('settings', 'scheduler');
         if (!in_array($settings['execution'], ['worker','cron'], true) || ($scheduler['method'] ?? '') !== $settings['execution']
             || ($scheduler['at'] ?? 0) < time() - 3600 || ($live && empty($scheduler['live']))) {
             throw new RuntimeException('Run the configured cron or worker within the last hour using the intended delivery mode.',409);
@@ -96,7 +106,7 @@ final class Connections
 
     public static function update(string $dir, array $input, string $project = ''): array
     {
-        return FormStorage::locked($dir, 'mail.lock', static function () use ($dir, $input, $project) {
+        return SiteDatabase::open($dir)->transaction(static function () use ($dir, $input, $project) {
             $settings = self::own($dir);
             if (($input['action'] ?? '') === 'saveConnection') {
                 $id = $input['reference'] ?? null;
@@ -174,7 +184,7 @@ final class Connections
                     throw new RuntimeException('Choose a different live connection for fallback.', 400);
                 }
             }
-            FormStorage::save($dir . '/mail-settings.state', $settings);
+            SiteDatabase::open($dir)->put('settings', 'settings', $settings);
             return self::view($resolved);
         });
     }

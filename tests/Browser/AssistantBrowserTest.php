@@ -34,7 +34,7 @@ final class AssistantBrowserTest extends SiteTest
             $page->locator('#inputEmail')->fill(self::EMAIL);
             $page->locator('#inputPassword')->fill($this->password);
             $page->click('[name=signin]');
-            $page->click('.projectLaunch a:has-text("Staging")');
+            $page->click('.projectLaunch a[aria-label^="Staging"]');
             $page->click('#planStage');
             $page->locator('#createStage input')->fill('AI test');
             $page->click('#createStage .primary');

@@ -16,7 +16,7 @@ final class ReleaseTree
     private const SKIP = ['node_modules','vendor','cache','caches','storage','logs','tmp','uploads','backups',
         'sessions','config','secrets','credentials','database','databases','db.php','database.php','wp-config-sample.php','wp-config.php','wp-content-cache','data','persistent','runtime'];
 
-    public function __construct(private readonly string $live)
+    public function __construct(private readonly string $live, private readonly ?\Closure $check = null)
     {
         $this->device = stat($live)['dev'];
         $this->protected = WorkspacePaths::applicationPaths($live);
@@ -57,13 +57,26 @@ final class ReleaseTree
 
     public function scan(string $root): array
     {
+        return $this->walk($root, true);
+    }
+
+    /** Unsigned inventory for scheduling hash work. Never a publish revision. */
+    public function inventory(string $root): array
+    {
+        return $this->walk($root, false);
+    }
+
+    private function walk(string $root, bool $hash): array
+    {
         clearstatcache(true);
         $identity = $this->rootIdentity($root);
         $mode = fileperms($root) & 0777;
         $files = $skipped = $dirs = [];
         $visited = $bytes = $pathBytes = 0;
-        $walk = function (string $prefix) use (&$walk, $root, &$files, &$dirs, &$skipped, &$visited, &$bytes, &$pathBytes): void {
+        $limit = self::limit();
+        $walk = function (string $prefix) use (&$walk, $root, $limit, $hash, &$files, &$dirs, &$skipped, &$visited, &$bytes, &$pathBytes): void {
             foreach (new \FilesystemIterator($root . '/' . $prefix) as $item) {
+                if ($this->check) ($this->check)();
                 $id = $prefix . $item->getFilename();
                 $pathBytes += strlen($id);
                 if ($pathBytes > 2097152) throw new RuntimeException('Snapshot paths exceed 2 MiB. Exclude large folders.', 413);
@@ -78,19 +91,21 @@ final class ReleaseTree
                 WorkspacePaths::checkName($item->getFilename());
                 $path = $item->getPathname();
                 $stat = @lstat($path);
-                if (!$stat || $stat['dev'] !== $this->device || is_link($path) || !is_readable($path) || realpath($path) !== $path) {
+                $type = $stat ? $stat['mode'] & 0170000 : 0;
+                if (!$stat || $stat['dev'] !== $this->device || $type === 0120000 || !is_readable($path) || realpath($path) !== $path) {
                     throw new RuntimeException("Exclude linked, mounted or unreadable item before continuing: $id", 409);
                 }
-                if (is_dir($path)) {
+                if ($type === 0040000) {
                     $dirs[$id] = $stat['mode'] & 0777;
                     $walk($id . '/');
                 } else {
-                    if (!is_file($path) || $stat['nlink'] !== 1) {
+                    if ($type !== 0100000 || $stat['nlink'] !== 1) {
                         throw new RuntimeException("Exclude linked or special file: $id", 409);
                     }
-                    $files[$id] = $this->fingerprint($path, $id, $stat);
+                    $files[$id] = $hash ? $this->fingerprint($path, $id, $stat)
+                        : ['size'=>$stat['size'], 'mode'=>$stat['mode'] & 0777];
                     $bytes += $files[$id]['size'];
-                    if ($bytes > $this->limit()) throw new RuntimeException('Snapshot exceeds the configured quota.', 507);
+                    if ($bytes > $limit) throw new RuntimeException('Snapshot exceeds the configured quota.', 507);
                 }
             }
         };
@@ -104,7 +119,7 @@ final class ReleaseTree
         ksort($files, SORT_STRING);
         ksort($dirs, SORT_STRING);
         sort($skipped, SORT_STRING);
-        $revision = self::revision($files, $dirs, $mode, $skipped);
+        $revision = $hash ? self::revision($files, $dirs, $mode, $skipped) : null;
         return compact('files','dirs','skipped','bytes','revision','mode');
     }
 
@@ -189,6 +204,18 @@ final class ReleaseTree
 
     public static function copy(string $source, string $target, array $expected, int $mode): void
     {
+        self::writeCopy($source, $target, $expected['size'], $mode);
+        if (hash_file('sha256', $target) !== $expected['hash']) throw self::changed();
+    }
+
+    /** Only for unpublished drafts. Staging verifies the complete tree before marking it ready. */
+    public static function copyDraft(string $source, string $target, int $size): void
+    {
+        self::writeCopy($source, $target, $size, 0600);
+    }
+
+    private static function writeCopy(string $source, string $target, int $size, int $mode): void
+    {
         if (is_link($source) || !is_file($source) || realpath($source) !== $source || stat($source)['nlink'] !== 1) throw self::changed();
         $input = @fopen($source, 'rb');
         if (!$input) throw self::changed();
@@ -198,9 +225,8 @@ final class ReleaseTree
             throw new RuntimeException('Cannot open a release file. Check permissions and disk space.', 507);
         }
         try {
-            $bytes = stream_copy_to_stream($input, $output, $expected['size'] + 1);
-            if ($bytes !== $expected['size'] || !fflush($output) || !chmod($target, $mode)
-                || hash_file('sha256', $target) !== $expected['hash']) throw self::changed();
+            $bytes = stream_copy_to_stream($input, $output, $size + 1);
+            if ($bytes !== $size || !fflush($output) || !chmod($target, $mode)) throw self::changed();
         } finally {
             fclose($input);
             fclose($output);

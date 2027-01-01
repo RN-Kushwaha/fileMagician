@@ -4,6 +4,7 @@
  */
 import { createElement, X, Maximize, Minimize, ZoomIn, ZoomOut } from 'lucide';
 import { byId, csrf, fileEvents, fail } from '../../../Shared/Scripts/api.js';
+import { replaceWorkspacePanel, workspacePanelFromUrl } from '../../../Shared/Scripts/routes.js';
 import { workspace } from './workspace.js';
 import { layout } from './layout.js';
 
@@ -57,6 +58,7 @@ function hide() {
     restore();
     panel.hidden = true;
     toggle.setAttribute('aria-expanded','false');
+    if (workspacePanelFromUrl() === 'terminal') replaceWorkspacePanel(null);
     toggle.focus();
 }
 function closeTab(tab) {
@@ -298,6 +300,7 @@ export function startConsole(directory, open, refresh) {
             screens ??= await import('./screen.js');
             panel.hidden = false;
             toggle.setAttribute('aria-expanded','true');
+            replaceWorkspacePanel('terminal');
             if (active) activate(active);
             else newTab();
         } catch (error) { hide(); fail(error); }

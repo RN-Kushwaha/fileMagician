@@ -56,8 +56,8 @@ export function startWorkspaceSearch(openFile) {
                 const response = await api('search_workspace',{q:query.value,kind:kind.value},reading.signal);
                 if (current !== sequence || !results.isConnected) return;
                 results.replaceChildren();
-                if (response.limited) results.append(element('p','Search limits reached. Narrow the search to see more relevant matches.'));
-                if (!response.results.length) results.append(element('p','No matches.'));
+                if (response.limited) results.append(element('p','Search limits reached. Some files or matches may be missing.'));
+                else if (!response.results.length) results.append(element('p','No matches.'));
                 for (const item of response.results) {
                     const button = element('button', item.id + (item.line ? ' · line ' + item.line + ' · ' + item.matches + ' matches' : ''));
                     button.type = 'button';
@@ -81,9 +81,9 @@ export function startWorkspaceSearch(openFile) {
                 try {
                     const response = await api('preview_replacements',fields,reading.signal);
                     if (current !== sequence || !results.isConnected) return;
-                    results.replaceChildren(element('p',response.limited ? 'Reviewing a limited set of matches. Refine the search to review more.' : 'Select the edits to stage.'));
+                    results.replaceChildren(element('p',response.limited ? 'Preview limits reached. Some changes may be missing.' : 'Select the edits to stage.'));
                     if (!response.files.length) {
-                        results.replaceChildren(element('p','No changes to review.'));
+                        if (!response.limited) results.replaceChildren(element('p','No changes to review.'));
                         return;
                     }
                     const choices = [];

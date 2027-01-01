@@ -74,6 +74,7 @@
     input { width: 10ch; min-height: 32px; }
 }
 .storageEmail { overflow-wrap: anywhere; font-weight: 600; }
+pre.storageEmail { white-space: pre-wrap; }
 .accountSettings {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));

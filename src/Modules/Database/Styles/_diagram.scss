@@ -2,7 +2,7 @@
     min-height: 0;
     overflow: hidden;
 }
-.databaseDiagramToolbar {
+.dbDiagramToolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -11,7 +11,7 @@
     border-block-end: 1px solid var(--line);
     background: var(--database-raised);
     > select { min-height: 28px; max-width: min(230px, 100%); padding-block: 2px; font-size: 12px; }
-    .databaseConnectionSearch { width: min(180px, 100%); }
+    .dbSearch { width: min(180px, 100%); }
     input { min-height: 28px; }
 }
 .databaseDiagramZoom {

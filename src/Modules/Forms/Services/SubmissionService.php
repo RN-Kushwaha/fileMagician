@@ -49,6 +49,7 @@ final class SubmissionService
             if (Connections::load($directory)['execution'] === 'request') {
                 $queue->run('request', $queue->materializeIntake());
             }
+            $queue->prune(daily:true);
         } catch (Throwable) {
             error_log('Mail processing could not complete for form submission ' . $id);
         }

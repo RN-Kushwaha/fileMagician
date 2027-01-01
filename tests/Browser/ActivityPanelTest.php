@@ -174,7 +174,7 @@ final class ActivityPanelTest extends SiteTest
                 $page->waitForSelector('#activityResults .activityRecord strong:has-text("story.txt")');
                 $page->reload();
                 $page->waitForSelector('#activityResults .activityRecord strong:has-text("story.txt")');
-                self::assertFileDoesNotExist($this->home . '/state/database.sqlite');
+                self::assertFileDoesNotExist($this->home . '/state/system.sqlite');
             }
             $page->click('#sidebarExplorer');
             $page->waitForSelector('#toggleExplorer');

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace FileMagician\Modules\Images\Repositories;
 
+use FileMagician\Core\Http\JsonBudget;
 use FileMagician\Core\Storage\Storage;
 use FileMagician\Modules\Files\Services\PublishBatch;
 use FileMagician\Modules\Files\Services\Workspace;
@@ -35,6 +36,7 @@ final class ImageEdits
         if ($text === false || strlen($text) > self::SCENE_LIMIT) {
             throw new RuntimeException('Editable layers exceed 16 MiB.', 413);
         }
+        JsonBudget::check($text, 50000);
         $scene = json_decode($text, true, 64);
         $width = $scene['width'] ?? null;
         $height = $scene['height'] ?? null;

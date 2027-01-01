@@ -69,7 +69,7 @@ export function inspectMessage(job) {
     }
     if (!links.size) checks.append(element('li','No HTTP links.'));
     document.getElementById('mailPreviewTitle').textContent = job.subject;
-    document.getElementById('mailPreviewRecipients').textContent = 'To ' + job.to + ' · ' + new Date(job.created * 1000).toLocaleString();
+    document.getElementById('mailPreviewRecipients').textContent = 'To ' + job.to + (job.cc ? ' · Cc ' + job.cc : '') + ' · ' + new Date(job.created * 1000).toLocaleString();
     document.getElementById('mailEml').onclick = () => download('captured-message.eml',
         job.rawMime ? Uint8Array.from(atob(job.rawMime),byte => byte.charCodeAt(0)) : job.mime,'message/rfc822');
     const views = document.getElementById('mailPreviewViews');
