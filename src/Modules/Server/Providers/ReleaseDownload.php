@@ -12,9 +12,8 @@ final class ReleaseDownload
     public static function fetch(string $tag, string $stage): string
     {
         $base = 'https://github.com/RN-Kushwaha/fileMagician/releases/download/' . rawurlencode($tag) . '/fileMagician.zip';
-        self::download($base . '.sig', $stage . '/release.sig', SODIUM_CRYPTO_SIGN_BYTES);
+        self::download($base . '.sig', $stage . '/release.sig', UpdatePackage::MAX_SIGNATURE);
         $signature = file_get_contents($stage . '/release.sig');
-        if (strlen($signature) !== SODIUM_CRYPTO_SIGN_BYTES) throw new RuntimeException('Invalid release signature.', 409);
         self::download($base, $stage . '/release.zip', UpdatePackage::MAX_ZIP);
         return $signature;
     }

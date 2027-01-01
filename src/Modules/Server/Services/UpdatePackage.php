@@ -9,6 +9,7 @@ use ZipArchive;
 /** Format shared by the release builder, offline signer and the installed verifier. */
 final class UpdatePackage
 {
+    public const MAX_SIGNATURE = 1024;
     public const MAX_ZIP = 33554432;
     public const MAX_ENTRY = 4194304;
     private const STATIC_FILES = ['.htaccess','assets/.htaccess','library/.htaccess','favicon.ico','LICENSE.txt','THIRD-PARTY-LICENSES.txt'];
@@ -17,7 +18,7 @@ final class UpdatePackage
     {
         $digest = hash_file('sha256', $archive);
         if (!$digest) throw new RuntimeException('Cannot read the release package.', 503);
-        return "fileMagician update v1\n$tag\n$digest\n";
+        return "fileMagician update v2\n$tag\n$digest\n";
     }
 
     public static function inventory(array $hashes): string
@@ -37,43 +38,53 @@ final class UpdatePackage
         return substr_replace($canonical, hash('sha256', $canonical), $offset, 64);
     }
 
-    public static function identity(string $program, string $tag, string $key): string
+    public static function identity(string $program, string $tag, array $keys): string
     {
         $prefix = "<?php declare(strict_types=1);namespace {const FM_PACKAGED=true;const FM_VERSION='"
             . ltrim($tag, 'v') . "';const FM_BUILD_KIND='tag';const FM_BUILD_ID=";
         if (!str_starts_with($program, $prefix)
             || !preg_match("~^'[a-f0-9]{12}';const FM_RELEASE_TAG='" . preg_quote($tag,'~') . "';const FM_UPDATE_KEY='"
-                . preg_quote($key,'~') . "';const FM_ENTRY_HASH='[a-f0-9]{64}';const FM_UPDATE_INVENTORY='([a-f0-9]{64})';~D",
-                substr($program, strlen($prefix), 512), $match)
+                . preg_quote($keys['release'],'~') . "';const FM_RECOVERY_KEY='" . preg_quote($keys['recovery'],'~')
+                . "';const FM_KEY_GENERATION=" . $keys['generation'] . ";const FM_ENTRY_HASH='[a-f0-9]{64}';const FM_UPDATE_INVENTORY='([a-f0-9]{64})';~D",
+                substr($program, strlen($prefix), 768), $match)
             || !hash_equals(self::seal($program), $program)) {
             throw new RuntimeException('Unexpected or locally modified application code. Use the manual upgrade guide.', 409);
         }
         return $match[1];
     }
 
-    /** Verify before parsing ZIP data. Never extract arbitrary member names into the site. */
-    public static function stage(string $directory, string $tag, string $key, string $signature): array
+    public static function verify(string $archive, string $tag, array $trusted, string $envelope): array
     {
-        $archive = $directory . '/release.zip';
-        $public = base64_decode($key, true);
-        if (strlen($signature) !== SODIUM_CRYPTO_SIGN_BYTES || !$public || strlen($public) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES
-            || filesize($archive) > self::MAX_ZIP
-            || !sodium_crypto_sign_verify_detached($signature, self::message($tag, $archive), $public)) {
+        $keys = strlen($envelope) <= self::MAX_SIGNATURE ? json_decode($envelope, true, 3) : null;
+        if (!is_array($keys)) throw new RuntimeException('Invalid release signature file.', 409);
+        $signature = UpdateKeys::decode($keys['signature'] ?? null, SODIUM_CRYPTO_SIGN_BYTES);
+        unset($keys['signature']);
+        UpdateKeys::validate($keys, $trusted);
+        if (filesize($archive) > self::MAX_ZIP
+            || !sodium_crypto_sign_verify_detached($signature, self::message($tag, $archive), base64_decode($keys['release']))) {
             throw new RuntimeException('Invalid release signature. Nothing was installed.', 409);
         }
+        return $keys;
+    }
+
+    /** Verify before parsing ZIP data. Never extract arbitrary member names into the site. */
+    public static function stage(string $directory, string $tag, array $trusted, string $signature): array
+    {
+        $archive = $directory . '/release.zip';
+        $keys = self::verify($archive, $tag, $trusted, $signature);
 
         $zip = new ZipArchive();
         if ($zip->open($archive, ZipArchive::RDONLY | ZipArchive::CHECKCONS) !== true) {
             throw new RuntimeException('Cannot open the signed release.', 409);
         }
         try {
-            return self::unpack($zip, $directory, $tag, $key);
+            return self::unpack($zip, $directory, $tag, $keys);
         } finally {
             $zip->close();
         }
     }
 
-    private static function unpack(ZipArchive $zip, string $directory, string $tag, string $key): array
+    private static function unpack(ZipArchive $zip, string $directory, string $tag, array $keys): array
     {
         $seen = $assets = [];
         $total = 0;
@@ -109,7 +120,7 @@ final class UpdatePackage
             }
             if ($name === 'index.php') {
                 if (strlen($bytes) > self::MAX_ENTRY) throw new RuntimeException('Application entry is too large.', 409);
-                $inventory = self::identity($bytes, $tag, $key);
+                $inventory = self::identity($bytes, $tag, $keys);
                 $entryHash = $hash;
             } else {
                 $assets[$name] = $hash;

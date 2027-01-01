@@ -11,6 +11,7 @@ if (PHP_SAPI !== 'cli') exit;
 require __DIR__ . '/bundle.php';
 require __DIR__ . '/starter-media.php';
 require __DIR__ . '/release-version.php';
+require __DIR__ . '/update-keys.php';
 chdir(dirname(__DIR__));
 if (!extension_loaded('zip')) throw new RuntimeException('Builds require PHP ZIP.');
 if (!is_dir('dist') && !mkdir('dist', 0755)) throw new RuntimeException('Cannot create dist.');
@@ -51,8 +52,10 @@ foreach ($files as $file) {
 }
 hash_update($digest, $assetHeaders);
 hash_update($digest, $notices);
-$buildId = substr(hash_final($digest), 0, 12);
 $gitTag = releaseGitTag(getcwd());
+$keys = $gitTag === null ? null : releaseKeys();
+if ($keys) hash_update($digest, json_encode($keys, JSON_THROW_ON_ERROR));
+$buildId = substr(hash_final($digest), 0, 12);
 $gitVersion = $gitTag === null ? null : normalizeReleaseVersion($gitTag);
 $override = getenv('FM_VERSION');
 if ($override !== false && $override !== '') {
@@ -68,16 +71,15 @@ if ($override !== false && $override !== '') {
 }
 $marker = 'namespace {const FM_PACKAGED=true;';
 if (!str_contains($program, $marker)) throw new RuntimeException('Cannot embed release version.');
-$key = $buildKind === 'tag' ? (string)getenv('FM_UPDATE_PUBLIC_KEY') : '';
-if ($key !== '' && (strlen((string)base64_decode($key, true)) !== 32 || base64_encode(base64_decode($key)) !== $key)) {
-    throw new RuntimeException('Expected a base64 Ed25519 update public key.');
-}
+if ($buildKind !== 'tag') $keys = null;
 $inventory = [];
 foreach ($assets as $source => $target) $inventory[$target] = hash_file('sha256', 'public/' . $source);
 $program = substr_replace($program, 'const FM_VERSION=' . var_export($version, true)
     . ';const FM_BUILD_KIND=' . var_export($buildKind, true) . ';const FM_BUILD_ID=' . var_export($buildId, true)
     . ';const FM_RELEASE_TAG=' . var_export($buildKind === 'tag' ? $gitTag : '', true)
-    . ';const FM_UPDATE_KEY=' . var_export($key, true)
+    . ';const FM_UPDATE_KEY=' . var_export($keys['release'] ?? '', true)
+    . ';const FM_RECOVERY_KEY=' . var_export($keys['recovery'] ?? '', true)
+    . ';const FM_KEY_GENERATION=' . ($keys['generation'] ?? 0)
     . ";const FM_ENTRY_HASH='" . str_repeat('0', 64) . "';const FM_UPDATE_INVENTORY='" . UpdatePackage::inventory($inventory) . "';",
     strpos($program, $marker) + strlen($marker), 0);
 $program = UpdatePackage::seal($program);

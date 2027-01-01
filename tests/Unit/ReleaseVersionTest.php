@@ -151,16 +151,31 @@ final class ReleaseVersionTest extends TestCase
             copy($root . '/' . $license, $target);
         }
         file_put_contents($this->directory . '/.gitignore', "/node_modules/\n/vendor/\n/public/assets/\n/dist/\n");
+        file_put_contents($this->directory . '/tools/update-keys.json', "null\n");
+        $recovery = $this->directory . '.seed';
+        $seed = random_bytes(SODIUM_CRYPTO_SIGN_SEEDBYTES);
+        $public = sodium_crypto_sign_publickey(sodium_crypto_sign_seed_keypair($seed));
+        try {
+            $this->runTool(['create-update-key.php', $recovery]);
+            $first = sodium_crypto_sign_publickey(sodium_crypto_sign_keypair());
+            $this->runTool(['authorize-update-key.php', $recovery, base64_encode($first)]);
+            $this->runTool(['authorize-update-key.php', $recovery, base64_encode($public)]);
+            $this->runTool(['authorize-update-key.php', $recovery, base64_encode($public)], success:false);
+            $keys = json_decode(file_get_contents($this->directory . '/tools/update-keys.json'), true);
+            self::assertSame(2, $keys['generation']);
+            self::assertSame(base64_encode(sodium_crypto_sign_publickey(sodium_crypto_sign_seed_keypair(
+                base64_decode(file_get_contents($recovery))
+            ))), $keys['recovery']);
+        } finally {
+            if (is_file($recovery)) unlink($recovery);
+        }
         $this->git('init', '-q');
         $this->git('add', '.');
         $this->git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'Release');
         $this->git('tag', 'v1.2.3');
         $assetNames = [];
-        $seed = random_bytes(SODIUM_CRYPTO_SIGN_SEEDBYTES);
-        $public = sodium_crypto_sign_publickey(sodium_crypto_sign_seed_keypair($seed));
-        $build = function (bool $gitAvailable = true, ?string $override = null) use (&$assetNames, $public): string {
+        $build = function (bool $gitAvailable = true, ?string $override = null) use (&$assetNames): string {
             $env = getenv();
-            $env['FM_UPDATE_PUBLIC_KEY'] = base64_encode($public);
             unset($env['FM_VERSION'], $env['GIT_DIR'], $env['GIT_WORK_TREE']);
             foreach (array_keys($env) as $name) if (str_starts_with($name, 'GIT_CONFIG_')) unset($env[$name]);
             if (!$gitAvailable) $env['PATH'] = '/nonexistent';
@@ -185,15 +200,18 @@ final class ReleaseVersionTest extends TestCase
         $program = $build();
         self::assertStringContainsString("const FM_UPDATE_KEY='" . base64_encode($public) . "';", substr($program,0,512));
         self::assertStringNotContainsString(base64_encode($seed), $program);
-        $signer = proc_open([PHP_BINARY,'tools/sign-release.php','v1.2.3'],
-            [['file','/dev/null','r'],['pipe','w'],['pipe','w']], $pipes, $this->directory,
-            ['FM_UPDATE_SIGNING_SEED'=>base64_encode($seed)] + getenv());
-        $output = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
-        fclose($pipes[1]); fclose($pipes[2]);
-        self::assertSame(0, proc_close($signer), $output);
+        self::assertStringContainsString("const FM_RECOVERY_KEY='" . $keys['recovery'] . "';const FM_KEY_GENERATION=2;", substr($program,0,512));
         $zip = $this->directory . '/dist/fileMagician.zip';
+        $this->runTool(['sign-release.php', 'v1.2.3'], ['FM_UPDATE_SIGNING_SEED'=>''], false);
+        $this->runTool(['sign-release.php', 'v1.2.3'], ['FM_UPDATE_SIGNING_SEED'=>base64_encode(random_bytes(32))], false);
+        $this->runTool(['sign-release.php', 'v1.2.4'], ['FM_UPDATE_SIGNING_SEED'=>base64_encode($seed)], false);
+        self::assertFileDoesNotExist($zip . '.sig');
+        $this->runTool(['sign-release.php', 'v1.2.3'], ['FM_UPDATE_SIGNING_SEED'=>base64_encode($seed)]);
         $message = FileMagician\Modules\Server\Services\UpdatePackage::message('v1.2.3', $zip);
-        self::assertTrue(sodium_crypto_sign_verify_detached(file_get_contents($zip . '.sig'),$message,$public));
+        $envelope = json_decode(file_get_contents($zip . '.sig'), true);
+        self::assertTrue(sodium_crypto_sign_verify_detached(base64_decode($envelope['signature']),$message,$public));
+        unset($envelope['signature']);
+        self::assertSame($keys, $envelope);
         $originalAssets = $assetNames;
         preg_match("/const FM_VERSION='([^']+)'/", $program, $match);
         self::assertSame('1.2.3', $match[1] ?? '', 'Status after build: ' . releaseGit(['status', '--porcelain', '--untracked-files=normal'], $this->directory));
@@ -227,6 +245,15 @@ final class ReleaseVersionTest extends TestCase
         self::assertStringContainsString($previous[0],$dirty);
         self::assertStringNotContainsString($previous[0],$updated);
         self::assertStringContainsString($manager,$updated);
+    }
+
+    private function runTool(array $args, array $env = [], bool $success = true): void
+    {
+        $process = proc_open([PHP_BINARY, ...$args], [['file','/dev/null','r'],['pipe','w'],['pipe','w']],
+            $pipes, $this->directory . '/tools', $env + getenv());
+        $output = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+        fclose($pipes[1]); fclose($pipes[2]);
+        self::assertSame($success, proc_close($process) === 0, $output);
     }
 
     protected function tearDown(): void

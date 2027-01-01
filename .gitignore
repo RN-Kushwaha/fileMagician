@@ -37,6 +37,7 @@ inbox.sqlite-*
 !/storage/files/.gitkeep
 .env
 .env.*
+*.seed
 .phpunit.cache/
 
 /dist/

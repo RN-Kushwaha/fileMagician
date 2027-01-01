@@ -761,7 +761,11 @@ To run the daily check in the background, optionally schedule `php /absolute/pat
 
 ### Install a signed update
 
-Use a trusted packaged release with the publisher’s verification key already embedded. Existing unsigned installations need one manual upgrade first. Open the footer update panel, check for updates and review the release notes. Choose **Install update** within five minutes of signing in. If prompted, sign in again, reopen the panel and retry. Save open work before choosing **Reload**. Avoid concurrent deployments or external edits to the application during an upgrade.
+Use a trusted package with both publisher public keys embedded. Unsigned and legacy single-key installations need one [manual upgrade](#manual-upgrade) first. Site owners never need a signing seed or GitHub secret.
+
+The installer accepts a replacement release key authorized by the same offline recovery key at a higher generation. It can skip generations and rejects older generations once upgraded. Restoring an older entry from backup also restores its older trust settings. After a compromise warning, pause updates and verify the replacement release through an independent trusted channel. A checksum from the same download location alone cannot establish authenticity. See [publisher recovery](README.md#recover-or-rotate-a-release-key).
+
+Open the footer update panel, check for updates and review the release notes. Choose **Install update** within five minutes of signing in. If prompted, sign in again, reopen the panel and retry. Save open work before choosing **Reload**. Avoid concurrent deployments or external edits to the application during an upgrade.
 
 The server needs PHP Sodium, ZIP, cURL, a matching PHP CLI executable, enabled process functions, writable application directories, hard links, and private state on the same POSIX filesystem. Allow 128 MiB of free space and HTTPS to `github.com` and GitHub’s `release-assets.githubusercontent.com` or `objects.githubusercontent.com`. Hosts with restricted OPcache invalidation or unsupported layouts should use the manual procedure.
 

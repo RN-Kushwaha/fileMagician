@@ -88,6 +88,17 @@ final class SignedUpdateTest extends SiteTest
         self::assertSame([], glob($dir.'/.update-*'));
     }
 
+    public function testRecoveryAuthorizesNewSignerAcrossSkippedGenerations(): void
+    {
+        $client = $this->signedSite('rotate');
+        $client->login($this->password);
+        $result = json_decode($client->request('?route=updates', self::INSTALL), true);
+        self::assertSame('v0.2.0', $result['installed']);
+        self::assertStringContainsString('const FM_KEY_GENERATION=4;', $this->candidate);
+        self::assertSame($this->candidate, file_get_contents($this->root . '/index.php'));
+        self::assertStringContainsString('v0.2.0</a>', $client->request());
+    }
+
     public function testFailedLiveProbeRollsBackImmediately(): void
     {
         $client = $this->signedSite('fail-live');
@@ -103,7 +114,8 @@ final class SignedUpdateTest extends SiteTest
 
     public static function failures(): iterable
     {
-        foreach (['traversal','link','missing','tampered','signature','conflict','changed','redirect','symlink','custom-rules','extra-file'] as $case) yield $case=>[$case];
+        foreach (['traversal','link','missing','tampered','signature','conflict','changed','redirect','symlink','custom-rules','extra-file',
+            'wrong-root','rollback','substitution','wrong-header','proof','bad-zip-signature'] as $case) yield $case=>[$case];
     }
 
     #[DataProvider('failures')]
@@ -114,6 +126,11 @@ final class SignedUpdateTest extends SiteTest
         $entry = $this->root . '/index.php';
         $path = $this->root . '/' . self::EXTRA;
         if ($case === 'signature') file_put_contents($this->archive.'.sig',random_bytes(64));
+        if ($case === 'proof' || $case === 'bad-zip-signature') {
+            $data = json_decode(file_get_contents($this->archive.'.sig'), true);
+            $data[$case === 'proof' ? 'authorization' : 'signature'] = base64_encode(random_bytes(64));
+            file_put_contents($this->archive.'.sig', json_encode($data));
+        }
         if ($case === 'tampered') file_put_contents($this->archive, 'changed', FILE_APPEND);
         if ($case === 'changed') file_put_contents($entry, ' ', FILE_APPEND);
         if ($case === 'custom-rules') file_put_contents($this->root . '/library/.htaccess', '# custom rules');

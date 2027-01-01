@@ -20,12 +20,18 @@ final class UpdateInstaller
     public static function supported(): bool
     {
         return defined('FM_PACKAGED') && defined('FM_UPDATE_KEY') && FM_UPDATE_KEY !== ''
+            && defined('FM_RECOVERY_KEY') && FM_RECOVERY_KEY !== '' && defined('FM_KEY_GENERATION') && FM_KEY_GENERATION > 0
             && FM_BUILD_KIND === 'tag' && PHP_OS_FAMILY !== 'Windows' && function_exists('curl_init')
             && extension_loaded('zip') && function_exists('sodium_crypto_sign_verify_detached')
             && function_exists('link') && function_exists('proc_open') && function_exists('proc_terminate')
             && function_exists('proc_get_status') && function_exists('proc_close') && function_exists('fsync')
             && (!ini_get('opcache.enable') || (function_exists('opcache_invalidate') && !ini_get('opcache.restrict_api')))
             && @is_executable(self::cli()) && is_writable(FM_PUBLIC);
+    }
+
+    private static function trustedKeys(): array
+    {
+        return ['recovery'=>FM_RECOVERY_KEY, 'release'=>FM_UPDATE_KEY, 'generation'=>FM_KEY_GENERATION];
     }
 
     private static function journal(): string
@@ -74,7 +80,7 @@ final class UpdateInstaller
             if (!@mkdir($stage, 0700)) throw new RuntimeException('Cannot create a private update directory.', 503);
             try {
                 $signature = ReleaseDownload::fetch($tag, $stage);
-                $package = UpdatePackage::stage($stage, $tag, FM_UPDATE_KEY, $signature);
+                $package = UpdatePackage::stage($stage, $tag, self::trustedKeys(), $signature);
                 $next = $stage . '/index.php';
                 $new = file_get_contents($next);
                 self::probe($next, $tag, $new);
@@ -101,7 +107,7 @@ final class UpdateInstaller
         if (!is_string($old) || !str_contains(substr($old, 0, 512), "const FM_ENTRY_HASH='" . FM_ENTRY_HASH . "'")) {
             throw new RuntimeException('Application changed. Reload before updating.', 409);
         }
-        UpdatePackage::identity($old, FM_RELEASE_TAG, FM_UPDATE_KEY);
+        UpdatePackage::identity($old, FM_RELEASE_TAG, self::trustedKeys());
         return $old;
     }
 

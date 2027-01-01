@@ -66,21 +66,49 @@ Preview supports clean paths such as `/mail` and `/projects`. The PHP server use
 
 ### Publish a beta release
 
-Before the first signed release, generate a dedicated Ed25519 key on a trusted machine with PHP Sodium. Run this once from the checkout, with a private destination outside the repository.
+Only maintainers who publish updates need signing keys. Site owners can follow [Install a signed update](DEPLOY.md#install-a-signed-update). The release key signs ZIPs. The offline recovery key authorizes a replacement release key. Both use Ed25519 through PHP Sodium.
 
-```sh
-php tools/create-update-key.php "$HOME/filemagician-release.seed"
-```
+#### Set up signing once
 
-Set the printed public key as the GitHub Actions **variable** `FM_UPDATE_PUBLIC_KEY`. Store the contents of the new file as the Actions **secret** `FM_UPDATE_SIGNING_SEED`. Keep an encrypted offline copy, restrict changes to the workflow and release branch, and never put the seed in a build, server configuration or commit. Use the same key for future releases. Changing it requires a manual trust transition for installed copies. The workflow stops if either value is missing or they do not match.
+1. On a trusted machine, run the following from the checkout. Choose a new file outside the repository. Save the **printed public key** for the next step. Keep the seed file private.
 
-After merging locally, run `git push origin main`. The **Publish beta release** workflow bumps the patch version from the latest beta tag (for example, `v0.1.0` to `v0.1.1`). It builds and tests the ZIP, then signs it in a separate step and publishes `fileMagician.zip`, `fileMagician.zip.sha256` and `fileMagician.zip.sig` together. If newer commits reach `main` while a run is in progress, the release may be built from the newer commit.
+   ```sh
+   php tools/create-update-key.php "$HOME/filemagician-release.seed"
+   ```
+
+2. On an **offline** machine, use a trusted copy of this checkout. Confirm [tools/update-keys.json](tools/update-keys.json) is `null` for first setup only. Generate the recovery key once. In the second command replace `RELEASE_PUBLIC_KEY` with the public key from step 1. The recovery public key comes directly from the offline file.
+
+   ```sh
+   php tools/create-update-key.php "$HOME/filemagician-recovery.seed"
+   php tools/authorize-update-key.php "$HOME/filemagician-recovery.seed" 'RELEASE_PUBLIC_KEY'
+   ```
+
+3. Transfer only `tools/update-keys.json` back to the publishing checkout. Review the two public keys against their printed values, generation `1` and the public authorization signature. Back up both seed files separately in encrypted storage. Verify the backups and keep the recovery seed offline. Never paste either seed into a command, commit, issue or chat.
+4. In GitHub, open **Settings → Environments** and create [the release environment](https://github.com/RN-Kushwaha/fileMagician/settings/environments) named `release`. Restrict deployment branches to `main`. Add a required reviewer if you want manual approval before publishing. Protect changes to `main`, the signing tools, public record and workflow.
+5. Under **Environment secrets**, add **`FM_UPDATE_SIGNING_SEED`** with the single base64 value in `filemagician-release.seed`. This is the only custom GitHub secret. Never upload the recovery seed. Remove any old repository-level copy of the signing secret after migration.
+6. Commit the reviewed public record and merge it into `main`. Check **Actions → Publish beta release**. If setup finished after a failed run, start **Run workflow** on the updated `main` with `notes_tag` empty.
+
+The [workflow](.github/workflows/release.yml) chooses the next beta patch version and tests the ZIP in a read-only job. The protected job checks the tested ZIP digest, signs it on a fresh runner and publishes `fileMagician.zip`, `fileMagician.zip.sha256` and `fileMagician.zip.sig` together. A push with the initial `null` record runs the checks and warns that publication is disabled. Manual publication requires setup. An invalid authorization or missing or mismatched signing seed blocks publication. A newer push can supersede an earlier build.
 
 Each beta lists up to 50 non-merge commit subjects since the previous published beta, including direct pushes to main, with links to the commits and the full comparison. To preview the notes using local tags, run `git tag | php tools/release-notes.php v0.1.2`.
 
 To fill in an older release, open **Actions → Publish beta release → Run workflow** on `main` and enter its tag in `notes_tag`. This updates only the description of a published bot release that still has the original install instructions. It preserves custom notes, tags and ZIP files. Leave the field empty for normal publishing.
 
 Pushes limited to Markdown, tests, the release workflow or its notes generator do not trigger a release. To publish the current `main` commit manually, select **Run workflow** in GitHub Actions. A commit with a published beta tag is skipped.
+
+#### Recover or rotate a release key
+
+- **Lost local copy, no suspected disclosure** — GitHub can continue signing. Restore the encrypted backup. If the backup is unavailable, rotate the release key. GitHub does not provide a downloadable backup.
+- **Suspected theft or exposure** — Pause publishing, revoke affected GitHub sessions and credentials, remove the compromised signing secret, audit workflow changes and published assets, and secure the publishing account first. Warn operators to pause updates until they can verify a trusted release independently.
+- **Lost or exposed recovery seed** — Restore a known-safe backup if only the file was lost. Without a trustworthy recovery key, establish a fresh pair of keys and distribute a [manual upgrade](DEPLOY.md#manual-upgrade) through a separately authenticated channel. Existing clients reject replacement recovery keys.
+
+For a release key replacement, start from the latest verified public record. Compare its generation and recovery public key with your offline records. Never reset it to `null`, reuse a retired key or issue competing records for the same generation.
+
+1. Generate a fresh release key on a trusted machine with `php tools/create-update-key.php "$HOME/filemagician-release-next.seed"`.
+2. On the offline machine, run `php tools/authorize-update-key.php "$HOME/filemagician-recovery.seed" 'NEW_RELEASE_PUBLIC_KEY'` with the newly printed public value. The tool verifies the previous authorization, retains the recovery key and advances the generation by one. No old release seed is needed.
+3. Back up the new release seed, replace the environment secret, then merge the reviewed public record. Publish a newer beta and verify the three assets. Keep a copy of the new public record offline for the next rotation.
+
+A trusted two-key installation can skip intermediate releases. It rejects older key generations **after** installing the new release. Rotation cannot revoke a stolen key on clients that have yet to upgrade or repair a compromised site. For suspected exposure, independently confirm the new release and generation before upgrading. Restore potentially affected sites from known-good backups and rotate exposed credentials.
 
 ## Features
 
